@@ -9,7 +9,7 @@ import { broadcast, room, setScale } from './realtime.ts';
  * frame at that moment is saved as proof for the customer.
  */
 
-const client = env.aiEnabled ? new Anthropic() : null;
+const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl }) : null;
 
 const PROMPT = `Foto ini adalah layar timbangan digital emas (satuan gram).
 Baca angka berat yang tampil di layar.

@@ -3,6 +3,10 @@
 Pelanggan melihat penimbangan dan uji kadar XRF langsung di tablet, menyetujui harga,
 mengisi rekening sendiri, tanda tangan BAST, lalu menerima nota + laporan XRF lewat QR.
 
+Login hanya untuk **CS dan admin** (`/admin`). Pelanggan tidak pernah login:
+tablet counter dibuka dengan link berisi token counter (`/tablet/<token>`), sedangkan
+nota dan laporan XRF memakai link bertanda tangan yang dibuka dari QR.
+
 ```
 apps/server   API + realtime (Node, Fastify, Postgres)
 apps/web      Konsol CS, tablet pelanggan, nota, laporan XRF (Vite + React)
@@ -22,11 +26,11 @@ packages/shared  Rumus harga, karat, format — dipakai server & web
 | 6 Selesai | Tandai sudah ditransfer, tutup | QR nota + QR laporan XRF |
 
 **Timbangan** tidak punya port data → layarnya difoto kamera. Tanpa API key, CS mengetik
-berat dan foto layar timbangan disimpan sebagai bukti. Dengan `ANTHROPIC_API_KEY`, angka
+berat dan foto layar timbangan disimpan sebagai bukti. Dengan `AI_API_KEY` (+ `AI_BASE_URL` untuk router seperti router.classai.id), angka
 dibaca otomatis dari kamera lalu CS menekan "Tetapkan berat".
 
 **XRF (PEDX)** → CS export PDF di PEDX lalu upload di konsol pada item yang dipilih.
-Server membaca teks PDF; bila format tidak dikenali dan API key diisi, PDF dibaca oleh Claude.
+Server membaca teks PDF; bila format tidak dikenali dan `AI_API_KEY` diisi, PDF dibaca oleh AI.
 PDF asli disimpan dan bisa diunduh dari laporan. Titik yang salah dihapus dengan alasan
 (tetap tercatat di `audit_log`).
 

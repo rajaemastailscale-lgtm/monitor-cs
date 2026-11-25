@@ -18,12 +18,17 @@ import {
 } from '@rajaemas/shared';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
+import { TABLET_KEY } from './Home';
 import { CamPanel, ItemTable, Qr, ScaleBadge, TopBar, useToast } from '../../components/ui';
 import { Timeline, XrfReveal } from '../../components/customer';
 
 /** Customer-facing tablet. Authenticated by the counter's display token in the URL. */
 export default function Tablet() {
   const { token = '' } = useParams();
+  // Remember this tablet's counter so opening "/" returns here (kiosk refresh).
+  useEffect(() => {
+    if (token) localStorage.setItem(TABLET_KEY, token);
+  }, [token]);
   const live = useCounterLive(`/ws/display?token=${encodeURIComponent(token)}`);
   const tx = live.tx;
   const [toast, showToast] = useToast();
@@ -33,11 +38,12 @@ export default function Tablet() {
     return (
       <div className="display">
         <div className="idle">
-          <div>
+          <div style={{ padding: 24 }}>
             <img className="logo" src={LOGO_URL} alt="Raja Emas Indonesia" />
-            <h1 style={{ fontSize: 44 }}>Jual emas paling transparan</h1>
-            <p style={{ color: 'var(--gold-2)' }}>Cek emas transparan — timbang & uji kadar di depan Anda.</p>
-            {!live.ready && <p style={{ opacity: 0.6 }}>Menghubungkan…</p>}
+            <h1 style={{ fontSize: 36 }}>Selamat datang di Raja Emas</h1>
+            <p style={{ color: 'var(--gold-2)' }}>
+              {live.ready ? 'Petugas akan memulai pemeriksaan emas Anda.' : 'Menghubungkan…'}
+            </p>
           </div>
         </div>
       </div>

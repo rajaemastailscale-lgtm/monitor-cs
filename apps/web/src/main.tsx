@@ -9,7 +9,8 @@ const Login = lazy(() => import('./pages/admin/Login'));
 const Console = lazy(() => import('./pages/admin/Console'));
 const Riwayat = lazy(() => import('./pages/admin/Riwayat'));
 const Pengaturan = lazy(() => import('./pages/admin/Pengaturan'));
-// Customer
+// Customer (no login: tablet uses the counter token in the URL, documents use signed links)
+const Home = lazy(() => import('./pages/customer/Home'));
 const Tablet = lazy(() => import('./pages/customer/Tablet'));
 const Laporan = lazy(() => import('./pages/customer/Laporan'));
 const Nota = lazy(() => import('./pages/customer/Nota'));
@@ -29,12 +30,14 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/admin/riwayat" element={<Riwayat />} />
           <Route path="/admin/pengaturan" element={<Pengaturan />} />
 
+          <Route path="/" element={<Home />} />
           <Route path="/tablet/:token" element={<Tablet />} />
           <Route path="/tampilan/:token" element={<LegacyTablet />} />
           <Route path="/laporan/:slug" element={<Laporan />} />
           <Route path="/nota/:slug" element={<Nota />} />
 
-          <Route path="*" element={<Navigate to="/admin" />} />
+          <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

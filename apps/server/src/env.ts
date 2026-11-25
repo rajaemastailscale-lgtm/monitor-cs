@@ -9,7 +9,10 @@ export const env = {
   secret: process.env.APP_SECRET ?? 'dev-secret-change-me',
   publicWebUrl: process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173',
   storageDir: path.resolve(process.env.STORAGE_DIR ?? './storage'),
-  aiEnabled: !!process.env.ANTHROPIC_API_KEY,
+  // Own names (not ANTHROPIC_*) so a machine-wide Anthropic config never overrides them.
+  aiApiKey: process.env.AI_API_KEY ?? '',
+  aiBaseUrl: process.env.AI_BASE_URL || undefined, // e.g. https://router.classai.id
+  aiEnabled: !!process.env.AI_API_KEY,
   aiModel: process.env.AI_MODEL || 'claude-opus-5-5',
 };
 

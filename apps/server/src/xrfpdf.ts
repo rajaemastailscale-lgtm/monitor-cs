@@ -123,7 +123,7 @@ function withDates(points: XrfPointIn[], text: string): XrfPointIn[] {
   return points.map((p, i) => ({ ...p, measuredAt: dates.length === points.length ? dates[i] : dates[0] }));
 }
 
-const aiClient = env.aiEnabled ? new Anthropic() : null;
+const aiClient = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl }) : null;
 
 const AI_PROMPT = `Dokumen ini adalah laporan uji kadar emas dari mesin XRF (software PEDX).
 Ambil setiap hasil pengukuran (titik uji). Abaikan baris rata-rata, standar deviasi, batas deteksi, dan data kalibrasi.
@@ -131,7 +131,7 @@ Balas HANYA JSON dengan bentuk:
 {"points":[{"au":75.94,"elements":{"Au":75.94,"Ag":4.81,"Cu":19.24},"measuredAt":"2026-11-25T13:50:39","method":"Quick(30)"}]}
 Angka dalam persen memakai titik desimal. Jika tidak ada hasil emas, balas {"points":[]}.`;
 
-async function readWithClaude(pdf: Buffer): Promise<XrfPointIn[]> {
+export async function readWithClaude(pdf: Buffer): Promise<XrfPointIn[]> {
   if (!aiClient) return [];
   try {
     const res = await aiClient.beta.messages.create({
