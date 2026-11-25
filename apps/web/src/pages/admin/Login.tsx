@@ -1,0 +1,48 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, setToken } from '../../api';
+import { Brand } from '../../components/ui';
+
+export default function Login() {
+  const nav = useNavigate();
+  const [username, setUsername] = useState('');
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await api<{ token: string }>('/api/login', { body: { username, pin }, auth: false });
+      setToken(r.token);
+      nav('/admin');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="idle" style={{ minHeight: '100vh' }}>
+      <form className="card" onSubmit={submit} style={{ width: 360, color: 'var(--ink)' }}>
+        <header style={{ background: 'var(--maroon)', color: '#fff', justifyContent: 'center', padding: 18 }}>
+          <Brand />
+        </header>
+        <div className="body">
+          <h2>Masuk petugas</h2>
+          <label className="f">Username</label>
+          <input className="in" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+          <label className="f">PIN</label>
+          <input className="in" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} />
+          {err && <div className="error">{err}</div>}
+          <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={busy || !username || !pin}>
+            Masuk
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@rajaemas/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Edge agent for each counter laptop: streams the Tapo cameras to the server",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "sim": "node src/index.js --config config.sim.json"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,220 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { rupiah } from '@rajaemas/shared';
+import { api, getToken } from '../../api';
+import { TopBar, useToast } from '../../components/ui';
+import AdminLinks from './AdminLinks';
+
+interface Overview {
+  today: { n: number; deal: number; batal: number; nilai: number };
+  counters: { id: string; nama: string; displayToken: string; agentToken: string; busy: boolean; agentOnline: boolean }[];
+  staff: { id: string; nama: string; username: string; role: string }[];
+}
+interface Me {
+  branch: { nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
+  staff: { role: string };
+}
+
+export default function Pengaturan() {
+  const nav = useNavigate();
+  const [me, setMe] = useState<Me | null>(null);
+  const [ov, setOv] = useState<Overview | null>(null);
+  const [toast, showToast] = useToast();
+  const [harga, setHarga] = useState('');
+  const [counterNama, setCounterNama] = useState('');
+  const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
+  const [showToken, setShowToken] = useState<string | null>(null);
+
+  const load = async () => {
+    const m = await api<Me>('/api/me');
+    setMe(m);
+    setHarga(String(m.branch.hargaMurni));
+    if (m.staff.role === 'admin') setOv(await api<Overview>('/api/admin/overview'));
+  };
+  useEffect(() => {
+    if (!getToken()) {
+      nav('/admin/login');
+      return;
+    }
+    load().catch((e) => showToast(e.message));
+  }, []);
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      showToast(ok);
+      await load();
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  if (!me) return <TopBar right={<AdminLinks />} />;
+  if (me.staff.role !== 'admin')
+    return (
+      <>
+        <TopBar right={<AdminLinks role={me.staff.role} />} />
+        <div className="page">Halaman ini khusus admin.</div>
+      </>
+    );
+
+  return (
+    <>
+      <TopBar where={me.branch.nama} right={<AdminLinks role="admin" />} />
+      <div className="page">
+        <h1>Pengaturan cabang</h1>
+
+        {ov && (
+          <div className="stats">
+            <div className="card">
+              <div className="body">
+                <div className="eyebrow">Transaksi hari ini</div>
+                <h2>{ov.today.n}</h2>
+              </div>
+            </div>
+            <div className="card">
+              <div className="body">
+                <div className="eyebrow">Jadi jual</div>
+                <h2>{ov.today.deal}</h2>
+              </div>
+            </div>
+            <div className="card">
+              <div className="body">
+                <div className="eyebrow">Batal</div>
+                <h2>{ov.today.batal}</h2>
+              </div>
+            </div>
+            <div className="card">
+              <div className="body">
+                <div className="eyebrow">Nilai pembelian</div>
+                <h2>{rupiah(Number(ov.today.nilai))}</h2>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="settings">
+          <div className="card">
+            <header>Harga emas murni (24K) per gram</header>
+            <div className="body">
+              <div className="row" style={{ alignItems: 'center' }}>
+                <input className="in" style={{ maxWidth: 220 }} inputMode="numeric" value={harga} onChange={(e) => setHarga(e.target.value.replace(/\D/g, ''))} />
+                <button className="btn" onClick={() => run(() => api('/api/branch/harga', { method: 'PUT', body: { hargaMurni: Number(harga) } }), 'Harga disimpan')}>
+                  Simpan
+                </button>
+              </div>
+              <p className="muted" style={{ fontSize: 13 }}>
+                Saat ini {rupiah(me.branch.hargaMurni)}/g
+                {me.branch.hargaUpdatedAt && ` · diubah ${new Date(me.branch.hargaUpdatedAt).toLocaleString('id-ID')}`}. Transaksi yang sudah berjalan
+                tetap memakai harga saat transaksi dibuat.
+              </p>
+            </div>
+          </div>
+
+          <div className="card">
+            <header>Tambah petugas</header>
+            <div className="body">
+              <div className="form-grid">
+                <input className="in" placeholder="Nama" value={st.nama} onChange={(e) => setSt({ ...st, nama: e.target.value })} />
+                <input className="in" placeholder="Username" value={st.username} onChange={(e) => setSt({ ...st, username: e.target.value })} />
+                <input className="in" placeholder="PIN 6 digit" inputMode="numeric" value={st.pin} onChange={(e) => setSt({ ...st, pin: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+                <select className="in" value={st.role} onChange={(e) => setSt({ ...st, role: e.target.value })}>
+                  <option value="cs">Petugas CS</option>
+                  <option value="admin">Admin cabang</option>
+                </select>
+              </div>
+              <button
+                className="btn"
+                style={{ marginTop: 10 }}
+                onClick={() =>
+                  run(async () => {
+                    await api('/api/admin/staff', { body: st });
+                    setSt({ nama: '', username: '', pin: '', role: 'cs' });
+                  }, 'Petugas ditambahkan')
+                }
+              >
+                Tambah
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ marginTop: 16 }}>
+          <header>
+            Counter & tablet pelanggan <small>buka link tablet di tablet counter (mode kios)</small>
+          </header>
+          <table className="items">
+            <thead>
+              <tr>
+                <th>Counter</th>
+                <th>Status</th>
+                <th>Link tablet pelanggan</th>
+                <th>Token agent laptop</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ov?.counters.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <b>{c.nama}</b>
+                  </td>
+                  <td>
+                    <span className={`pill ${c.agentOnline ? 'ok' : 'bad'}`}>Kamera {c.agentOnline ? 'online' : 'offline'}</span>{' '}
+                    {c.busy && <span className="pill live">Melayani</span>}
+                  </td>
+                  <td style={{ wordBreak: 'break-all', fontSize: 13 }}>
+                    <a href={`/tablet/${c.displayToken}`} target="_blank">
+                      {location.origin}/tablet/{c.displayToken}
+                    </a>
+                  </td>
+                  <td style={{ fontSize: 13 }}>
+                    {showToken === c.id ? (
+                      <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
+                    ) : (
+                      <button className="btn ghost sm" onClick={() => setShowToken(c.id)}>
+                        Tampilkan
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="body row" style={{ alignItems: 'center', borderTop: '1px solid var(--line)' }}>
+            <input className="in" style={{ maxWidth: 240 }} placeholder="Nama counter baru" value={counterNama} onChange={(e) => setCounterNama(e.target.value)} />
+            <button
+              className="btn sm"
+              disabled={!counterNama}
+              onClick={() =>
+                run(async () => {
+                  await api('/api/admin/counters', { body: { nama: counterNama } });
+                  setCounterNama('');
+                }, 'Counter ditambahkan')
+              }
+            >
+              + Tambah counter
+            </button>
+          </div>
+        </div>
+
+        <div className="card" style={{ marginTop: 16 }}>
+          <header>Petugas cabang</header>
+          <table className="items">
+            <tbody>
+              {ov?.staff.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <b>{s.nama}</b>
+                  </td>
+                  <td className="muted">{s.username}</td>
+                  <td>{s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {toast}
+    </>
+  );
+}

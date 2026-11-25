@@ -1,0 +1,475 @@
+import { useEffect, useRef, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import {
+  BANK_OPTIONS,
+  KEPEMILIKAN_OPTIONS,
+  SUMBER_OPTIONS,
+  XRF_POINTS,
+  beratBersih,
+  gram,
+  persen,
+  rupiah,
+  terbilang,
+  totalBersih,
+  totalTx,
+  type Item,
+  type Phase,
+  type Transaction,
+} from '@rajaemas/shared';
+import { api, useCounterLive } from '../../api';
+import { LOGO_URL } from '../../config';
+import { CamPanel, ItemTable, Qr, ScaleBadge, TopBar, useToast } from '../../components/ui';
+import { Timeline, XrfReveal } from '../../components/customer';
+
+/** Customer-facing tablet. Authenticated by the counter's display token in the URL. */
+export default function Tablet() {
+  const { token = '' } = useParams();
+  const live = useCounterLive(`/ws/display?token=${encodeURIComponent(token)}`);
+  const tx = live.tx;
+  const [toast, showToast] = useToast();
+  const post = (path: string, body: unknown) => api(`/api/display/${token}/${path}`, { body, auth: false }).catch((e) => showToast(e.message));
+
+  if (!tx)
+    return (
+      <div className="display">
+        <div className="idle">
+          <div>
+            <img className="logo" src={LOGO_URL} alt="Raja Emas Indonesia" />
+            <h1 style={{ fontSize: 44 }}>Jual emas paling transparan</h1>
+            <p style={{ color: 'var(--gold-2)' }}>Cek emas transparan — timbang & uji kadar di depan Anda.</p>
+            {!live.ready && <p style={{ opacity: 0.6 }}>Menghubungkan…</p>}
+          </div>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="display">
+      <TopBar
+        step={tx.step}
+        where={
+          <>
+            {tx.branch.nama}
+            <br />
+            {tx.counter.nama}
+          </>
+        }
+        right={
+          <>
+            <span style={{ opacity: 0.7, fontSize: 11 }}>Dilayani</span>
+            <b>{tx.staff.nama}</b>
+          </>
+        }
+      />
+      <div className="page">
+        {tx.status === 'batal' ? (
+          <Center title="Transaksi dibatalkan" sub="Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas." />
+        ) : tx.step === 'welcome' ? (
+          <Welcome tx={tx} post={post} />
+        ) : tx.step === 'cek' || tx.step === 'validasi' ? (
+          <Checking tx={tx} live={live} phase={tx.step === 'cek' ? 'awal' : 'validasi'} />
+        ) : tx.step === 'persetujuan' ? (
+          <Approval tx={tx} post={post} />
+        ) : tx.step === 'tinjau' ? (
+          <Review tx={tx} post={post} />
+        ) : (
+          <Finished tx={tx} />
+        )}
+      </div>
+      {toast}
+    </div>
+  );
+}
+
+function Center({ title, sub }: { title: string; sub: string }) {
+  return (
+    <div style={{ textAlign: 'center', padding: '80px 0' }}>
+      <h1>{title}</h1>
+      <p className="muted">{sub}</p>
+    </div>
+  );
+}
+
+function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => void }) {
+  const [s, setS] = useState({ sumber: tx.survey?.sumber, kepemilikan: tx.survey?.kepemilikan, jumlah: tx.survey?.jumlah ?? 1 });
+  const update = (patch: Partial<typeof s>) => {
+    const next = { ...s, ...patch };
+    setS(next);
+    post('survey', next);
+  };
+  const nama = tx.customer.nama.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  return (
+    <div className="row" style={{ marginTop: 40, gap: 40 }}>
+      <div className="grow">
+        <div className="eyebrow">Selamat datang di Raja Emas</div>
+        <h1 style={{ fontSize: 48, marginTop: 10 }}>Selamat datang,</h1>
+        <div className="hero-name">{nama}</div>
+        <p className="muted" style={{ maxWidth: 520, lineHeight: 1.6 }}>
+          Terima kasih telah mempercayakan emas Anda kepada kami. Seluruh pemeriksaan dilakukan di hadapan Anda dan hasilnya tampil langsung di
+          layar ini.
+        </p>
+        <div className="eyebrow" style={{ marginTop: 24 }}>
+          Tahapan pemeriksaan
+        </div>
+        {['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda'].map((t, i) => (
+          <p key={t}>
+            <span className="karat" style={{ marginRight: 10 }}>
+              {i + 1}
+            </span>
+            {t}
+          </p>
+        ))}
+      </div>
+      <div className="card grow">
+        <header>
+          Mohon dilengkapi <small>ketuk pilihan Anda</small>
+        </header>
+        <div className="body">
+          <label className="f">Dari mana Anda mengetahui Raja Emas?</label>
+          <div className="chips">
+            {SUMBER_OPTIONS.map((o) => (
+              <button key={o} className={`chip ${s.sumber === o ? 'on' : ''}`} onClick={() => update({ sumber: o })}>
+                {o}
+              </button>
+            ))}
+          </div>
+          <label className="f">Emas ini milik</label>
+          <div className="chips">
+            {KEPEMILIKAN_OPTIONS.map((o) => (
+              <button key={o} className={`chip ${s.kepemilikan === o ? 'on' : ''}`} onClick={() => update({ kepemilikan: o })}>
+                {o}
+              </button>
+            ))}
+          </div>
+          <label className="f">Jumlah barang yang dibawa</label>
+          <div className="row" style={{ alignItems: 'center' }}>
+            <button className="btn lg ghost" onClick={() => update({ jumlah: Math.max(1, s.jumlah - 1) })}>
+              −
+            </button>
+            <span style={{ fontSize: 32, fontWeight: 800, minWidth: 80, textAlign: 'center' }}>{s.jumlah}</span>
+            <button className="btn lg" onClick={() => update({ jumlah: s.jumlah + 1 })}>
+              +
+            </button>
+            <span className="muted">item</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function currentItem(tx: Transaction, phase: Phase): Item | null {
+  return tx.items.find((it) => it[phase].berat == null || it[phase].xrf.length < XRF_POINTS[phase]) ?? tx.items[tx.items.length - 1] ?? null;
+}
+
+function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeof useCounterLive>; phase: Phase }) {
+  const proc = live.xrfProcessing;
+  const item = (proc && tx.items.find((i) => i.id === proc.itemId)) || currentItem(tx, phase);
+  const p = item?.[phase] ?? null;
+  const done = tx.items.filter((it) => it[phase].berat != null && it[phase].xrf.length >= XRF_POINTS[phase]).length;
+  return (
+    <>
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <h1 className="grow">{phase === 'awal' ? 'Emas Anda sedang diperiksa' : 'Emas Anda sedang divalidasi'}</h1>
+        <span className="muted">
+          {tx.items.length} item · {done} selesai
+        </span>
+      </div>
+      {phase === 'validasi' && (
+        <p className="muted">Petugas menimbang dan menguji kadar emas Anda sekali lagi. Harga final dihitung dari hasil validasi ini.</p>
+      )}
+      <div className="card" style={{ margin: '12px 0 16px' }}>
+        <ItemTable tx={tx} phase={phase} selectedId={item?.id} />
+      </div>
+      {item && (
+        <div className="grid3">
+          <div className="card">
+            <header>
+              Foto emas <small>Item {item.no}</small>
+            </header>
+            <div className="body">
+              <CamPanel src={p?.foto ?? live.frames.baki} empty="Menunggu foto" />
+            </div>
+          </div>
+          <div className="card">
+            <header>
+              Timbangan digital <small>{p?.berat != null ? gram(p.berat) : ''}</small>
+            </header>
+            <div className="body">
+              <CamPanel src={p?.berat != null && !live.weighing ? p.beratFoto ?? undefined : live.frames.timbangan} empty="Menunggu emas ditaruh">
+                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} />
+              </CamPanel>
+            </div>
+          </div>
+          <div className="card">
+            <header>
+              Laporan uji XRF{' '}
+              <small>
+                {p?.xrf.length ?? 0}/{XRF_POINTS[phase]}
+              </small>
+            </header>
+            <div className="body">
+              <XrfReveal item={item} phase={phase} processing={!!proc && proc.itemId === item.id} />
+            </div>
+          </div>
+        </div>
+      )}
+      <div style={{ marginTop: 16 }}>
+        <Timeline entries={tx.timeline} />
+      </div>
+    </>
+  );
+}
+
+function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => void }) {
+  const total = totalTx(tx, 'awal');
+  return (
+    <>
+      <h1>Hasil pemeriksaan & penawaran</h1>
+      <p className="muted">Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini ({rupiah(tx.hargaMurni)}/g).</p>
+      <div className="card" style={{ margin: '16px 0' }}>
+        <ItemTable tx={tx} phase="awal" />
+      </div>
+      <div className="row">
+        <div className="total-card grow">
+          <div className="eyebrow">Estimasi harga emas Anda</div>
+          <div className="big">{rupiah(total)}</div>
+          <div>
+            {tx.items.length} item · berat bersih {gram(totalBersih(tx, 'awal'))} · harga final mengikuti hasil validasi
+          </div>
+        </div>
+        <div className="card grow">
+          <div className="body" style={{ textAlign: 'center' }}>
+            {tx.approvedAt ? (
+              <>
+                <h2>✓ Terima kasih</h2>
+                <p className="muted">Petugas akan memvalidasi emas Anda sekali lagi.</p>
+              </>
+            ) : (
+              <>
+                <h2>Apakah Anda setuju menjual dengan estimasi ini?</h2>
+                <div className="row" style={{ justifyContent: 'center' }}>
+                  <button className="btn ghost lg" onClick={() => confirm('Batalkan penjualan? Emas akan dikembalikan.') && post('approve', { setuju: false })}>
+                    Tidak jadi
+                  </button>
+                  <button className="btn gold lg" onClick={() => post('approve', { setuju: true })}>
+                    Setuju, lanjutkan
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Timeline entries={tx.timeline} />
+      </div>
+    </>
+  );
+}
+
+function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const dirty = useRef(false);
+  useEffect(() => {
+    const c = ref.current!;
+    c.width = c.offsetWidth * 2;
+    c.height = c.offsetHeight * 2;
+    const ctx = c.getContext('2d')!;
+    ctx.scale(2, 2);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#1f1a17';
+  }, []);
+  const pos = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top] as const;
+  };
+  return (
+    <div>
+      <canvas
+        ref={ref}
+        className="sign"
+        onPointerDown={(e) => {
+          drawing.current = true;
+          const ctx = ref.current!.getContext('2d')!;
+          ctx.beginPath();
+          ctx.moveTo(...pos(e));
+          ref.current!.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!drawing.current) return;
+          const ctx = ref.current!.getContext('2d')!;
+          ctx.lineTo(...pos(e));
+          ctx.stroke();
+          dirty.current = true;
+        }}
+        onPointerUp={() => {
+          drawing.current = false;
+          if (dirty.current) onChange(ref.current!.toDataURL('image/png'));
+        }}
+      />
+      <button
+        className="btn ghost sm"
+        onClick={() => {
+          const c = ref.current!;
+          c.getContext('2d')!.clearRect(0, 0, c.width, c.height);
+          dirty.current = false;
+          onChange(null);
+        }}
+      >
+        Ulangi tanda tangan
+      </button>
+    </div>
+  );
+}
+
+function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
+  const total = totalTx(tx, 'final');
+  const [bank, setBank] = useState('');
+  const [norek, setNorek] = useState('');
+  const [sig, setSig] = useState<string | null>(null);
+  const [setuju, setSetuju] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const key = (k: string) => setNorek((n) => (k === 'del' ? n.slice(0, -1) : k === 'clr' ? '' : (n + k).slice(0, 20)));
+  return (
+    <div className="row" style={{ gap: 20 }}>
+      <div className="card grow" style={{ flex: 1.1 }}>
+        <header>Berita Acara Serah Terima & Jual Beli Emas (BAST)</header>
+        <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
+          <dl className="kv">
+            <dt>No. transaksi</dt>
+            <dd>{tx.no}</dd>
+            <dt>Penjual</dt>
+            <dd>{tx.customer.nama}</dd>
+            <dt>NIK</dt>
+            <dd>{tx.customer.nik}</dd>
+            <dt>Gerai</dt>
+            <dd>{tx.branch.nama}</dd>
+          </dl>
+          <table className="items" style={{ margin: '12px 0' }}>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Item</th>
+                <th className="num">Berat bersih</th>
+                <th className="num">Kadar</th>
+                <th className="num">Nilai</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tx.items.map((it) => (
+                <tr key={it.id}>
+                  <td>{it.no}</td>
+                  <td>
+                    {it.jenis}, {it.nama}
+                  </td>
+                  <td className="num">{gram(beratBersih(it.validasi))}</td>
+                  <td className="num">{persen(it.validasi.xrf.length ? it.validasi.xrf.reduce((a, x) => a + x.au, 0) / it.validasi.xrf.length : null)}</td>
+                  <td className="num">{rupiah(totalTx({ ...tx, items: [it] }, 'final'))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ol style={{ paddingLeft: 18, color: 'var(--muted)' }}>
+            <li>Penjual menyatakan emas di atas adalah milik sah penjual, bukan hasil kejahatan, dan tidak sedang dalam sengketa atau jaminan.</li>
+            <li>Penjual telah menyaksikan penimbangan dan uji kadar, dan menyetujui hasil serta harganya.</li>
+            <li>Pembayaran hanya ditransfer ke rekening atas nama penjual sendiri.</li>
+            <li>Penjual menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.</li>
+          </ol>
+        </div>
+      </div>
+      <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="total-card">
+          <div className="eyebrow">Total dibayarkan ke Anda</div>
+          <div className="big">{rupiah(total)}</div>
+          <div style={{ fontSize: 13, opacity: 0.85 }}>{terbilang(total)} rupiah</div>
+        </div>
+        <div className="card">
+          <header>
+            Rekening pembayaran <small>diisi oleh Anda</small>
+          </header>
+          <div className="body">
+            <select className="in" value={bank} onChange={(e) => setBank(e.target.value)}>
+              <option value="">Pilih bank…</option>
+              {BANK_OPTIONS.map((b) => (
+                <option key={b}>{b}</option>
+              ))}
+            </select>
+            <div className="in" style={{ margin: '10px 0', fontSize: 22, fontWeight: 700, minHeight: 48, letterSpacing: 2 }}>
+              {norek || <span className="muted" style={{ fontSize: 15, letterSpacing: 0 }}>Nomor rekening</span>}
+            </div>
+            <div className="keypad">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clr', '0', 'del'].map((k) => (
+                <button key={k} onClick={() => key(k)}>
+                  {k === 'del' ? '⌫' : k === 'clr' ? 'Hapus' : k}
+                </button>
+              ))}
+            </div>
+            <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+              Atas nama (sesuai KTP): <b>{tx.customer.nama}</b>
+            </div>
+            <label className="f">Tanda tangan Anda</label>
+            <SignaturePad onChange={setSig} />
+            <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
+              <input type="checkbox" checked={setuju} onChange={(e) => setSetuju(e.target.checked)} />
+              Saya telah membaca dan menyetujui BAST di samping.
+            </label>
+            <button
+              className="btn gold lg"
+              style={{ width: '100%' }}
+              disabled={busy || !bank || norek.length < 6 || !sig || !setuju}
+              onClick={async () => {
+                setBusy(true);
+                await post('finalize', { bank, norek, signature: sig, setuju });
+                setBusy(false);
+              }}
+            >
+              Setujui & tanda tangani
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Finished({ tx }: { tx: Transaction }) {
+  return (
+    <div style={{ textAlign: 'center', padding: '30px 0' }}>
+      <div className="eyebrow">Transaksi selesai</div>
+      <h1 style={{ fontSize: 40 }}>Terima kasih, {tx.customer.nama.split(' ')[0]}</h1>
+      <p className="muted">
+        Dana {rupiah(totalTx(tx, 'final'))} akan ditransfer ke {tx.bank?.bank} •••{tx.bank?.norek.slice(-4)}.{' '}
+        {tx.status === 'lunas' ? '✓ Transfer sudah dikirim.' : 'Petugas sedang memproses transfer.'}
+      </p>
+      <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap', marginTop: 24 }}>
+        {tx.notaUrl && (
+          <div className="card">
+            <div className="body">
+              <Qr value={location.origin + tx.notaUrl} />
+              <div>
+                <b>Nota pembelian</b>
+              </div>
+            </div>
+          </div>
+        )}
+        {tx.items.map((it) => (
+          <div className="card" key={it.id}>
+            <div className="body">
+              <Qr value={location.origin + it.reportUrl} />
+              <div>
+                <b>Laporan XRF · Item {it.no}</b>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="muted">Pindai QR dengan HP Anda untuk menyimpan nota dan laporan uji kadar.</p>
+      <div style={{ maxWidth: 720, margin: '20px auto', textAlign: 'left' }}>
+        <Timeline entries={tx.timeline} limit={30} />
+      </div>
+    </div>
+  );
+}

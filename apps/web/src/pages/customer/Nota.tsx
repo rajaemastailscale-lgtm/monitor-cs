@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { finalPhase, gram, kadar, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
+import { api, fmtDate } from '../../api';
+import { Brand, Qr } from '../../components/ui';
+import { COMPANY } from '../../config';
+
+export default function Nota() {
+  const { slug = '' } = useParams();
+  const [tx, setTx] = useState<Transaction | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api<Transaction>(`/api/public/nota/${slug}`, { auth: false }).then(setTx, (e) => setErr(e.message));
+  }, [slug]);
+  if (err) return <div className="doc">{err}</div>;
+  if (!tx) return <div className="doc muted">Memuat…</div>;
+  const total = totalTx(tx, 'final');
+
+  return (
+    <>
+      <div className="doc">
+        <div className="head">
+          <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>
+            <Brand />
+          </div>
+          <div style={{ textAlign: 'right', fontSize: 12 }}>
+            <b style={{ fontSize: 14 }}>{COMPANY.nama}</b>
+            <div className="muted" style={{ maxWidth: 320 }}>
+              {COMPANY.alamat}
+            </div>
+          </div>
+        </div>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ letterSpacing: '.12em' }}>NOTA PEMBELIAN EMAS</h2>
+          <b style={{ color: tx.status === 'lunas' ? 'var(--ok)' : 'var(--gold)' }}>{tx.status === 'lunas' ? 'LUNAS' : 'MENUNGGU PEMBAYARAN'}</b>
+        </div>
+        <div className="row" style={{ fontSize: 14, margin: '12px 0 24px' }}>
+          <div className="grow">
+            <div className="eyebrow">Penjual</div>
+            <b>{tx.customer.nama}</b>
+            <div>{tx.customer.hp}</div>
+            <div>NIK {tx.customer.nik}</div>
+          </div>
+          <div className="grow">
+            <div className="eyebrow">Dokumen</div>
+            No. <b>{tx.no}</b>
+            <div>{fmtDate(tx.completedAt ?? tx.createdAt)}</div>
+            <div>Pembayaran: Transfer bank</div>
+          </div>
+          <div className="grow">
+            <div className="eyebrow">Gerai</div>
+            <b>{tx.branch.nama}</b>
+            <div className="muted">{tx.branch.alamat}</div>
+            <div>Petugas: {tx.staff.nama}</div>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Uraian barang</th>
+              <th style={{ textAlign: 'right' }}>Berat bersih</th>
+              <th style={{ textAlign: 'right' }}>Jumlah</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tx.items.map((it) => {
+              const p = finalPhase(it);
+              return (
+                <tr key={it.id}>
+                  <td>{it.no}</td>
+                  <td>
+                    {it.nama}
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {it.kondisi} · kadar {persen(kadar(p))} · berat kotor {gram(p.berat)}
+                    </div>
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{gram(Math.max(0, (p.berat ?? 0) - p.nonEmas))}</td>
+                  <td style={{ textAlign: 'right' }}>{rupiah(nilaiPhase(p, tx.hargaMurni))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="row" style={{ justifyContent: 'space-between', borderTop: '2px solid var(--ink)', marginTop: 20, paddingTop: 12 }}>
+          <b>Total dibayarkan ke penjual</b>
+          <b style={{ fontSize: 20 }}>{rupiah(total)}</b>
+        </div>
+        <div className="muted" style={{ textAlign: 'right', fontStyle: 'italic', fontSize: 13 }}>
+          {terbilang(total)} rupiah
+        </div>
+        <p style={{ fontSize: 14 }}>
+          Dana ditransfer ke <b>rekening atas nama penjual sendiri</b> — {tx.bank?.bank} · {tx.bank?.norek} a.n. {tx.bank?.atasNama}. Pembayaran ke
+          rekening pihak lain tidak dilayani. Dokumen ini bukan bukti pembayaran; bukti transfer diterbitkan terpisah.
+        </p>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 30 }}>
+          <div>
+            <Qr value={location.href} size={90} />
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div>Penjual,</div>
+            {tx.signatureUrl && <img src={tx.signatureUrl} style={{ height: 70 }} alt="Tanda tangan" />}
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
+              <b>{tx.customer.nama}</b>
+            </div>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div>Diterbitkan oleh,</div>
+            <div style={{ height: 70 }} />
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
+              <b>{tx.staff.nama}</b>
+            </div>
+          </div>
+        </div>
+        <p className="muted" style={{ fontSize: 11, marginTop: 30 }}>
+          Dokumen ini terbit otomatis dari sistem Raja Emas dan sah tanpa tanda tangan basah. Simpan sebagai bukti transaksi.
+        </p>
+      </div>
+      <div className="noprint" style={{ textAlign: 'center', marginBottom: 30 }}>
+        <button className="btn" onClick={() => print()}>
+          Simpan / cetak PDF
+        </button>
+      </div>
+    </>
+  );
+}

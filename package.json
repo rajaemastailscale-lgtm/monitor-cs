@@ -1,0 +1,19 @@
+{
+  "name": "raja-emas-transparan",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web",
+    "apps/agent"
+  ],
+  "scripts": {
+    "db:seed": "npm -w apps/server run seed",
+    "dev:server": "npm -w apps/server run dev",
+    "dev:web": "npm -w apps/web run dev",
+    "dev:agent": "npm -w apps/agent run dev",
+    "sim:agent": "npm -w apps/agent run sim",
+    "typecheck": "npm -w apps/server run typecheck && npm -w apps/web run typecheck"
+  }
+}

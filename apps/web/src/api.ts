@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ScaleReading, Transaction } from '@rajaemas/shared';
+
+export const getToken = () => localStorage.getItem('re_token');
+export const setToken = (t: string | null) => (t ? localStorage.setItem('re_token', t) : localStorage.removeItem('re_token'));
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; auth?: boolean } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers['content-type'] = 'application/json';
+  const tok = getToken();
+  if (opts.auth !== false && tok) headers.authorization = `Bearer ${tok}`;
+  const res = await fetch(path, {
+    method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && opts.auth !== false) {
+    setToken(null);
+    location.href = '/admin/login';
+  }
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data as T;
+}
+
+export interface UnassignedXrf {
+  id: string;
+  au: number;
+  elements: Record<string, number>;
+  method: string | null;
+  sampleName: string | null;
+  measuredAt: string;
+  screenshotUrl: string | null;
+}
+
+export interface CounterLive {
+  connected: boolean;
+  ready: boolean; // first transaction state received
+  tx: Transaction | null;
+  frames: Record<string, string>; // cam -> data URL
+  scale: ScaleReading | null;
+  weighing: boolean;
+  agentOnline: boolean;
+  unassigned: UnassignedXrf[];
+  xrfProcessing: { itemId: string; phase: string } | null;
+}
+
+/** Live counter state over WebSocket (reconnects automatically). */
+export function useCounterLive(path: string | null): CounterLive {
+  const [s, setS] = useState<CounterLive>({
+    connected: false,
+    ready: false,
+    tx: null,
+    frames: {},
+    scale: null,
+    weighing: false,
+    agentOnline: false,
+    unassigned: [],
+    xrfProcessing: null,
+  });
+  const ref = useRef<WebSocket | null>(null);
+
+  useEffect(() => {
+    if (!path) return;
+    let stop = false;
+    let timer: number | undefined;
+    const open = () => {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`);
+      ref.current = ws;
+      ws.onopen = () => setS((p) => ({ ...p, connected: true }));
+      ws.onclose = () => {
+        setS((p) => ({ ...p, connected: false }));
+        if (!stop) timer = window.setTimeout(open, 2000);
+      };
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        setS((p) => {
+          switch (m.type) {
+            case 'tx':
+              return { ...p, tx: m.tx, ready: true };
+            case 'frame':
+              return { ...p, frames: { ...p.frames, [m.cam]: `data:image/jpeg;base64,${m.data}` } };
+            case 'scale':
+              return { ...p, scale: m.reading, weighing: m.weighing };
+            case 'agent':
+              return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
+            case 'xrf_processing':
+              return { ...p, xrfProcessing: m.on ? { itemId: m.itemId, phase: m.phase } : null };
+            case 'xrf_unassigned':
+              return { ...p, unassigned: m.list };
+            default:
+              return p;
+          }
+        });
+      };
+    };
+    open();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+      ref.current?.close();
+    };
+  }, [path]);
+
+  return s;
+}
+
+export const fmtTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });

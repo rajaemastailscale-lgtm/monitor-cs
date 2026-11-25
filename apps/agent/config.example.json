@@ -1,0 +1,11 @@
+{
+  "serverUrl": "https://api.rajaemas.example",
+  "agentToken": "ISI_DARI_ADMIN",
+  "cameras": {
+    "baki": "rtsp://AKUN_KAMERA:PASSWORD@192.168.1.21:554/stream1",
+    "timbangan": "rtsp://AKUN_KAMERA:PASSWORD@192.168.1.22:554/stream1",
+    "xrf": "rtsp://AKUN_KAMERA:PASSWORD@192.168.1.23:554/stream2"
+  },
+  "fps": 1,
+  "width": 960
+}

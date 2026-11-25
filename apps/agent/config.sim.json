@@ -1,0 +1,11 @@
+{
+  "serverUrl": "http://localhost:8787",
+  "agentToken": "ISI_DENGAN_AGENT_TOKEN_DARI_SEED",
+  "cameras": {
+    "baki": "lavfi:testsrc2=size=960x540:rate=2",
+    "timbangan": "lavfi:smptebars=size=960x540:rate=2",
+    "xrf": "lavfi:rgbtestsrc=size=960x540:rate=2"
+  },
+  "fps": 1,
+  "width": 640
+}

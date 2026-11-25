@@ -1,0 +1,247 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import QRCode from 'qrcode';
+import { LOGO_URL } from '../config';
+import {
+  STEPS,
+  XRF_POINTS,
+  beratBersih,
+  gram,
+  hargaPerGram,
+  kadar,
+  karat,
+  nilaiPhase,
+  persen,
+  rupiah,
+  type Item,
+  type Phase,
+  type ScaleReading,
+  type StepKey,
+  type Transaction,
+} from '@rajaemas/shared';
+
+export function Brand() {
+  return (
+    <div className="brand">
+      <img src={LOGO_URL} alt="Raja Emas Indonesia" />
+    </div>
+  );
+}
+
+export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNode; right?: ReactNode }) {
+  const idx = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  return (
+    <div className="topbar">
+      <Brand />
+      {where && <div className="where">{where}</div>}
+      {step && (
+        <div className="stepper">
+          {STEPS.map((s, i) => (
+            <span key={s.key} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
+              {i < idx ? '✓ ' : `${i + 1} `}
+              {s.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="who">{right}</div>
+    </div>
+  );
+}
+
+export function Qr({ value, size = 140 }: { value: string; size?: number }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    QRCode.toDataURL(value, { margin: 1, width: size * 2, color: { dark: '#3a1b47' } }).then(setSrc);
+  }, [value, size]);
+  return src ? <img src={src} width={size} height={size} alt="QR" /> : null;
+}
+
+export function useToast(): [ReactNode, (msg: string) => void] {
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!msg) return;
+    const t = setTimeout(() => setMsg(null), 3500);
+    return () => clearTimeout(t);
+  }, [msg]);
+  return [msg ? <div className="toast">{msg}</div> : null, setMsg];
+}
+
+function status(p: Item['awal'], phase: Phase) {
+  const need = XRF_POINTS[phase];
+  if (p.berat != null && p.xrf.length >= need) return <span className="pill ok">✓ Selesai</span>;
+  if (p.berat != null || p.xrf.length) return <span className="pill live">● Diperiksa</span>;
+  return <span className="pill wait">Menunggu</span>;
+}
+
+function Delta({ a, b, unit }: { a: number | null; b: number | null; unit: string }) {
+  if (a == null || b == null) return null;
+  const d = Math.round((b - a) * 100) / 100;
+  if (d === 0) return <span className="arrow"> sama</span>;
+  return (
+    <span className={d > 0 ? 'delta-up' : 'delta-down'}>
+      {' '}
+      {d > 0 ? '+' : ''}
+      {d.toLocaleString('id-ID')}
+      {unit}
+    </span>
+  );
+}
+
+/** Item table shared by the CS console and the customer tablet. */
+export function ItemTable({
+  tx,
+  phase,
+  selectedId,
+  onSelect,
+  renderNonEmas,
+}: {
+  tx: Transaction;
+  phase: Phase;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  renderNonEmas?: (it: Item) => ReactNode;
+}) {
+  if (!tx.items.length) return <div className="body muted">Belum ada item. Petugas sedang menyiapkan emas Anda.</div>;
+  return (
+    <table className="items stackable">
+      <thead>
+        <tr>
+          <th>No</th>
+          <th>Jenis</th>
+          <th>Item</th>
+          <th>Status</th>
+          {phase === 'awal' ? (
+            <>
+              <th className="num">Berat</th>
+              <th className="num">Non-emas</th>
+              <th className="num">Berat bersih</th>
+              <th className="num">Kadar XRF</th>
+              <th>Karat</th>
+              <th className="num">Harga / g</th>
+              <th className="num">Estimasi</th>
+            </>
+          ) : (
+            <>
+              <th className="num">Bersih · awal → validasi</th>
+              <th className="num">Kadar · awal → validasi</th>
+              <th>Karat</th>
+              <th className="num">Nilai</th>
+            </>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {tx.items.map((it) => {
+          const p = it[phase];
+          const k = kadar(p);
+          return (
+            <tr
+              key={it.id}
+              className={selectedId === it.id ? 'sel' : ''}
+              onClick={() => onSelect?.(it.id)}
+              style={{ cursor: onSelect ? 'pointer' : undefined }}
+            >
+              <td data-label="No">{it.no}</td>
+              <td className="muted" data-label="Jenis">{it.jenis}</td>
+              <td data-label="Item" className="m-title">
+                <b>{it.nama}</b>
+              </td>
+              <td data-label="Status">{status(p, phase)}</td>
+              {phase === 'awal' ? (
+                <>
+                  <td className="num" data-label="Berat">{gram(p.berat)}</td>
+                  <td className="num" data-label="Non-emas">{renderNonEmas ? renderNonEmas(it) : gram(p.nonEmas)}</td>
+                  <td className="num" data-label="Berat bersih">
+                    <b>{gram(beratBersih(p))}</b>
+                  </td>
+                  <td className="num" data-label="Kadar XRF">
+                    {k != null ? persen(k) : '–'}
+                    <div className="arrow">
+                      {p.xrf.length}/{XRF_POINTS.awal} titik
+                    </div>
+                  </td>
+                  <td data-label="Karat">{k != null && <span className="karat">{karat(k)}K</span>}</td>
+                  <td className="num" data-label="Harga / g">{rupiah(hargaPerGram(p, tx.hargaMurni))}</td>
+                  <td className="num" data-label="Estimasi">
+                    <b>{rupiah(nilaiPhase(p, tx.hargaMurni))}</b>
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td className="num" data-label="Berat bersih">
+                    <span className="arrow">{gram(beratBersih(it.awal))} → </span>
+                    <b>{gram(beratBersih(p))}</b>
+                    <Delta a={beratBersih(it.awal)} b={beratBersih(p)} unit=" g" />
+                    {renderNonEmas && <div style={{ marginTop: 4 }}>non-emas {renderNonEmas(it)}</div>}
+                  </td>
+                  <td className="num" data-label="Kadar">
+                    <span className="arrow">{persen(kadar(it.awal))} → </span>
+                    <b>{k != null ? persen(k) : `XRF ${p.xrf.length}/${XRF_POINTS.validasi}`}</b>
+                    <Delta a={kadar(it.awal)} b={k} unit="%" />
+                  </td>
+                  <td data-label="Karat">{k != null && <span className="karat">{karat(k)}K</span>}</td>
+                  <td className="num" data-label="Nilai">
+                    <b>{rupiah(nilaiPhase(p, tx.hargaMurni))}</b>
+                  </td>
+                </>
+              )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export function CamPanel({ src, empty, children }: { src?: string; empty: string; children?: ReactNode }) {
+  return (
+    <div className="panel">
+      {src ? <img src={src} alt="" /> : <div className="empty">{empty}</div>}
+      {children && <div className="overlay">{children}</div>}
+    </div>
+  );
+}
+
+export function ScaleBadge({ p, scale, weighing }: { p: Item['awal'] | null; scale: ScaleReading | null; weighing: boolean }) {
+  if (p?.berat != null && !weighing)
+    return (
+      <div className="badge">
+        <small>✓ BERAT DITETAPKAN</small>
+        <b>{gram(p.berat)}</b>
+      </div>
+    );
+  if (weighing)
+    return (
+      <div className="badge">
+        <small>{scale?.stable ? '● STABIL' : '● MENIMBANG…'}</small>
+        <b>{scale?.value != null ? gram(scale.value) : '–'}</b>
+      </div>
+    );
+  return (
+    <div className="badge">
+      <small>Menunggu emas ditaruh</small>
+    </div>
+  );
+}
+
+export function XrfPoints({ p, phase }: { p: Item['awal'] | null; phase: Phase }) {
+  const need = XRF_POINTS[phase];
+  const n = Math.max(need, p?.xrf.length ?? 0);
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <div className="points">
+        {Array.from({ length: n }).map((_, i) => (
+          <span key={i} style={{ display: 'contents' }}>
+            {i > 0 && <span className="bar" />}
+            <span className={`pt ${p && i < p.xrf.length ? 'done' : ''}`}>{i + 1}</span>
+          </span>
+        ))}
+      </div>
+      <div style={{ marginTop: 8, fontSize: 13 }}>
+        {p && p.xrf.length
+          ? p.xrf.map((x) => persen(x.au)).join(' · ')
+          : 'Menunggu uji XRF dimulai'}
+      </div>
+    </div>
+  );
+}
