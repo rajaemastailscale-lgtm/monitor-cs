@@ -47,15 +47,31 @@ data class EdgeConfig(
                 .putInt("fps", c.fps.coerceIn(1, 5))
                 .putInt("width", c.width.coerceIn(320, 1920))
             c.sources.forEach { (role, src) -> e.putString("cam_${role.key}", src.trim()) }
-            e.apply()
+            e.commit() // write now: settings must survive an immediate restart
         }
 
-        /** rajaemas-edge://setup?server=https://…&token=… (QR shown in /admin/pengaturan). */
+        /**
+         * rajaemas-edge://setup?server=https://…&token=…  (QR in /admin/pengaturan)
+         * Optional, to set up every camera in one scan:
+         *   &baki=rtsp://…  &timbangan=tablet  &xrf=rtsp://…  &fps=1  &width=960
+         * A camera parameter that is present but empty switches that camera off.
+         */
         fun fromSetupUri(current: EdgeConfig, uri: Uri?): EdgeConfig? {
             if (uri == null || uri.scheme != "rajaemas-edge" || uri.host != "setup") return null
             val server = uri.getQueryParameter("server") ?: return null
             val token = uri.getQueryParameter("token") ?: return null
-            return current.copy(serverUrl = server, agentToken = token)
+            val sources = current.sources.toMutableMap()
+            for (role in CamRole.entries) {
+                val v = uri.getQueryParameter(role.key) ?: continue
+                sources[role] = if (v == SOURCE_TABLET || v.startsWith("rtsp://", ignoreCase = true)) v else ""
+            }
+            return current.copy(
+                serverUrl = server,
+                agentToken = token,
+                sources = sources,
+                fps = uri.getQueryParameter("fps")?.toIntOrNull() ?: current.fps,
+                width = uri.getQueryParameter("width")?.toIntOrNull() ?: current.width,
+            )
         }
     }
 }

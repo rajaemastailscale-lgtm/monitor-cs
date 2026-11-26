@@ -1,76 +1,602 @@
-# Raja Emas — Cek Emas Transparan (MVP)
+# Raja Emas — Cek Emas Transparan
 
-Pelanggan melihat penimbangan dan uji kadar XRF langsung di tablet, menyetujui harga,
-mengisi rekening sendiri, tanda tangan BAST, lalu menerima nota + laporan XRF lewat QR.
+Sistem pembelian emas (buyback) untuk **Raja Emas Indonesia** yang memperlihatkan seluruh
+proses kepada penjual secara langsung: penimbangan, uji kadar XRF, perhitungan harga,
+persetujuan, tanda tangan BAST, sampai nota dan laporan uji kadar yang bisa diverifikasi.
 
-Login hanya untuk **CS dan admin** (`/admin`). Pelanggan tidak pernah login:
-tablet counter dibuka dengan link berisi token counter (`/tablet/<token>`), sedangkan
-nota dan laporan XRF memakai link bertanda tangan yang dibuka dari QR.
+Dirancang untuk ±120 cabang, dengan perangkat yang sudah ada: kamera **TP-Link Tapo C200C**,
+timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software **PEDX**
+(tanpa transfer data real-time, hanya export PDF/Excel).
 
+---
+
+## Daftar isi
+
+1. [Ringkasan](#1-ringkasan)
+2. [Peran & akses](#2-peran--akses)
+3. [Arsitektur](#3-arsitektur)
+4. [Teknologi yang dipakai](#4-teknologi-yang-dipakai)
+5. [Alur teknologi dari kamera sampai transaksi selesai](#5-alur-teknologi-dari-kamera-sampai-transaksi-selesai)
+6. [Alur kerja di counter (6 tahap)](#6-alur-kerja-di-counter-6-tahap)
+7. [Aturan bisnis: berat, kadar, karat, harga](#7-aturan-bisnis-berat-kadar-karat-harga)
+8. [Perangkat edge: pilihan & pemasangan](#8-perangkat-edge-pilihan--pemasangan)
+9. [Tablet edge Android (multi-kamera)](#9-tablet-edge-android-multi-kamera)
+10. [Menjalankan untuk development](#10-menjalankan-untuk-development)
+11. [Konfigurasi (variabel lingkungan)](#11-konfigurasi-variabel-lingkungan)
+12. [Referensi API](#12-referensi-api)
+13. [Protokol WebSocket](#13-protokol-websocket)
+14. [Database](#14-database)
+15. [Struktur folder](#15-struktur-folder)
+16. [Jaringan & bandwidth](#16-jaringan--bandwidth)
+17. [Keamanan & privasi](#17-keamanan--privasi)
+18. [Deploy ke produksi](#18-deploy-ke-produksi)
+19. [Pengujian](#19-pengujian)
+20. [Pemecahan masalah](#20-pemecahan-masalah)
+21. [Keterbatasan & rencana berikutnya](#21-keterbatasan--rencana-berikutnya)
+
+---
+
+## 1. Ringkasan
+
+| Bagian | Fungsi | Teknologi |
+|---|---|---|
+| **Konsol CS / admin** (`/admin`) | Membuat transaksi, menimbang, upload PDF XRF, mengatur harga, counter & petugas | Vite + React (TypeScript) |
+| **Tablet pelanggan** (`/tablet/<token>`) | Tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan BAST | Vite + React, WebSocket |
+| **Laporan XRF & nota** (`/laporan/…`, `/nota/…`) | Dokumen publik yang dibuka dari QR, bisa dicetak/PDF | Vite + React |
+| **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan (AI) | Node.js, Fastify, PostgreSQL |
+| **Edge** (per counter) | Mengambil gambar dari kamera dan mengirim ke server | Node.js + ffmpeg **atau** aplikasi Android (Kotlin) |
+
+## 2. Peran & akses
+
+| Peran | Login | Bisa apa |
+|---|---|---|
+| **Admin cabang** | Ya (`/admin/login`, username + PIN 6 digit) | Semua fitur CS + ubah harga emas, tambah counter & petugas, lihat token edge & QR pemasangan |
+| **CS / petugas** | Ya | Konsol transaksi, timbang, foto, upload PDF XRF, hapus titik XRF (dengan alasan), tandai lunas, riwayat |
+| **Pelanggan / penjual** | **Tidak pernah login** | Hanya tablet di meja CS (dikenali dari token counter di URL), lalu nota & laporan dari QR (link bertanda tangan) |
+| **Edge** (laptop/mini PC/tablet) | Token agent per counter | Mengirim gambar kamera ke server |
+
+Sesi petugas berlaku 12 jam. Data dibatasi per cabang: petugas hanya melihat counter dan
+transaksi cabangnya sendiri.
+
+## 3. Arsitektur
+
+```mermaid
+flowchart LR
+  subgraph Counter["Meja counter (LAN / Wi-Fi cabang)"]
+    T1["Tapo C200C<br/>baki"] -- RTSP/H.264 --> E
+    T2["Tapo C200C<br/>timbangan"] -- RTSP/H.264 --> E
+    T3["Tapo C200C<br/>XRF"] -- RTSP/H.264 --> E
+    E["Edge<br/>(agent Node + ffmpeg<br/>atau tablet Android)"]
+    PEDX["PC XRF + PEDX"] -. export PDF .-> CS
+    CS["Laptop CS<br/>konsol /admin"]
+    TAB["Tablet pelanggan<br/>/tablet/&lt;token&gt;"]
+  end
+  E -- "WebSocket /ws/agent<br/>JPEG ±1 fps per kamera" --> S
+  CS -- "HTTPS REST + WS /ws/staff" --> S
+  TAB -- "HTTPS REST + WS /ws/display" --> S
+  subgraph Cloud["Server"]
+    S["Fastify API<br/>+ realtime per counter"]
+    DB[("PostgreSQL<br/>Layerbase")]
+    FS[("Penyimpanan file<br/>foto, PDF, tanda tangan")]
+    AI["AI (Claude, lewat<br/>router kompatibel Anthropic)"]
+    S --- DB
+    S --- FS
+    S -. "baca layar timbangan<br/>& PDF tak dikenal" .-> AI
+  end
+  P["HP pelanggan"] -- "QR → /laporan, /nota" --> S
 ```
-apps/server   API + realtime (Node, Fastify, Postgres)
-apps/web      Konsol CS, tablet pelanggan, nota, laporan XRF (Vite + React)
-apps/agent    Agent di laptop/mini PC counter: stream 3 kamera Tapo ke server (Node)
-apps/edge-android  Alternatif agent: aplikasi Android untuk tablet edge khusus (Kotlin)
-packages/shared  Rumus harga, karat, format — dipakai server & web
+
+Prinsip desain:
+
+- **Server adalah satu-satunya sumber kebenaran.** Konsol CS dan tablet pelanggan menampilkan
+  data yang sama dari server lewat WebSocket, sehingga pelanggan melihat persis apa yang
+  dicatat petugas.
+- **Edge tidak menyimpan apa pun.** Edge hanya meneruskan gambar. Bukti (foto timbangan, foto
+  emas, PDF XRF, tanda tangan) disimpan di server saat petugas menetapkannya.
+- **Semua koreksi tercatat** di `audit_log` dan ditampilkan ke pelanggan sebagai linimasa.
+
+## 4. Teknologi yang dipakai
+
+| Lapisan | Teknologi | Kegunaan |
+|---|---|---|
+| Kamera | TP-Link Tapo C200C, **RTSP** port 554, video **H.264** (`stream1` 1080p, `stream2` resolusi rendah) | Sumber video baki, timbangan, XRF |
+| Transport kamera → edge | **RTP lewat TCP** (RTSP interleaved) | Lebih stabil dari UDP di Wi-Fi cabang yang padat |
+| Edge (opsi 1) | **Node.js 22+**, **ffmpeg** (`ffmpeg-static`), `ws` | Decode RTSP → JPEG ±1 fps → WebSocket |
+| Edge (opsi 2) | **Android (Kotlin)**, **Jetpack Compose**, **Media3 ExoPlayer** (RTSP), **CameraX**, **OkHttp** WebSocket | Tablet edge khusus, bisa memakai kamera tablet sendiri |
+| Transport edge → server | **WebSocket** (`/ws/agent`), JSON, gambar JPEG base64, token di header `x-agent-token` | Satu koneksi tetap per counter, sambung ulang otomatis |
+| Server | **Node.js**, **Fastify 5**, `@fastify/websocket`, `@fastify/static`, `pg` | REST API, realtime per counter, file statis |
+| Database | **PostgreSQL** (dihosting di **Layerbase**), SSL `verify-full` | Transaksi, item, hasil XRF, audit |
+| Pembaca PDF XRF | **unpdf** (PDF.js) + parser sendiri; cadangan **Claude** (input dokumen PDF) | Mengambil Au/Ag/Cu per titik uji dari PDF PEDX |
+| Pembaca timbangan | **Claude vision** (gambar JPEG dari kamera timbangan) | Mengusulkan angka berat; CS tetap yang menetapkan |
+| AI gateway | SDK `@anthropic-ai/sdk` ke endpoint kompatibel Anthropic (mis. `router.classai.id`) | Satu konfigurasi untuk semua panggilan AI |
+| Web | **Vite 7**, **React 19**, **React Router 7**, TypeScript, CSS sendiri, `qrcode` | Konsol admin, tablet pelanggan, dokumen |
+| Rumus bersama | `packages/shared` (TypeScript) | Rumus berat bersih, kadar, karat, harga, terbilang — dipakai server & web |
+| Keamanan | **HMAC-SHA256** (token sesi & link publik), **scrypt** (PIN) | Tanpa library auth pihak ketiga |
+
+## 5. Alur teknologi dari kamera sampai transaksi selesai
+
+Gambaran satu transaksi dari sisi teknologi:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Cam as Kamera Tapo
+  participant Edge as Edge (Node / Android)
+  participant Srv as Server (Fastify)
+  participant DB as PostgreSQL
+  participant AI as AI (router)
+  participant CS as Konsol CS
+  participant Tab as Tablet pelanggan
+
+  CS->>Srv: POST /counters/:cid/transactions (nama, NIK, HP)
+  Srv->>DB: INSERT transactions + audit_log
+  Srv-->>Edge: WS {type:"active", on:true}
+  Srv-->>CS: WS {type:"tx"}
+  Srv-->>Tab: WS {type:"tx"} (NIK disamarkan)
+  Edge->>Cam: RTSP DESCRIBE/SETUP/PLAY (RTP lewat TCP)
+  Cam-->>Edge: video H.264
+  loop setiap ±1 detik per kamera
+    Edge->>Srv: WS {type:"frame", cam, data: JPEG base64}
+    Srv-->>CS: frame
+    Srv-->>Tab: frame
+  end
+  CS->>Srv: POST /counters/:cid/weighing {on:true}
+  loop ±1,2 detik
+    Srv->>AI: gambar kamera timbangan
+    AI-->>Srv: angka berat
+    Srv-->>CS: WS {type:"scale", value, stable}
+    Srv-->>Tab: WS {type:"scale", value, stable}
+  end
+  CS->>Srv: POST /items/:id/weight (angka) → simpan foto layar timbangan
+  CS->>Srv: POST /items/:id/xrf-pdf (PDF dari PEDX)
+  Srv-->>Tab: WS {type:"xrf_processing", on:true}
+  Srv->>Srv: unpdf → parser tabel/pasangan
+  Srv->>AI: (hanya jika format tak dikenal) PDF sebagai dokumen
+  Srv->>DB: INSERT xrf_measurements + audit_log
+  Srv-->>Tab: WS {type:"tx"} → titik XRF muncul satu per satu
+  Tab->>Srv: POST /display/:token/approve {setuju:true}
+  Tab->>Srv: POST /display/:token/finalize (bank, rekening, tanda tangan)
+  Srv->>DB: total dikunci, status menunggu_pembayaran
+  Srv-->>Edge: WS {type:"active", on:false}
+  Tab-->>Tab: QR nota & laporan XRF (link HMAC)
 ```
 
-## Alur di counter
+### 5.1 Kamera → edge (video)
+
+1. Setiap Tapo C200C mengeluarkan video H.264 lewat RTSP:
+   `rtsp://<akun-kamera>:<password>@<IP>:554/stream1` (1080p) atau `/stream2` (resolusi rendah).
+   Akun kamera dibuat di app Tapo (*Pengaturan Lanjutan → Akun Kamera*).
+2. Edge membuka sesi RTSP (`DESCRIBE`, `SETUP`, `PLAY`) dan meminta RTP **lewat TCP**
+   (interleaved di koneksi RTSP yang sama), sehingga tahan paket hilang di Wi-Fi.
+3. Edge men-decode H.264:
+   - **Agent Node**: `ffmpeg -rtsp_transport tcp -i <url> -vf fps=1,scale=960:-2 -q:v 6 -f image2pipe -vcodec mjpeg pipe:1`.
+     Output berupa deretan JPEG; agent memotongnya di penanda JPEG `FFD8 … FFD9`.
+     Jika ffmpeg berhenti (kamera reboot, Wi-Fi putus), agent menjalankannya lagi setelah 3 detik.
+   - **Tablet Android**: Media3 ExoPlayer (`RtspMediaSource`, `setForceUseRtpTcp(true)`) memutar
+     ke `TextureView` dengan decoder hardware. Jika sebuah kamera tidak tampil dalam 12 detik,
+     aplikasi memutar ulang dengan **decoder software** (ada tablet yang membatasi jumlah decoder
+     hardware sekaligus). Tiap detik, gambar diambil dengan `TextureView.getBitmap()` lalu
+     dikompres JPEG kualitas 70.
+   - **Kamera tablet** (khusus Android): CameraX `Preview` ke `PreviewView`, diambil dengan
+     `PreviewView.getBitmap()`.
+4. **Kamera hanya menyala saat ada pelanggan.** Server mengirim `{"type":"active","on":true}`
+   ketika counter punya transaksi aktif dan `on:false` ketika selesai. Di luar itu edge tidak
+   men-decode video (hemat CPU, panas, dan bandwidth).
+
+### 5.2 Edge → server (gambar)
+
+1. Edge membuka WebSocket ke `wss://<server>/ws/agent` dengan header
+   `x-agent-token: <token counter>`. Token tidak pernah ada di URL, sehingga tidak tercatat di log.
+2. Setiap gambar dikirim sebagai pesan JSON:
+   `{"type":"frame","cam":"baki|timbangan|xrf","data":"<JPEG base64>"}`.
+   Ukuran umum 15–35 KB per gambar pada lebar 960 px.
+3. **Backpressure**: jika antrean kirim di edge lebih dari 2 MB (uplink cabang lambat), gambar
+   baru dibuang, bukan ditumpuk — tampilan tidak tertinggal jauh dari kenyataan.
+4. Satu counter hanya punya **satu edge aktif**. Koneksi baru menggantikan yang lama (kode
+   tutup `4000 replaced`). Edge yang terputus menyambung ulang setiap 3 detik.
+
+### 5.3 Server → konsol CS & tablet pelanggan (realtime)
+
+1. Server menyimpan **gambar terakhir per kamera** di memori, per counter ("room").
+2. Setiap gambar langsung diteruskan ke semua klien di room counter itu: konsol CS
+   (`/ws/staff`) dan tablet pelanggan (`/ws/display`).
+3. Setiap perubahan transaksi (item ditambah, berat ditetapkan, PDF XRF dibaca, tahap berganti,
+   persetujuan, tanda tangan) membuat server memuat ulang transaksi dari database (4 query
+   paralel) dan mengirim `{"type":"tx", "tx": …}` ke semua klien. Tablet menerima versi dengan
+   **NIK disamarkan**.
+4. Klien yang baru tersambung langsung menerima status transaksi, lalu gambar terakhir tiap kamera.
+
+### 5.4 Timbangan (tanpa port data → kamera)
+
+1. CS menekan **Mulai menimbang**. Jika `AI_API_KEY` diisi, server mengambil gambar terbaru dari
+   kamera timbangan setiap ±1,2 detik dan meminta AI membaca angka di layar.
+2. Angka dianggap **stabil** jika 3 bacaan berturut-turut sama. Konsol dan tablet menampilkan
+   "● Menimbang…" lalu "● Stabil" beserta angkanya.
+3. CS menekan **Tetapkan berat** (angka bisa dikoreksi manual). Saat itu server **menyimpan foto
+   layar timbangan** sebagai bukti, mencatat sumber angka (`kamera` atau `manual`), dan menulis
+   ke `audit_log`. Tanpa API key, CS selalu mengetik angka dan foto tetap disimpan.
+4. Mode menimbang berhenti otomatis setelah 5 menit.
+
+### 5.5 Uji kadar XRF (PEDX → PDF → server)
+
+1. Petugas menembak XRF di beberapa titik (standar: **3 titik** untuk cek awal, **2 titik** untuk
+   validasi), lalu export **PDF** di PEDX.
+2. Di konsol, CS memilih item lalu **upload PDF** (klik atau tarik file, maks. 20 MB).
+3. Server:
+   1. menolak file yang bukan PDF dan PDF yang sama yang pernah diupload (hash SHA-1);
+   2. mengirim `{"type":"xrf_processing","on":true}` → tablet menampilkan
+      *"Mesin XRF sedang menganalisis…"*;
+   3. mengekstrak teks PDF dengan **unpdf** dan mem-parsing dua bentuk umum:
+      **tabel** (baris judul berisi unsur Au/Ag/Cu…, satu baris per titik; baris rata-rata
+      diabaikan) dan **pasangan** (`Au : 75,94`);
+   4. jika teks tidak dikenali dan AI aktif, PDF dikirim ke **Claude** sebagai dokumen untuk dibaca;
+   5. menyimpan tiap titik ke `xrf_measurements` beserta file PDF aslinya, lalu memperingatkan
+      jika total unsur tidak mendekati 100% atau jumlah titik melebihi standar.
+4. Tablet menampilkan titik-titik uji **satu per satu** dengan komposisi unsur (Emas, Perak,
+   Tembaga, …), lalu kadar rata-rata dan karatnya. Pelanggan tidak pernah melihat istilah PDF
+   atau upload.
+5. Titik yang salah bisa dihapus CS **dengan alasan wajib**; datanya tetap disimpan (ditandai
+   `excluded`) dan alasannya muncul di linimasa pelanggan.
+
+### 5.6 Persetujuan, validasi, BAST
+
+1. **Persetujuan**: tablet menampilkan estimasi per item dan total; pelanggan menekan
+   *Setuju* atau *Tidak jadi* (transaksi batal).
+2. **Validasi**: emas ditimbang dan diuji ulang. Harga final dihitung dari hasil validasi.
+   Tabel menampilkan "awal → validasi" beserta selisihnya.
+3. **Tinjau (BAST)**: pelanggan memilih bank, mengetik nomor rekening dengan keypad di layar,
+   membubuhkan tanda tangan di layar, dan mencentang pernyataan. Rekening selalu **atas nama
+   penjual sesuai KTP**. Server menyimpan tanda tangan (PNG), mengunci total, dan mengubah
+   status menjadi *menunggu pembayaran* dalam satu transaksi database.
+
+### 5.7 Dokumen, pembayaran, dan arsip
+
+1. Tablet menampilkan **QR nota** dan **QR laporan XRF per item**. Link berbentuk
+   `/<jenis>/<id>.<tanda HMAC>`, tidak bisa ditebak, dan bisa dicetak/disimpan sebagai PDF dari browser.
+2. Laporan XRF memuat kadar rata-rata, golongan karat, hasil per titik per unsur, metode,
+   foto emas, foto timbangan saat berat ditetapkan, dan tautan PDF asli mesin XRF.
+3. Setelah transfer dikirim, CS menekan **Tandai sudah ditransfer** → status *lunas*.
+4. **Linimasa "Yang terjadi pada emas Anda"** di tablet dibangun dari `audit_log`: setiap foto,
+   penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
+5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
+
+## 6. Alur kerja di counter (6 tahap)
 
 | Tahap | CS (laptop) | Pelanggan (tablet) |
 |---|---|---|
-| 1 Selamat datang | Isi nama/NIK/HP, tambah item | Sapaan + survei (sumber, kepemilikan, jumlah) |
-| 2 Cek emas | Per item: ambil foto, timbang, **upload PDF PEDX** | Lihat kamera baki, timbangan, dan titik XRF live |
-| 3 Persetujuan | Menunggu | Estimasi harga → Setuju / Tidak jadi |
-| 4 Validasi | Timbang ulang + upload PDF XRF validasi | Lihat awal → validasi |
-| 5 Tinjau | Menunggu | BAST, pilih bank, ketik no. rekening, tanda tangan |
-| 6 Selesai | Tandai sudah ditransfer, tutup | QR nota + QR laporan XRF |
+| 1 Selamat datang | Isi nama, NIK, HP; tambah item | Sapaan + survei (sumber, kepemilikan, jumlah barang) |
+| 2 Cek emas | Per item: foto, timbang, upload PDF XRF (3 titik) | Kamera live, angka timbangan, hasil XRF per titik |
+| 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* |
+| 4 Validasi emas | Timbang ulang + PDF XRF validasi (2 titik) | Perbandingan awal → validasi |
+| 5 Tinjau | Menunggu | BAST, bank, nomor rekening, tanda tangan |
+| 6 Selesai | Tandai sudah ditransfer, tutup counter | QR nota + QR laporan XRF |
 
-**Timbangan** tidak punya port data → layarnya difoto kamera. Tanpa API key, CS mengetik
-berat dan foto layar timbangan disimpan sebagai bukti. Dengan `AI_API_KEY` (+ `AI_BASE_URL` untuk router seperti router.classai.id), angka
-dibaca otomatis dari kamera lalu CS menekan "Tetapkan berat".
+Server memeriksa syarat setiap perpindahan tahap; misalnya tidak bisa ke *Persetujuan* jika ada
+item tanpa berat atau tanpa hasil XRF, dan tidak bisa ke *Validasi* sebelum pelanggan setuju.
 
-**XRF (PEDX)** → CS export PDF di PEDX lalu upload di konsol pada item yang dipilih.
-Server membaca teks PDF; bila format tidak dikenali dan `AI_API_KEY` diisi, PDF dibaca oleh AI.
-PDF asli disimpan dan bisa diunduh dari laporan. Titik yang salah dihapus dengan alasan
-(tetap tercatat di `audit_log`).
+## 7. Aturan bisnis: berat, kadar, karat, harga
 
-**Harga** = berat bersih × kadar Au rata-rata × harga emas murni per gram cabang
-(diatur admin, dikunci saat transaksi dibuat). Karat: pita n/24 (18K = 75,00–79,16%) —
-cek ulang ke teks SNI 8880:2025 sebelum go-live (`packages/shared/src/index.ts`).
+Semua rumus ada di `packages/shared/src/index.ts` dan dipakai bersama oleh server dan web.
 
-## Menjalankan (development)
+| Besaran | Rumus |
+|---|---|
+| Berat bersih | `berat timbangan − berat non-emas` (batu, pengait; diisi CS), dibulatkan 2 desimal |
+| Kadar | rata-rata **Au %** dari titik uji fase itu, dibulatkan 2 desimal |
+| Karat | pita `n/24`: `floor(kadar × 24 / 100)`, mis. 18K = 75,00–79,16%; ≥ 99% = 24K |
+| Harga per gram | `kadar/100 × harga emas murni per gram` |
+| Nilai item | `berat bersih × kadar/100 × harga emas murni per gram`, dibulatkan ke rupiah |
+| Fase final | hasil **validasi** jika sudah ada berat & XRF, selain itu hasil cek awal |
+
+Harga emas murni per gram diatur admin per cabang dan **dikunci saat transaksi dibuat**.
+
+> Pita karat perlu dicocokkan dengan teks **SNI 8880:2025** sebelum produksi.
+
+## 8. Perangkat edge: pilihan & pemasangan
+
+Semua pilihan memakai protokol yang sama, jadi bisa dicampur antar cabang.
+
+| Pilihan | Software | Kelebihan | Catatan |
+|---|---|---|---|
+| Laptop CS | `apps/agent` (Node) | Tanpa beli perangkat | Bisa dimatikan/di-sleep; jadikan service Windows (NSSM) |
+| Mini PC (mis. Intel N100) | `apps/agent` | Paling mudah & andal, decode hardware, x86 | ±Rp 2,3–3 jt (perkiraan) |
+| SBC (Orange Pi 3B/5) | `apps/agent` di Linux ARM | Murah, hemat daya | Pakai eMMC, kabel LAN, pendingin |
+| **Tablet Android khusus** | `apps/edge-android` | Layar status, baterai saat listrik padam, kamera sendiri untuk timbangan | Atur batas pengisian baterai & mode kios |
+
+### Kamera Tapo C200C
+
+1. Pasang ke Wi-Fi cabang (sebaiknya jaringan 2.4 GHz khusus kamera).
+2. App Tapo → kamera → *Pengaturan → Pengaturan Lanjutan → Akun Kamera*: buat username/password.
+3. Matikan **Mode Privasi** (kamera tidak mengirim gambar saat mode ini aktif).
+4. Beri IP tetap di router (DHCP reservation).
+5. Uji di VLC: *Media → Open Network Stream* → `rtsp://user:pass@IP:554/stream1`.
+
+Posisi: **baki** dari atas (alas gelap polos), **timbangan** tegak lurus ke layar angka (paling
+penting — harus tajam, tidak silau), **XRF** ke mesin/jendela sampel (`stream2` cukup).
+
+### Agent Node (laptop / mini PC / Orange Pi)
+
+```bash
+cd apps/agent
+npm install
+cp config.example.json config.json   # isi serverUrl, agentToken, URL RTSP
+npm start
+```
+
+`config.json`:
+
+| Kunci | Contoh | Keterangan |
+|---|---|---|
+| `serverUrl` | `https://api.rajaemas.example` | Alamat server |
+| `agentToken` | dari *Pengaturan* admin | Token counter |
+| `cameras.baki` / `timbangan` / `xrf` | `rtsp://…/stream1` | Kosongkan untuk mematikan; `lavfi:…` untuk kamera tiruan ffmpeg |
+| `fps` | `1` | Gambar per detik per kamera |
+| `width` | `960` | Lebar gambar (px) |
+
+### Tablet pelanggan
+
+Buka `https://<web>/tablet/<display_token>` di tablet meja CS (link ada di *Pengaturan*), lalu
+jadikan mode kios/layar penuh. Setelah dibuka sekali, membuka `/` di tablet itu selalu kembali
+ke counternya.
+
+## 9. Tablet edge Android (multi-kamera)
+
+Kode: `apps/edge-android` (detail teknis di [apps/edge-android/README.md](apps/edge-android/README.md)).
+
+- **Sampai 3 kamera sekaligus**, satu per peran: baki, timbangan, XRF. Setiap peran bisa memakai
+  **kamera Tapo (RTSP)** atau **kamera belakang tablet** (kamera tablet hanya untuk satu peran).
+  Contoh umum: baki = Tapo, timbangan = kamera tablet, XRF = Tapo.
+- Sudah diuji di emulator dengan **2 stream RTSP + kamera tablet bersamaan**; ketiganya mengirim
+  ±1 gambar/detik ke server.
+- **Pemasangan sekali pindai**: di *Pengaturan* admin → **Pasang tablet edge**, isi URL kamera
+  (atau `tablet`), lalu pindai QR. QR berisi:
+
+  ```
+  rajaemas-edge://setup?server=<URL>&token=<token>&baki=<rtsp|tablet>&timbangan=<rtsp|tablet>&xrf=<rtsp|tablet>&fps=1&width=960
+  ```
+
+  Parameter kamera bersifat opsional; yang tidak diisi tetap memakai pengaturan di tablet.
+  Link yang sama tidak diproses dua kali, sehingga pengaturan tidak tertimpa saat aplikasi
+  diperbarui atau dibuka ulang.
+- Layar status menampilkan pratinjau setiap kamera, status (*Live*, *Menyambung…*, *Live (software)*),
+  waktu kirim terakhir, koneksi server, dan baterai (dengan peringatan jika terus dicas di 100%).
+- Pengaturan dibuka dengan menekan lama judul *RAJA EMAS · EDGE*.
+
+Build APK:
+
+```bash
+cd apps/edge-android
+./gradlew :app:assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
+```
+
+## 10. Menjalankan untuk development
+
+Prasyarat: Node.js 22+, akses ke database PostgreSQL (Layerbase); untuk tablet edge:
+Android Studio / Android SDK 36.
 
 ```bash
 npm install
-cp apps/server/.env.example apps/server/.env   # isi DATABASE_URL (Layerbase) & APP_SECRET
-npm run db:seed        # buat tabel + 1 cabang, 1 counter, user admin/cs1 (PIN 123456)
-npm run dev:server     # http://localhost:8787
-npm run dev:web        # http://localhost:5173
+cp apps/server/.env.example apps/server/.env   # isi DATABASE_URL, APP_SECRET, (opsional) AI_*
+npm run db:seed      # buat tabel + 1 cabang, 1 counter, user admin & cs1 (PIN 123456)
+npm run dev:server   # API di http://localhost:8787
+npm run dev:web      # web di http://localhost:5173 (proxy /api, /ws, /files ke server)
 ```
 
-Agent simulasi (kamera palsu dari ffmpeg, tanpa Tapo): salin `apps/agent/config.sim.json`
-ke `apps/agent/config.json`, isi `agentToken` dari tabel `counters`, lalu `npm run dev:agent`.
+Kamera tiruan tanpa Tapo:
 
-Contoh PDF untuk uji upload: `apps/server/test-fixtures/sample-pedx-sim.pdf`.
-Tes parser: `cd apps/server && node --import tsx --test src/*.test.ts`.
+```bash
+cp apps/agent/config.sim.json apps/agent/config.json   # isi agentToken counter
+npm run dev:agent
+```
 
-## Setup per counter (120 cabang)
+Alamat yang berguna:
 
-1. **Kamera Tapo C200C** (3 per counter): di app Tapo → Pengaturan → Lanjutan →
-   *Akun Kamera*, buat username/password. RTSP: `rtsp://user:pass@IP:554/stream1`
-   (stream2 = resolusi rendah). Beri IP tetap di router.
-   - baki: di atas meja periksa · timbangan: mengarah tegak ke layar timbangan · xrf: ke mesin XRF
-2. **Laptop counter**: install Node 22+, salin folder `apps/agent`, buat `config.json` dari
-   `config.example.json` (URL server, `agentToken` counter, URL RTSP). Jalankan `npm install && npm start`
-   (jadikan service Windows, mis. dengan NSSM, agar jalan otomatis).
-3. **Tablet pelanggan**: buka `https://<web>/tampilan/<display_token>` dalam mode kios.
-4. Kamera hanya streaming saat ada transaksi aktif (±1 fps, 640–960 px) untuk menghemat bandwidth.
+| Halaman | URL |
+|---|---|
+| Login petugas | `http://localhost:5173/admin/login` |
+| Konsol CS | `http://localhost:5173/admin` |
+| Pengaturan admin | `http://localhost:5173/admin/pengaturan` |
+| Tablet pelanggan | `http://localhost:5173/tablet/<display_token>` (dicetak oleh `db:seed`) |
 
-## Sebelum produksi
+## 11. Konfigurasi (variabel lingkungan)
 
-- Isi `apps/web/src/config.ts` (alamat perusahaan, model & kalibrasi XRF) dan salin logo ke `apps/web/public/`.
-- Kirim beberapa PDF asli PEDX untuk menyetel parser (`apps/server/src/xrfpdf.ts`).
-- Simpan file (`storage/`) di object storage (S3/R2) dan batasi akses foto/tanda tangan.
-- Halaman admin untuk cabang/counter/staf (saat ini lewat database / `seed.ts`).
-- Server berjalan dengan zona waktu `Asia/Jakarta` (waktu di PDF dibaca sebagai waktu lokal).
+File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
+
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `PORT` | – | Port API (default `8787`) |
+| `DATABASE_URL` | ✓ | Connection string PostgreSQL; untuk Layerbase pakai `sslmode=verify-full` |
+| `APP_SECRET` | ✓ | String acak panjang; menandatangani sesi petugas & link nota/laporan. **Jangan diganti** setelah produksi (link lama jadi tidak berlaku) |
+| `STORAGE_DIR` | – | Folder foto/PDF/tanda tangan (default `./storage`) |
+| `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
+| `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
+| `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
+| `PUBLIC_WEB_URL` | – | Cadangan, belum dipakai (QR memakai alamat browser) |
+
+Nama `AI_*` sengaja tidak memakai `ANTHROPIC_*`, supaya variabel Anthropic yang sudah ada di
+mesin tidak menimpa konfigurasi aplikasi.
+
+## 12. Referensi API
+
+Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
+
+**Publik & login**
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/health` | Cek server |
+| POST | `/api/login` | `{username, pin}` → `{token}` |
+| GET | `/api/public/laporan/:slug` | Data laporan XRF (link bertanda tangan) |
+| GET | `/api/public/nota/:slug` | Data nota (hanya transaksi menunggu pembayaran / lunas) |
+
+**Petugas (CS & admin)**
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/me` | Profil, cabang, harga, daftar counter |
+| GET | `/api/transactions` | 100 transaksi terakhir cabang |
+| POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp}}` |
+| POST | `/api/counters/:cid/close` | Kosongkan counter setelah selesai/batal |
+| POST | `/api/counters/:cid/weighing` | `{on}` mulai/berhenti membaca timbangan |
+| GET | `/api/tx/:id` | Detail transaksi |
+| POST | `/api/tx/:id/step` | `{step}` pindah tahap (dengan pemeriksaan syarat) |
+| POST | `/api/tx/:id/cancel` | `{alasan}` batalkan |
+| POST | `/api/tx/:id/paid` | Tandai sudah ditransfer |
+| POST | `/api/tx/:id/items` | Tambah item `{jenis, nama}` |
+| PATCH | `/api/items/:id` | Ubah `jenis`, `nama`, `kondisi`, `awalNonEmas`, `validasiNonEmas` |
+| DELETE | `/api/items/:id` | Hapus item (hanya sebelum persetujuan) |
+| POST | `/api/items/:id/weight` | `{phase, value, source}` tetapkan berat + simpan foto timbangan |
+| POST | `/api/items/:id/photo` | `{phase}` simpan foto dari kamera baki |
+| POST | `/api/items/:id/xrf-pdf` | `{phase, fileName, pdf(base64)}` upload & baca PDF PEDX |
+| POST | `/api/xrf/:mid/exclude` | `{alasan}` batalkan satu titik XRF |
+
+**Khusus admin**
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| PUT | `/api/branch/harga` | `{hargaMurni}` harga emas murni per gram |
+| GET | `/api/admin/overview` | Ringkasan hari ini, counter (+ token edge), petugas |
+| POST | `/api/admin/counters` | `{nama}` tambah counter |
+| POST | `/api/admin/staff` | `{nama, username, pin, role}` tambah petugas |
+
+**Tablet pelanggan** (tanpa login, dikenali dari token counter)
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
+| POST | `/api/display/:token/approve` | `{setuju}` |
+| POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` |
+
+File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
+
+## 13. Protokol WebSocket
+
+| Endpoint | Klien | Autentikasi |
+|---|---|---|
+| `/ws/agent` | Edge | header `x-agent-token` |
+| `/ws/staff?token=…&counter=…` | Konsol CS | token sesi petugas |
+| `/ws/display?token=…` | Tablet pelanggan | token tampilan counter |
+
+| Pesan | Arah | Isi |
+|---|---|---|
+| `frame` | edge → server → klien | `{cam, data}` gambar JPEG base64 |
+| `active` | server → edge | `{on}` nyalakan/matikan kamera |
+| `tx` | server → klien | Seluruh transaksi aktif (atau `null`) |
+| `scale` | server → klien | `{reading:{value, stable, at}, weighing}` |
+| `agent` | server → klien | `{online}` status edge counter |
+| `xrf_processing` | server → klien | `{itemId, phase, on}` PDF sedang dibaca |
+
+## 14. Database
+
+Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (idempoten).
+
+| Tabel | Isi |
+|---|---|
+| `branches` | Cabang, alamat, harga emas murni per gram |
+| `counters` | Counter per cabang, `display_token` (tablet), `agent_token` (edge), transaksi aktif |
+| `staff` | Petugas, peran (`cs`/`admin`), hash PIN |
+| `transactions` | Nomor `RE/<tahun>/<urut>`, tahap, status, data pelanggan, survei, harga terkunci, rekening, tanda tangan, total |
+| `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto — untuk fase awal & validasi |
+| `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
+| `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
+| `doc_sequences` | Penomoran transaksi per tahun |
+
+Status transaksi: `aktif` → `menunggu_pembayaran` → `lunas`, atau `batal`.
+
+## 15. Struktur folder
+
+```
+apps/
+  server/          API Fastify, realtime, pembaca PDF XRF & timbangan, skema SQL, seed
+  web/             Vite + React
+    src/pages/admin/     Login, Konsol, Riwayat, Pengaturan
+    src/pages/customer/  Tablet, Laporan, Nota, Home
+  agent/           Edge Node.js + ffmpeg (laptop / mini PC / SBC)
+  edge-android/    Edge Android (Kotlin) untuk tablet khusus
+packages/
+  shared/          Tipe & rumus bersama (harga, karat, format)
+```
+
+## 16. Jaringan & bandwidth
+
+Perkiraan per counter **saat melayani pelanggan** (1 fps, lebar 960 px):
+
+| Jalur | Perkiraan |
+|---|---|
+| Kamera → edge (LAN) | ±1–2 Mbps per kamera (`stream1`); tidak keluar ke internet |
+| Edge → server (upload cabang) | ±20–45 KB/detik per kamera (JPEG + base64) → ±0,5–1 Mbps untuk 3 kamera |
+| Server → konsol CS + tablet | ±2× angka di atas (dua penonton) |
+
+Di luar transaksi, gambar kamera tidak dikirim sama sekali. Untuk 120 cabang yang melayani
+bersamaan, server perlu ±60–120 Mbps masuk dan ±2× keluar (perkiraan kasar; ukur saat uji coba).
+
+## 17. Keamanan & privasi
+
+- **Data pribadi (UU PDP)**: NIK, nomor HP, rekening, dan tanda tangan disimpan untuk keperluan
+  transaksi; tablet hanya menampilkan NIK yang disamarkan. Pelanggan menyetujui penyimpanan data
+  di BAST.
+- **PIN** di-hash dengan scrypt + salt. **Sesi** petugas ditandatangani HMAC-SHA256, berlaku 12 jam.
+- **Link nota & laporan** memakai tanda HMAC sehingga tidak bisa ditebak dari ID lain.
+- **Token edge** dikirim di header, bukan di URL.
+- **Rahasia** (`.env`, `apps/agent/config.json`, `storage/`) tidak ikut git.
+- Batas ukuran body: 2 MB umum, 20 MB upload PDF, 5 MB tanda tangan BAST.
+- Catatan: file di `/files` saat ini bisa dibuka siapa pun yang tahu path-nya (nama acak).
+  Untuk produksi, pindahkan ke object storage dengan URL bertanda tangan.
+
+## 18. Deploy ke produksi
+
+1. Deploy server (Node.js 22+) di layanan yang mendukung WebSocket, dengan HTTPS.
+2. Build web (`npm -w apps/web run build`) dan sajikan di domain yang sama dengan API
+   (atau reverse proxy `/api`, `/ws`, `/files` ke server).
+3. Isi `.env` produksi: `DATABASE_URL`, `APP_SECRET` baru, `AI_*`. Atur zona waktu server
+   `Asia/Jakarta` (waktu di PDF XRF dibaca sebagai waktu lokal).
+4. Pilih region database terdekat dengan Jakarta — tiap pembaruan transaksi menjalankan beberapa
+   query; database jauh terasa lambat (±1–2 detik pada uji development).
+5. Pindahkan `storage/` ke object storage (S3/R2) dan batasi aksesnya.
+6. Isi `apps/web/src/config.ts`: alamat perusahaan, model/no. seri/kalibrasi XRF, dan salin logo
+   ke `apps/web/public/`.
+7. Kirim beberapa PDF asli PEDX untuk menyetel parser `apps/server/src/xrfpdf.ts`.
+8. Cocokkan pita karat dengan SNI 8880:2025.
+9. Buat APK rilis bertanda tangan untuk tablet edge dan distribusikan lewat MDM.
+10. Ganti API key AI yang pernah dibagikan di luar penyimpanan rahasia.
+
+## 19. Pengujian
+
+```bash
+cd apps/server && node --import tsx --test src/*.test.ts   # parser PDF XRF
+npm run typecheck                                            # server + web
+cd apps/edge-android && ./gradlew :app:assembleDebug         # build aplikasi Android
+```
+
+Yang sudah diuji selama pengembangan:
+
+- Parser PDF: tabel, pasangan unsur, baris rata-rata diabaikan; PDF contoh di
+  `apps/server/test-fixtures/sample-pedx-sim.pdf`; pembacaan PDF & layar timbangan lewat router AI.
+- Konsol & tablet di browser pada ukuran HP (375 px), tablet (768/1280 px), dan desktop.
+- Akses tanpa login: halaman pelanggan terbuka, API petugas menolak (401).
+- Tablet edge di emulator Android: pemasangan lewat link, 2 kamera RTSP (MediaMTX) + kamera
+  tablet bersamaan, sambung ulang ke server, pengaturan bertahan setelah aplikasi dipasang ulang.
+
+Belum diuji: alur lengkap persetujuan → BAST → nota dengan data nyata, kamera Tapo asli,
+PDF asli PEDX, dan tablet Android fisik.
+
+## 20. Pemecahan masalah
+
+| Gejala | Penyebab & solusi |
+|---|---|
+| Konsol menulis **Kamera offline** | Edge mati atau token salah. Cek agent/tablet edge; cek token di *Pengaturan* |
+| Kamera **Menyambung…** terus | Cek URL RTSP di VLC, Mode Privasi Tapo mati, IP benar, akun kamera benar |
+| Tablet edge: kamera **Live (software)** | Decoder hardware tablet terbatas; tetap berfungsi tetapi lebih berat — pakai `stream2` |
+| Tablet pelanggan lama tampil "Menghubungkan…" | Server/database lambat atau internet cabang putus |
+| **Kadar emas tidak ditemukan di PDF** | Format PDF belum dikenali. Isi `AI_API_KEY`, atau kirim contoh PDF untuk menyetel parser |
+| **PDF ini sudah pernah diupload** | File yang sama persis; export ulang di PEDX |
+| Angka timbangan tidak terbaca otomatis | Kamera tidak tegak lurus/silau, atau `AI_API_KEY` kosong. CS tetap bisa mengetik angka |
+| Uji di emulator Android: RTSP di port 8554 tidak bisa dibuka | Emulator memakai port 8554 sendiri; pakai port lain untuk server RTSP uji |
+
+## 21. Keterbatasan & rencana berikutnya
+
+- Antrean pelanggan dikerjakan tim lain (di luar repo ini).
+- Admin belum bisa mengelola banyak cabang dari pusat (cabang dibuat lewat `seed.ts`/database).
+- Video dikirim sebagai JPEG ±1 fps melalui server. Untuk video lebih lancar, edge (mini PC/tablet)
+  bisa menyalurkan video langsung ke tablet lewat LAN (mis. WebRTC dengan go2rtc).
+- Bukti transfer pembayaran belum diunggah di sistem.
+- Parser PDF perlu disetel dengan PDF asli PEDX.

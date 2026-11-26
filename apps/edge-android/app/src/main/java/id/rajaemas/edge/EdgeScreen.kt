@@ -30,6 +30,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,7 +115,11 @@ private fun StatusScreen(a: MainActivity) {
         }
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             for (s in a.sources) {
-                CameraTile(s, now, Modifier.weight(1f).fillMaxSize())
+                // key: a new source object (after re-configuring) needs its own camera view,
+                // otherwise the old view stays attached to the stopped source.
+                key(s) {
+                    CameraTile(s, now, Modifier.weight(1f).fillMaxSize())
+                }
             }
         }
     }

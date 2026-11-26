@@ -7,8 +7,11 @@ server **hanya saat CS sedang melayani pelanggan**. Protokolnya sama dengan agen
 
 ## Fitur
 
-- 3 peran kamera: **baki**, **timbangan**, **xrf**. Sumber per peran: Tapo (RTSP) atau kamera tablet.
-  Kamera tablet paling tajam untuk membaca layar timbangan.
+- **Sampai 3 kamera sekaligus**, satu per peran: **baki**, **timbangan**, **xrf**. Sumber per peran:
+  Tapo (RTSP) atau kamera belakang tablet (kamera tablet untuk satu peran saja; paling tajam untuk
+  membaca layar timbangan). Teruji di emulator: 2 stream RTSP + kamera tablet bersamaan.
+- Jika kamera RTSP tidak tampil dalam 12 detik, aplikasi beralih otomatis antara decoder hardware
+  dan software (beberapa tablet membatasi jumlah decoder hardware sekaligus).
 - Layar status: pratinjau kamera, koneksi server, standby/melayani, baterai, kapan gambar terakhir terkirim.
 - Mode kios: aplikasi bisa dijadikan *home app* (otomatis terbuka setelah tablet menyala),
   layar selalu menyala, dan terkunci bila tablet diset sebagai *device owner*.
@@ -35,11 +38,14 @@ atau salin file APK ke tablet lalu buka.
 2. **Kamera Tapo**: buat *Akun Kamera* di app Tapo, matikan Mode Privasi, beri IP tetap di router.
    Sebaiknya kamera di 2.4 GHz, tablet di 5 GHz.
 3. Buka aplikasi **Raja Emas Edge**.
-4. Di laptop admin: `/admin/pengaturan` → baris counter → **Pasang tablet edge** → pindai QR
-   dengan kamera tablet. Alamat server & token terisi otomatis.
+4. Di laptop admin: `/admin/pengaturan` → baris counter → **Pasang tablet edge**. Isi URL tiap
+   kamera (atau `tablet`), lalu pindai QR dengan kamera tablet. Alamat server, token, dan semua
+   kamera terisi sekaligus. Format link:
+   `rajaemas-edge://setup?server=…&token=…&baki=rtsp://…&timbangan=tablet&xrf=rtsp://…&fps=1&width=960`
+   (parameter kamera opsional).
    Bila kamera tablet tidak membuka aplikasi dari QR, isi manual: alamat server dan token
    (token tampil di bawah QR).
-5. Pilih sumber tiap kamera, mis.:
+5. Jika QR tidak membawa kamera, pilih sumber tiap kamera di layar pengaturan, mis.:
    - Baki → Kamera Tapo `rtsp://akun:pass@192.168.1.21:554/stream2`
    - Timbangan → **Kamera tablet ini** (pasang tablet di atas timbangan, menghadap layar angka)
    - XRF → Kamera Tapo `rtsp://akun:pass@192.168.1.23:554/stream2`
@@ -67,3 +73,7 @@ update aplikasi bisa dari pusat.
 - Kamera hanya menyala saat server mengirim `{"type":"active","on":true}` agar tablet tidak panas.
 - Gambar diambil dari tampilan di layar, jadi aplikasi harus tetap di depan (kios) — ini
   disengaja untuk tablet khusus.
+- Link pemasangan yang sama tidak diproses dua kali, sehingga Android yang mengulang intent
+  lama (setelah update/restart) tidak menimpa pengaturan.
+- Uji di emulator: emulator Android memakai port 8554 di laptop, jadi server RTSP uji harus
+  memakai port lain (mis. MediaMTX dengan `MTX_RTSPADDRESS=:8555`).

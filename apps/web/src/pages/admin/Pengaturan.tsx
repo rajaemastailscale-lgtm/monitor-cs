@@ -16,8 +16,19 @@ interface Me {
 }
 
 /** Deep link read by the Android edge app (apps/edge-android). */
-const edgeSetupLink = (server: string, token: string) =>
-  `rajaemas-edge://setup?server=${encodeURIComponent(server)}&token=${encodeURIComponent(token)}`;
+const EDGE_CAMS = [
+  { key: 'baki', label: 'Baki' },
+  { key: 'timbangan', label: 'Timbangan' },
+  { key: 'xrf', label: 'XRF' },
+] as const;
+type EdgeCams = Record<(typeof EDGE_CAMS)[number]['key'], string>;
+
+const edgeSetupLink = (server: string, token: string, cams: EdgeCams) => {
+  const q = new URLSearchParams({ server, token });
+  // Only cameras the admin filled in; the tablet keeps its own setting for the rest.
+  for (const { key } of EDGE_CAMS) if (cams[key].trim()) q.set(key, cams[key].trim());
+  return `rajaemas-edge://setup?${q.toString()}`;
+};
 
 export default function Pengaturan() {
   const nav = useNavigate();
@@ -29,6 +40,7 @@ export default function Pengaturan() {
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
+  const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '' });
 
   const load = async () => {
     const m = await api<Me>('/api/me');
@@ -175,7 +187,19 @@ export default function Pengaturan() {
                   <td style={{ fontSize: 13 }}>
                     {showToken === c.id ? (
                       <div>
-                        <Qr value={edgeSetupLink(edgeServer, c.agentToken)} size={150} />
+                        <div style={{ display: 'grid', gap: 4, marginBottom: 8, maxWidth: 260 }}>
+                          {EDGE_CAMS.map(({ key, label }) => (
+                            <input
+                              key={key}
+                              className="in"
+                              style={{ padding: '6px 8px', fontSize: 12 }}
+                              placeholder={`${label}: rtsp://akun:pass@IP:554/stream1 atau "tablet"`}
+                              value={edgeCams[key]}
+                              onChange={(e) => setEdgeCams({ ...edgeCams, [key]: e.target.value })}
+                            />
+                          ))}
+                        </div>
+                        <Qr value={edgeSetupLink(edgeServer, c.agentToken, edgeCams)} size={170} />
                         <div className="muted" style={{ fontSize: 11, maxWidth: 220 }}>
                           Pindai dengan kamera tablet edge (aplikasi Raja Emas Edge). Token: <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
                         </div>

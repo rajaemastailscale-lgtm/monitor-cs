@@ -116,12 +116,20 @@ class MainActivity : ComponentActivity() {
         // Android replays the original intent when the app is restarted from recents or
         // after an update; a kiosk must not fall back into settings because of that.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val raw = intent.dataString ?: return
         val updated = EdgeConfig.fromSetupUri(config, intent.data) ?: return
         intent.data = null
-        if (updated.serverUrl == config.serverUrl && updated.agentToken == config.agentToken) return
+        // After an app update or process restart Android can re-deliver the task's first
+        // setup link; only a link we have not applied before may change the settings.
+        val prefs = getSharedPreferences("edge_setup", MODE_PRIVATE)
+        if (prefs.getString("last_link", null) == raw) return
+        prefs.edit().putString("last_link", raw).commit()
+        if (updated == config) return
         EdgeConfig.save(this, updated)
         config = EdgeConfig.load(this)
-        showSettings = true // let the installer pick camera sources next
+        // QR without camera sources: let the installer pick them next.
+        showSettings = config.sources.values.all { it.isBlank() }
+        rebuildSources()
         link.start(config)
     }
 
