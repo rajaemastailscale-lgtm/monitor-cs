@@ -1,4 +1,4 @@
-# Raja Emas — Cek Emas Transparan (MVP)
+# Raja Emas — Cek Emas Transparan
 
 Pelanggan melihat penimbangan dan uji kadar XRF langsung di tablet, menyetujui harga,
 mengisi rekening sendiri, tanda tangan BAST, lalu menerima nota + laporan XRF lewat QR.
