@@ -103,3 +103,31 @@ CREATE TABLE IF NOT EXISTS audit_log (
   at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS audit_tx_idx ON audit_log(tx_id);
+
+-- v2: KTP, rating, bukti transfer, tanda terima akhir, WhatsApp
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS ktp_path text;              -- private, staff only
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS rating int;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS rating_comment text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS rated_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS paid_proof_path text;       -- bukti transfer
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS receipt_signature_path text; -- TTD tanda terima (tahap akhir)
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS received_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS wa_sent_at timestamptz;
+
+-- v3: verifikasi identitas ke data kependudukan (api.co.id)
+CREATE TABLE IF NOT EXISTS idv_checks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nik text NOT NULL,
+  name text NOT NULL,
+  dob text NOT NULL,                 -- DD-MM-YYYY
+  result text NOT NULL,              -- verified | rejected
+  reference_number text,
+  message text,
+  reject_code text,
+  reject_reason text,
+  raw jsonb,
+  staff_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idv_lookup_idx ON idv_checks(nik, dob, created_at DESC);
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS idv jsonb;   -- hasil verifikasi atau override

@@ -1,5 +1,5 @@
 import type { Item, PhaseData, TimelineEntry, Transaction, XrfPoint } from '@rajaemas/shared';
-import { STEPS, gram, maskNik, persen } from '@rajaemas/shared';
+import { STEPS, gram, hasNota, maskNik, persen } from '@rajaemas/shared';
 import { one, q } from './db.ts';
 import { fileUrl } from './storage.ts';
 import { notaSlug, reportSlug } from './auth.ts';
@@ -79,7 +79,15 @@ export async function loadTx(id: string): Promise<Transaction | null> {
     approvedAt: t.approved_at?.toISOString() ?? null,
     bank: t.bank,
     signatureUrl: fileUrl(t.signature_path),
-    notaUrl: t.status === 'menunggu_pembayaran' || t.status === 'lunas' ? `/nota/${notaSlug(t.id)}` : null,
+    notaUrl: hasNota(t.status) ? `/nota/${notaSlug(t.id)}` : null,
+    hasKtp: !!t.ktp_path,
+    idv: t.idv,
+    rating: t.rating,
+    ratingComment: t.rating_comment,
+    paidProofUrl: fileUrl(t.paid_proof_path),
+    receiptSignatureUrl: fileUrl(t.receipt_signature_path),
+    receivedAt: t.received_at?.toISOString() ?? null,
+    waSentAt: t.wa_sent_at?.toISOString() ?? null,
     items,
     timeline,
     createdAt: t.created_at.toISOString(),
@@ -108,6 +116,9 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
     switch (l.action) {
       case 'tx.create':
         push('info', `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`);
+        break;
+      case 'idv.verified':
+        push('info', 'Identitas Anda terverifikasi ke data kependudukan resmi (Dukcapil)');
         break;
       case 'item.add':
         push('info', `Item ${d.no} dicatat`);
@@ -141,10 +152,19 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
         push('pelanggan', 'Anda memilih tidak menjual');
         break;
       case 'tx.finalize':
-        push('pelanggan', 'Anda menandatangani BAST');
+        push('pelanggan', 'Anda menandatangani BAST dan mengisi rekening tujuan');
         break;
       case 'tx.paid':
-        push('info', 'Dana telah ditransfer ke rekening Anda');
+        push('info', 'Dana telah ditransfer ke rekening Anda — bukti transfer tersedia', fileUrl(d.bukti));
+        break;
+      case 'tx.rating':
+        push('pelanggan', `Anda memberi penilaian ${'★'.repeat(Number(d.rating) || 0)}`);
+        break;
+      case 'tx.receipt':
+        push('pelanggan', 'Anda menandatangani tanda terima dana — transaksi selesai');
+        break;
+      case 'tx.whatsapp':
+        push('info', 'Nota & laporan dikirim ke WhatsApp Anda');
         break;
       case 'tx.cancel':
         push('koreksi', `Transaksi dibatalkan${d.alasan ? ` — ${d.alasan}` : ''}`);

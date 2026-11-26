@@ -9,9 +9,13 @@ type Kind = 'staff' | 'display';
 interface Room {
   clients: Set<{ ws: WebSocket; kind: Kind }>;
   agent: WebSocket | null;
+  /** Browser cameras (laptop/tablet webcam via /admin/kamera); they add frames next to the edge. */
+  deviceCams: Set<WebSocket>;
   frames: Map<CamRole, { buf: Buffer; at: number }>;
   scale: ScaleReading | null;
   weighing: boolean;
+  previewUntil: number; // cameras on without a transaction (e.g. KTP photo)
+  previewTimer?: NodeJS.Timeout;
 }
 
 const rooms = new Map<string, Room>();
@@ -19,7 +23,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, frames: new Map(), scale: null, weighing: false };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0 };
     rooms.set(counterId, r);
   }
   return r;
@@ -39,9 +43,20 @@ export async function publishTx(counterId: string) {
   const tx = c?.active_tx_id ? await loadTx(c.active_tx_id) : null;
   broadcast(counterId, { type: 'tx', tx }, 'staff');
   broadcast(counterId, { type: 'tx', tx: tx && forDisplay(tx) }, 'display');
-  // Cameras only stream while a customer is being served (saves branch bandwidth).
+  // Cameras only stream while a customer is being served or CS asked for a short
+  // preview (KTP photo before the transaction exists). Saves branch bandwidth.
   const r = room(counterId);
-  if (r.agent) send(r.agent, { type: 'active', on: !!tx && tx.status === 'aktif' });
+  const on = (!!tx && tx.status === 'aktif') || r.previewUntil > Date.now();
+  if (r.agent) send(r.agent, { type: 'active', on });
+  for (const d of r.deviceCams) send(d, { type: 'active', on });
+}
+
+export function setPreview(counterId: string, seconds: number) {
+  const r = room(counterId);
+  clearTimeout(r.previewTimer);
+  r.previewUntil = seconds > 0 ? Date.now() + seconds * 1000 : 0;
+  if (seconds > 0) r.previewTimer = setTimeout(() => void publishTx(counterId), seconds * 1000 + 50);
+  void publishTx(counterId);
 }
 
 export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
@@ -49,7 +64,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   const entry = { ws, kind };
   r.clients.add(entry);
   ws.on('close', () => r.clients.delete(entry));
-  send(ws, { type: 'agent', online: !!r.agent });
+  send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
   await publishTx(counterId); // transaction first, camera frames after
   for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
@@ -62,25 +77,42 @@ export function joinAgent(counterId: string, ws: WebSocket) {
   broadcast(counterId, { type: 'agent', online: true });
   void publishTx(counterId);
 
-  ws.on('message', (raw) => {
-    let msg: any;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      return;
-    }
-    if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf'].includes(msg.cam)) {
-      const buf = Buffer.from(msg.data, 'base64');
-      r.frames.set(msg.cam, { buf, at: Date.now() });
-      broadcast(counterId, { type: 'frame', cam: msg.cam, data: msg.data, at: Date.now() });
-    }
-  });
+  ws.on('message', (raw) => onFrameMessage(counterId, raw));
   ws.on('close', () => {
     if (r.agent === ws) {
       r.agent = null;
-      broadcast(counterId, { type: 'agent', online: false });
+      broadcast(counterId, { type: 'agent', online: camsOnline(r) });
     }
   });
+}
+
+const camsOnline = (r: Room) => !!r.agent || r.deviceCams.size > 0;
+
+/** A browser using its own camera(s) as frame source for this counter. */
+export function joinDeviceCam(counterId: string, ws: WebSocket) {
+  const r = room(counterId);
+  r.deviceCams.add(ws);
+  broadcast(counterId, { type: 'agent', online: true });
+  void publishTx(counterId);
+  ws.on('message', (raw) => onFrameMessage(counterId, raw));
+  ws.on('close', () => {
+    r.deviceCams.delete(ws);
+    broadcast(counterId, { type: 'agent', online: camsOnline(r) });
+  });
+}
+
+function onFrameMessage(counterId: string, raw: unknown) {
+  let msg: any;
+  try {
+    msg = JSON.parse(String(raw));
+  } catch {
+    return;
+  }
+  if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf'].includes(msg.cam) && typeof msg.data === 'string') {
+    const r = room(counterId);
+    r.frames.set(msg.cam, { buf: Buffer.from(msg.data, 'base64'), at: Date.now() });
+    broadcast(counterId, { type: 'frame', cam: msg.cam, data: msg.data, at: Date.now() });
+  }
 }
 
 export function latestFrame(counterId: string, cam: CamRole, maxAgeMs = 10_000): Buffer | null {

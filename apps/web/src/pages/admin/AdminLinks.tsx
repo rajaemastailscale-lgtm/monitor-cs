@@ -17,6 +17,9 @@ export default function AdminLinks({ role }: { role?: string }) {
       <NavLink to="/admin/riwayat" style={style}>
         Riwayat
       </NavLink>
+      <NavLink to="/admin/kamera" style={style}>
+        Kamera
+      </NavLink>
       {role !== 'cs' && (
         <NavLink to="/admin/pengaturan" style={style}>
           Pengaturan

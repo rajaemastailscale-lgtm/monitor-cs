@@ -5,10 +5,19 @@ import {
   XRF_POINTS,
   finalPhase,
   totalTx,
+  hasNota,
+  waMessage,
+  waNumber,
   type Phase,
   type StepKey,
   type Transaction,
+  type TxStatus,
 } from '@rajaemas/shared';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { cleanDob, readKtp } from './ktp.ts';
+import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
+import { sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q } from './db.ts';
 import {
   checkPin,
@@ -19,11 +28,13 @@ import {
   parseNotaSlug,
   parseReportSlug,
   readStaffToken,
+  sign,
+  verify,
   type StaffSession,
 } from './auth.ts';
 import { loadTx } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
-import { broadcast, latestFrame, publishTx, room, joinAgent, joinClient } from './realtime.ts';
+import { broadcast, latestFrame, publishTx, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -65,13 +76,55 @@ async function itemForStaff(s: StaffSession, itemId: string) {
   return it;
 }
 
-async function txForDisplay(token: string) {
+async function txForDisplay(token: string, allowed: TxStatus[] = ['aktif']) {
   const c = await one('SELECT * FROM counters WHERE display_token = $1', [token]);
   if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
   if (!c.active_tx_id) throw bad('Belum ada transaksi aktif');
   const tx = await loadTx(c.active_tx_id);
-  if (!tx || tx.status !== 'aktif') throw bad('Transaksi tidak aktif');
+  if (!tx || !allowed.includes(tx.status)) throw bad('Langkah ini tidak tersedia untuk transaksi ini');
   return { counter: c, tx };
+}
+
+/** Accepts a base64 image/PDF from the browser; returns buffer + extension. */
+function decodeUpload(b64: string, allowPdf: boolean): { buf: Buffer; ext: string; mime: string } {
+  const m = /^data:([\w/+.-]+);base64,(.+)$/.exec(b64 ?? '');
+  const buf = Buffer.from(m ? m[2] : String(b64 ?? ''), 'base64');
+  if (buf.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return { buf, ext: 'jpg', mime: 'image/jpeg' };
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { buf, ext: 'png', mime: 'image/png' };
+  if (allowPdf && buf.subarray(0, 5).toString() === '%PDF-') return { buf, ext: 'pdf', mime: 'application/pdf' };
+  throw bad(allowPdf ? 'File harus JPG, PNG, atau PDF' : 'File harus JPG atau PNG');
+}
+
+const idvRef = (id: string) => id + '|' + sign('idv:' + id);
+function parseIdvRef(ref: string): string | null {
+  const i = ref.lastIndexOf('|');
+  if (i < 0) return null;
+  const id = ref.slice(0, i);
+  return verify('idv:' + id, ref.slice(i + 1)) ? id : null;
+}
+
+const ktpRef = (path: string) => path + '|' + sign('ktp:' + path);
+function parseKtpRef(ref: string): string | null {
+  const i = (ref ?? '').lastIndexOf('|');
+  if (i < 0) return null;
+  const path = ref.slice(0, i);
+  return verify('ktp:' + path, ref.slice(i + 1)) && path.startsWith('ktp/') ? path : null;
+}
+
+/** After the final signature: send nota & laporan links over WhatsApp (if a gateway is set). */
+async function autoWhatsApp(txId: string) {
+  if (!waEnabled()) return;
+  const tx = await loadTx(txId);
+  const to = tx && waNumber(tx.customer.hp);
+  if (!tx || !to) return;
+  const r = await sendWhatsApp(to, waMessage(tx, env.publicWebUrl));
+  if (r.ok) {
+    await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [txId]);
+    await audit(txId, 'sistem', 'tx.whatsapp', { to });
+  } else {
+    await audit(txId, 'sistem', 'tx.whatsapp_gagal', { to, error: r.error });
+  }
+  await publishTx(tx.counter.id);
 }
 
 const phaseCols = (p: Phase) => (p === 'awal' ? 'awal' : 'val');
@@ -108,7 +161,8 @@ function stepGuard(tx: Transaction, to: StepKey) {
       need(it.validasi.xrf.length > 0, `Item ${it.no}: XRF validasi belum ada`);
     }
   }
-  if (to === 'selesai') throw bad('Langkah selesai terjadi setelah pelanggan menandatangani');
+  if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
+    throw bad('Tahap ini berjalan otomatis: BAST ditandatangani → bukti transfer diunggah → pelanggan menandatangani tanda terima');
 }
 
 export async function routes(app: FastifyInstance) {
@@ -142,9 +196,11 @@ export async function routes(app: FastifyInstance) {
         nama: c.nama,
         displayToken: c.display_token,
         activeTxId: c.active_tx_id,
-        agentOnline: !!room(c.id).agent,
+        agentOnline: !!room(c.id).agent || room(c.id).deviceCams.size > 0,
       })),
       scaleOcr: env.aiEnabled,
+      waGateway: waEnabled(),
+      idv: idvEnabled(),
     };
   });
 
@@ -168,12 +224,20 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/admin/overview', async (req) => {
     const s = adminOf(req);
     const counters = await q('SELECT id, nama, display_token, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
-    const staff = await q('SELECT id, nama, username, role FROM staff WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    const staff = await q(
+      `SELECT s.id, s.nama, s.username, s.role,
+              round(avg(t.rating)::numeric, 2)::float AS rating_avg, count(t.rating)::int AS rating_n
+         FROM staff s LEFT JOIN transactions t ON t.staff_id = s.id
+        WHERE s.branch_id = $1 GROUP BY s.id ORDER BY s.nama`,
+      [s.branchId],
+    );
     const today = await one(
       `SELECT count(*)::int AS n,
-              count(*) FILTER (WHERE status IN ('menunggu_pembayaran','lunas'))::int AS deal,
+              count(*) FILTER (WHERE status IN ('menunggu_pembayaran','dibayar','lunas'))::int AS deal,
+              round(avg(rating)::numeric, 2)::float AS rating_avg,
+              count(rating)::int AS rating_n,
               count(*) FILTER (WHERE status = 'batal')::int AS batal,
-              COALESCE(sum(total) FILTER (WHERE status IN ('menunggu_pembayaran','lunas')),0)::bigint AS nilai
+              COALESCE(sum(total) FILTER (WHERE status IN ('menunggu_pembayaran','dibayar','lunas')),0)::bigint AS nilai
          FROM transactions WHERE branch_id = $1 AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta'`,
       [s.branchId],
     );
@@ -185,7 +249,7 @@ export async function routes(app: FastifyInstance) {
         displayToken: c.display_token,
         agentToken: c.agent_token,
         busy: !!c.active_tx_id,
-        agentOnline: !!room(c.id).agent,
+        agentOnline: !!room(c.id).agent || room(c.id).deviceCams.size > 0,
       })),
       staff,
     };
@@ -224,6 +288,94 @@ export async function routes(app: FastifyInstance) {
   });
 
   // ---------- Transactions ----------
+  // KTP photo: from the tray camera (fromCamera) or an uploaded image. NIK & name are
+  // read by AI when available; the file stays private (never under the public /files URL).
+  app.post('/api/counters/:cid/ktp', { bodyLimit: 10 * 1024 * 1024 }, async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean };
+    let img: { buf: Buffer; ext: string; mime: string };
+    if (b.fromCamera) {
+      const frame = latestFrame(cid, 'baki');
+      if (!frame) throw bad('Kamera baki tidak mengirim gambar. Unggah foto KTP sebagai gantinya.');
+      img = { buf: frame, ext: 'jpg', mime: 'image/jpeg' };
+    } else {
+      img = decodeUpload(b.image ?? '', false);
+    }
+    const path = await saveFile('ktp', img.buf, img.ext);
+    const read = await readKtp(img.buf, img.mime as 'image/jpeg' | 'image/png');
+    return { ref: ktpRef(path), preview: `data:${img.mime};base64,${img.buf.toString('base64')}`, ...read };
+  });
+
+  // Verify NIK + name + date of birth (+ KTP photo) against official population data.
+  // A verified identity is reused for 90 days so returning customers are not charged again.
+  app.post('/api/counters/:cid/ktp-verify', async (req, reply) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    if (!idvEnabled()) throw bad('Verifikasi KTP belum diaktifkan');
+    const b = req.body as { ktpRef: string; nik: string; nama: string; tglLahir: string };
+    const ktpPath = parseKtpRef(b.ktpRef);
+    if (!ktpPath) throw bad('Ambil foto KTP dulu');
+    const nik = String(b.nik ?? '').replace(/\D/g, '');
+    const nama = String(b.nama ?? '').trim().toUpperCase();
+    const dob = cleanDob(b.tglLahir);
+    if (nik.length !== 16) throw bad('NIK harus 16 digit');
+    if (!nama) throw bad('Nama wajib diisi');
+    if (!dob) throw bad('Tanggal lahir wajib diisi');
+
+    const cached = await one(
+      `SELECT * FROM idv_checks WHERE nik = $1 AND name = $2 AND dob = $3 AND result = 'verified'
+         AND created_at > now() - interval '90 days' ORDER BY created_at DESC LIMIT 1`,
+      [nik, nama, dob],
+    );
+    if (cached) {
+      return { result: 'verified', referenceNumber: cached.reference_number, cached: true, ref: idvRef(cached.id), checkedAt: cached.created_at };
+    }
+    const buf = await fs.readFile(path.join(env.storageDir, ktpPath));
+    try {
+      const r = await verifyIdentity({ nik, name: nama, dob, image: buf, mime: ktpPath.endsWith('.png') ? 'image/png' : 'image/jpeg' });
+      const row = await one(
+        `INSERT INTO idv_checks (nik, name, dob, result, reference_number, message, reject_code, reject_reason, raw, staff_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
+        [nik, nama, dob, r.result, r.referenceNumber, r.message, r.rejectCode, r.rejectReason, JSON.stringify(r.raw), s.sid],
+      );
+      await audit(null, s.nama, 'idv.check', { nik: nik.slice(0, 4) + '…' + nik.slice(-4), result: r.result, ref: r.referenceNumber });
+      return {
+        result: r.result,
+        referenceNumber: r.referenceNumber,
+        rejectReason: r.rejectReason,
+        rejectCode: r.rejectCode,
+        cached: false,
+        ref: r.result === 'verified' ? idvRef(row.id) : null,
+        checkedAt: row.created_at,
+      };
+    } catch (e) {
+      if (e instanceof IdvError) return reply.status(e.providerDown ? 503 : e.status >= 400 && e.status < 500 ? 400 : 502).send({ error: e.message, providerDown: e.providerDown });
+      throw e;
+    }
+  });
+
+  // Turn the cameras on for a short while without a transaction (KTP photo).
+  app.post('/api/counters/:cid/preview', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const { on } = (req.body ?? {}) as { on?: boolean };
+    setPreview(cid, on ? 90 : 0);
+    return { ok: true };
+  });
+
+  app.get('/api/tx/:id/ktp', async (req, reply) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const t = await txForStaff(s, id);
+    if (!t.ktp_path) throw new HttpError(404, 'Foto KTP tidak ada');
+    const buf = await fs.readFile(path.join(env.storageDir, t.ktp_path));
+    return reply.type(t.ktp_path.endsWith('.png') ? 'image/png' : 'image/jpeg').header('cache-control', 'private, no-store').send(buf);
+  });
+
   app.post('/api/counters/:cid/transactions', async (req) => {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
@@ -232,24 +384,48 @@ export async function routes(app: FastifyInstance) {
       const cur = await one('SELECT status FROM transactions WHERE id = $1', [c.active_tx_id]);
       if (cur?.status === 'aktif') throw bad('Masih ada transaksi aktif di counter ini');
     }
-    const body = req.body as { customer: { nama: string; nik: string; hp: string } };
-    const cust = {
+    const body = req.body as {
+      customer: { nama: string; nik: string; hp: string; tglLahir?: string };
+      ktpRef: string;
+      idvRef?: string;
+      idvOverride?: string;
+    };
+    const ktpPath = parseKtpRef(body.ktpRef);
+    if (!ktpPath) throw bad('Foto KTP wajib diambil dulu');
+    const cust: { nama: string; nik: string; hp: string; tglLahir?: string } = {
       nama: String(body.customer?.nama ?? '').trim().toUpperCase(),
       nik: String(body.customer?.nik ?? '').replace(/\D/g, ''),
       hp: String(body.customer?.hp ?? '').replace(/[^\d+]/g, ''),
     };
     if (!cust.nama) throw bad('Nama pelanggan wajib diisi');
     if (cust.nik.length !== 16) throw bad('NIK harus 16 digit');
+    const tglLahir = cleanDob(body.customer?.tglLahir);
+    let idv: Record<string, unknown> | null = null;
+    if (idvEnabled()) {
+      const checkId = parseIdvRef(body.idvRef ?? '');
+      const check = checkId ? await one('SELECT * FROM idv_checks WHERE id = $1', [checkId]) : null;
+      if (check) {
+        if (check.result !== 'verified' || check.nik !== cust.nik || check.name !== cust.nama || check.dob !== tglLahir)
+          throw bad('Data pelanggan berbeda dengan data yang diverifikasi. Verifikasi ulang.');
+        idv = { result: 'verified', referenceNumber: check.reference_number, checkedAt: check.created_at };
+      } else if (body.idvOverride && String(body.idvOverride).trim().length >= 5) {
+        // Only when the verification service is down; reason is required and audited.
+        idv = { result: 'override', alasan: String(body.idvOverride).trim().slice(0, 300), by: s.nama };
+      } else {
+        throw bad('Identitas pelanggan belum diverifikasi ke data kependudukan');
+      }
+    }
     const branch = await one('SELECT harga_murni FROM branches WHERE id = $1', [s.branchId]);
     if (!branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
     const no = await nextTxNo();
     const t = await one(
-      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [no, s.branchId, cid, s.sid, JSON.stringify(cust), branch.harga_murni],
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv)],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni });
+    if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
     return { id: t.id };
   });
@@ -278,7 +454,7 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/transactions', async (req) => {
     const s = staffOf(req);
     const rows = await q(
-      `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.total, t.created_at, s.nama AS staff
+      `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.total, t.created_at, t.rating, s.nama AS staff
          FROM transactions t JOIN staff s ON s.id = t.staff_id
         WHERE t.branch_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
       [s.branchId],
@@ -316,14 +492,36 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post('/api/tx/:id/paid', async (req) => {
+  app.post('/api/tx/:id/paid', { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi belum siap dibayar');
-    await q(`UPDATE transactions SET status = 'lunas', paid_at = now() WHERE id = $1`, [id]);
-    await audit(id, s.nama, 'tx.paid');
+    const { bukti } = (req.body ?? {}) as { bukti?: string };
+    const file = decodeUpload(bukti ?? '', true);
+    const buktiPath = await saveFile('bukti', file.buf, file.ext);
+    await q(
+      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1 WHERE id = $2`,
+      [buktiPath, id],
+    );
+    await audit(id, s.nama, 'tx.paid', { bukti: buktiPath });
     await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
+  app.post('/api/tx/:id/whatsapp', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    await txForStaff(s, id);
+    const tx = (await loadTx(id))!;
+    if (!tx.notaUrl) throw bad('Nota belum terbit');
+    const to = waNumber(tx.customer.hp);
+    if (!to) throw bad('Nomor HP pelanggan tidak valid');
+    const r = await sendWhatsApp(to, waMessage(tx, env.publicWebUrl));
+    if (!r.ok) throw bad(r.error ?? 'Gagal mengirim WhatsApp');
+    await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [id]);
+    await audit(id, s.nama, 'tx.whatsapp', { to });
+    await publishTx(tx.counter.id);
     return { ok: true };
   });
 
@@ -558,8 +756,8 @@ export async function routes(app: FastifyInstance) {
     try {
       await client.query('BEGIN');
       await client.query(
-        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'selesai',
-                status = 'menunggu_pembayaran', completed_at = now() WHERE id = $4 AND status = 'aktif'`,
+        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'pembayaran',
+                status = 'menunggu_pembayaran' WHERE id = $4 AND status = 'aktif'`,
         [JSON.stringify({ bank: b.bank, norek, atasNama: tx.customer.nama }), sig, total, tx.id],
       );
       await client.query('COMMIT');
@@ -575,6 +773,39 @@ export async function routes(app: FastifyInstance) {
     });
     await publishTx(counter.id);
     return { ok: true, notaUrl: `/nota/${notaSlug(tx.id)}` };
+  });
+
+  app.post('/api/display/:token/rating', async (req) => {
+    const { token } = req.params as { token: string };
+    const { counter, tx } = await txForDisplay(token, ['menunggu_pembayaran', 'dibayar', 'lunas']);
+    const b = req.body as { rating: number; comment?: string };
+    const rating = Math.round(Number(b.rating));
+    if (!(rating >= 1 && rating <= 5)) throw bad('Pilih 1–5 bintang');
+    const comment = b.comment ? String(b.comment).trim().slice(0, 500) : null;
+    await q('UPDATE transactions SET rating = $1, rating_comment = $2, rated_at = now() WHERE id = $3', [rating, comment, tx.id]);
+    await audit(tx.id, 'pelanggan', 'tx.rating', { rating, comment });
+    await publishTx(counter.id);
+    return { ok: true };
+  });
+
+  // FINAL STEP: customer confirms receipt of the money with a digital signature.
+  app.post('/api/display/:token/receipt', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
+    const { token } = req.params as { token: string };
+    const { counter, tx } = await txForDisplay(token, ['dibayar']);
+    const b = req.body as { signature: string; konfirmasi: boolean };
+    if (!b.konfirmasi) throw bad('Centang konfirmasi bahwa dana sudah diterima');
+    const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');
+    if (!m) throw bad('Tanda tangan wajib');
+    const sig = await saveFile('ttd', Buffer.from(m[1], 'base64'), 'png');
+    await q(
+      `UPDATE transactions SET receipt_signature_path = $1, received_at = now(), completed_at = now(),
+              status = 'lunas', step = 'selesai' WHERE id = $2 AND status = 'dibayar'`,
+      [sig, tx.id],
+    );
+    await audit(tx.id, 'pelanggan', 'tx.receipt', { total: totalTx(tx, 'final') });
+    await publishTx(counter.id);
+    void autoWhatsApp(tx.id);
+    return { ok: true };
   });
 
   // ---------- Public documents ----------
@@ -596,7 +827,7 @@ export async function routes(app: FastifyInstance) {
     const { slug } = req.params as { slug: string };
     const id = parseNotaSlug(slug);
     const tx = id ? await loadTx(id) : null;
-    if (!tx || (tx.status !== 'menunggu_pembayaran' && tx.status !== 'lunas')) throw new HttpError(404, 'Nota tidak ditemukan');
+    if (!tx || !hasNota(tx.status)) throw new HttpError(404, 'Nota tidak ditemukan');
     return tx;
   });
 
@@ -614,6 +845,16 @@ export async function routes(app: FastifyInstance) {
     const c = await one('SELECT id FROM counters WHERE display_token = $1', [token]);
     if (!c) return ws.close(4001, 'unauthorized');
     await joinClient(c.id, ws, 'display');
+  });
+
+  // Browser device camera (laptop/tablet webcam) as frame source; staff login required.
+  app.get('/ws/devicecam', { websocket: true }, async (ws, req) => {
+    const { token, counter } = req.query as { token: string; counter: string };
+    const s = readStaffToken(token);
+    const c = s && (await one('SELECT id FROM counters WHERE id = $1 AND branch_id = $2', [counter, s.branchId]));
+    if (!c) return ws.close(4001, 'unauthorized');
+    if (ws.readyState !== ws.OPEN) return;
+    joinDeviceCam(c.id, ws);
   });
 
   app.get('/ws/agent', { websocket: true }, async (ws, req) => {

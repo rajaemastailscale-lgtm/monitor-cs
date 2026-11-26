@@ -6,12 +6,27 @@ export const STEPS = [
   { key: 'persetujuan', label: 'Persetujuan' },
   { key: 'validasi', label: 'Validasi emas' },
   { key: 'tinjau', label: 'Tinjau' },
+  { key: 'pembayaran', label: 'Pembayaran' },
+  { key: 'tanda_terima', label: 'Tanda terima' },
   { key: 'selesai', label: 'Selesai' },
 ] as const;
 
 export type StepKey = (typeof STEPS)[number]['key'];
 export type Phase = 'awal' | 'validasi';
-export type TxStatus = 'aktif' | 'batal' | 'menunggu_pembayaran' | 'lunas';
+/**
+ * aktif → (BAST ditandatangani) menunggu_pembayaran → (bukti transfer) dibayar
+ *       → (TTD tanda terima, tahap akhir) lunas.   Atau: batal.
+ */
+export type TxStatus = 'aktif' | 'batal' | 'menunggu_pembayaran' | 'dibayar' | 'lunas';
+export const STATUS_LABEL: Record<TxStatus, string> = {
+  aktif: 'Aktif',
+  batal: 'Batal',
+  menunggu_pembayaran: 'Menunggu pembayaran',
+  dibayar: 'Menunggu tanda terima',
+  lunas: 'Selesai',
+};
+/** Transactions that already have a nota (BAST signed). */
+export const hasNota = (s: TxStatus) => s === 'menunggu_pembayaran' || s === 'dibayar' || s === 'lunas';
 
 export const XRF_POINTS: Record<Phase, number> = { awal: 3, validasi: 2 };
 
@@ -67,13 +82,22 @@ export interface Transaction {
   branch: { id: string; nama: string; alamat: string };
   counter: { id: string; nama: string };
   staff: { id: string; nama: string };
-  customer: { nama: string; nik: string; hp: string };
+  customer: { nama: string; nik: string; hp: string; tglLahir?: string };
+  /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
+  idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;
   hargaMurni: number;            // Rp per gram of 100% Au
   approvedAt: string | null;
   bank: { bank: string; norek: string; atasNama: string } | null;
-  signatureUrl: string | null;
+  signatureUrl: string | null;          // TTD BAST
   notaUrl: string | null;
+  hasKtp: boolean;                      // KTP photo itself is staff-only (GET /api/tx/:id/ktp)
+  rating: number | null;
+  ratingComment: string | null;
+  paidProofUrl: string | null;          // bukti transfer
+  receiptSignatureUrl: string | null;   // TTD tanda terima dana (tahap akhir)
+  receivedAt: string | null;
+  waSentAt: string | null;
   items: Item[];
   timeline: TimelineEntry[];
   createdAt: string;
@@ -177,4 +201,27 @@ export function terbilang(n: number): string {
 }
 
 export const maskNik = (nik: string) => (nik.length > 8 ? nik.slice(0, 4) + '••••••••' + nik.slice(-4) : nik);
+/** 08xx / +628xx / 628xx → 628xx (for WhatsApp). */
+export function waNumber(hp: string): string | null {
+  const d = hp.replace(/\D/g, '');
+  if (d.startsWith('62')) return d.length >= 10 ? d : null;
+  if (d.startsWith('0')) return d.length >= 10 ? '62' + d.slice(1) : null;
+  if (d.startsWith('8')) return d.length >= 9 ? '62' + d : null;
+  return null;
+}
+
+/** WhatsApp message with the customer's documents. `origin` = public web URL. */
+export function waMessage(tx: Transaction, origin: string): string {
+  const lines = [
+    `Halo ${tx.customer.nama}, terima kasih telah bertransaksi di Raja Emas Indonesia (${tx.branch.nama}).`,
+    '',
+    `No. transaksi: ${tx.no}`,
+    `Total dibayarkan: ${rupiah(totalTx(tx, 'final'))}`,
+  ];
+  if (tx.notaUrl) lines.push('', `Nota pembelian: ${origin}${tx.notaUrl}`);
+  for (const it of tx.items) if (it.reportUrl) lines.push(`Laporan uji XRF item ${it.no} (${it.nama}): ${origin}${it.reportUrl}`);
+  lines.push('', 'Simpan pesan ini sebagai bukti transaksi.');
+  return lines.join('\n');
+}
+
 export const maskNorek = (n: string) => (n.length > 4 ? '•'.repeat(n.length - 4) + n.slice(-4) : n);

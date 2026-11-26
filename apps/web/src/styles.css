@@ -194,7 +194,7 @@ ul.timeline .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: 
 }
 
 /* ---------- admin: pengaturan ---------- */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0 16px; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 12px 0 16px; }
 .stats h2 { margin: 6px 0 0; font-size: 24px; }
 .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -216,3 +216,11 @@ ul.timeline .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: 
   table.items.stackable tr.sel td:first-child { box-shadow: none; }
   table.items.stackable tr.sel { box-shadow: inset 3px 0 var(--gold); }
 }
+
+/* ---------- rating ---------- */
+.stars { font-size: 34px; color: var(--gold); letter-spacing: 4px; }
+.stars.pick { display: flex; justify-content: center; gap: 6px; }
+.stars.pick button { font-size: 44px; line-height: 1; background: none; border: 0; cursor: pointer; color: #d9d0c2; padding: 4px; transition: transform .1s; }
+.stars.pick button.on { color: var(--gold); }
+.stars.pick button:active { transform: scale(.9); }
+textarea.in { font: inherit; }

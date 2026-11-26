@@ -3,8 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
 import {
   JENIS_OPTIONS,
+  STATUS_LABEL,
   STEPS,
   XRF_POINTS,
+  waMessage,
+  waNumber,
   gram,
   persen,
   rupiah,
@@ -16,6 +19,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, useCounterLive } from '../../api';
 import { CamPanel, ItemTable, ScaleBadge, TopBar, useToast } from '../../components/ui';
+import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 
 const fmtCounterUrl = (token: string) => `/tablet/${token}`;
 
@@ -24,6 +28,8 @@ interface Me {
   branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
   counters: { id: string; nama: string; displayToken: string; activeTxId: string | null }[];
   scaleOcr: boolean;
+  waGateway: boolean;
+  idv: boolean;
 }
 
 export default function Console() {
@@ -64,7 +70,7 @@ export default function Console() {
   return (
     <>
       <TopBar
-        step={tx?.status === 'aktif' || tx?.step === 'selesai' ? tx.step : undefined}
+        step={tx && tx.status !== 'batal' ? tx.step : undefined}
         where={
           <>
             {me.branch.nama} ·{' '}
@@ -96,12 +102,14 @@ export default function Console() {
             Tablet pelanggan: <a href={fmtCounterUrl(counter.displayToken)} target="_blank">{location.origin + fmtCounterUrl(counter.displayToken)}</a>
           </div>
         )}
-        {!tx ? (
-          <NewTx counterId={counterId!} run={run} />
+        {!live.ready ? (
+          <div className="muted">Memuat status counter…</div>
+        ) : !tx ? (
+          <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} />
         ) : tx.status === 'aktif' ? (
           <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} />
         ) : (
-          <DoneTx tx={tx} counterId={counterId!} run={run} />
+          <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} />
         )}
       </div>
       {toast}
@@ -144,30 +152,293 @@ function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn:
   );
 }
 
-function NewTx({ counterId, run }: { counterId: string; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
-  const [c, setC] = useState({ nama: '', nik: '', hp: '' });
+type KtpSource = 'baki' | 'device' | 'file';
+const isoToDmy = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('-') : '');
+const dmyToIso = (v: string | null) => (v && /^\d{2}-\d{2}-\d{4}$/.test(v) ? v.split('-').reverse().join('-') : '');
+
+interface IdvState {
+  result: 'verified' | 'rejected';
+  ref: string | null;
+  referenceNumber: string | null;
+  rejectReason?: string | null;
+  cached?: boolean;
+  key: string; // data that was verified; any edit invalidates it
+}
+
+function NewTx({
+  counterId,
+  run,
+  live,
+  idvEnabled,
+}: {
+  counterId: string;
+  run: (fn: () => Promise<unknown>, ok?: string) => void;
+  live: ReturnType<typeof useCounterLive>;
+  idvEnabled: boolean;
+}) {
+  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '' }); // tglLahir: YYYY-MM-DD (date input)
+  const [ktp, setKtp] = useState<{ ref: string; preview: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [source, setSource] = useState<KtpSource>('baki');
+  const [deviceId, setDeviceId] = useState(localStorage.getItem('re_ktp_cam') ?? '');
+  const { devices, error: camError } = useVideoDevices(source === 'device');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [idv, setIdv] = useState<IdvState | null>(null);
+  const [idvBusy, setIdvBusy] = useState(false);
+  const [idvError, setIdvError] = useState<{ msg: string; providerDown: boolean } | null>(null);
+  const [override, setOverride] = useState('');
+
+  const dataKey = `${c.nik}|${c.nama.trim().toUpperCase()}|${c.tglLahir}|${ktp?.ref ?? ''}`;
+  const idvValid = idv && idv.key === dataKey ? idv : null;
+
+  // Tray camera normally runs only during a transaction; keep it on while this form is open.
+  useEffect(() => {
+    const on = () => api(`/api/counters/${counterId}/preview`, { body: { on: true } }).catch(() => {});
+    on();
+    const t = setInterval(on, 60_000);
+    return () => {
+      clearInterval(t);
+      api(`/api/counters/${counterId}/preview`, { body: { on: false } }).catch(() => {});
+    };
+  }, [counterId]);
+
+  useEffect(() => {
+    if (source === 'device' && !deviceId && devices[0]) setDeviceId(devices[0].deviceId);
+  }, [devices, source]);
+
+  async function readKtp(body: { fromCamera?: boolean; image?: string }) {
+    setBusy(true);
+    setNote('');
+    setIdv(null);
+    setIdvError(null);
+    try {
+      const r = await api<{ ref: string; preview: string; nik: string | null; nama: string | null; tglLahir: string | null; source: string | null; note?: string }>(
+        `/api/counters/${counterId}/ktp`,
+        { body },
+      );
+      setKtp({ ref: r.ref, preview: r.preview });
+      setC((prev) => ({
+        ...prev,
+        nik: r.nik ?? prev.nik,
+        nama: r.nama ?? prev.nama,
+        tglLahir: dmyToIso(r.tglLahir) || prev.tglLahir,
+      }));
+      setNote(
+        r.nik
+          ? `✓ Terisi otomatis dari KTP${r.source === 'api.co.id' ? ' (OCR KTP)' : ' (AI)'} — cocokkan dengan kartu aslinya.`
+          : `${r.note ? r.note + '. ' : ''}Isi data manual.`,
+      );
+    } catch (e: any) {
+      setNote(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify() {
+    setIdvBusy(true);
+    setIdvError(null);
+    try {
+      const res = await fetch(`/api/counters/${counterId}/ktp-verify`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ ktpRef: ktp?.ref, nik: c.nik, nama: c.nama, tglLahir: isoToDmy(c.tglLahir) }),
+      });
+      const d = await res.json();
+      if (!res.ok) setIdvError({ msg: d.error ?? `HTTP ${res.status}`, providerDown: !!d.providerDown });
+      else setIdv({ ...d, key: dataKey });
+    } catch (e: any) {
+      setIdvError({ msg: e.message, providerDown: true });
+    } finally {
+      setIdvBusy(false);
+    }
+  }
+
+  const filled = !!ktp && !!c.nama.trim() && c.nik.length === 16 && (!idvEnabled || !!c.tglLahir);
+  const canStart = filled && (!idvEnabled || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
+
   return (
-    <div className="card" style={{ maxWidth: 520 }}>
-      <header>Pelanggan baru</header>
-      <form
-        className="body"
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(() => api(`/api/counters/${counterId}/transactions`, { body: { customer: c } }), 'Transaksi dibuat — tablet pelanggan menampilkan sapaan');
-        }}
-      >
-        <label className="f">Nama sesuai KTP</label>
-        <input className="in" value={c.nama} onChange={(e) => setC({ ...c, nama: e.target.value })} />
-        <label className="f">NIK (16 digit)</label>
-        <input className="in" inputMode="numeric" value={c.nik} onChange={(e) => setC({ ...c, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
-        <label className="f">No. HP / WhatsApp</label>
-        <input className="in" inputMode="tel" value={c.hp} onChange={(e) => setC({ ...c, hp: e.target.value })} />
-        <button className="btn" style={{ marginTop: 16 }} disabled={!c.nama || c.nik.length !== 16}>
-          Mulai transaksi
-        </button>
-      </form>
+    <div className="row" style={{ alignItems: 'stretch' }}>
+      <div className="card" style={{ flex: 1, minWidth: 300 }}>
+        <header>
+          1 · Foto KTP <small>wajib, data terisi otomatis</small>
+        </header>
+        <div className="body">
+          <div className="chips" style={{ marginBottom: 10 }}>
+            {(
+              [
+                ['baki', 'Kamera baki'],
+                ['device', 'Kamera perangkat'],
+                ['file', 'Unggah file'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} className={`chip ${source === k ? 'on' : ''}`} style={{ minWidth: 0, padding: '8px 14px' }} onClick={() => setSource(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {ktp && <img src={ktp.preview} alt="Foto KTP" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 12, background: '#17110f', marginBottom: 8 }} />}
+
+          {source === 'baki' && (
+            <>
+              {!ktp && <CamPanel src={live.frames.baki} empty={live.agentOnline ? 'Menyalakan kamera baki…' : 'Kamera baki offline — pakai kamera perangkat atau unggah file'} />}
+              <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !live.frames.baki} onClick={() => readKtp({ fromCamera: true })}>
+                📷 {ktp ? 'Foto ulang dari kamera baki' : 'Ambil dari kamera baki'}
+              </button>
+            </>
+          )}
+
+          {source === 'device' && (
+            <>
+              {camError ? (
+                <div className="error">{camError}</div>
+              ) : (
+                <>
+                  {devices.length > 1 && (
+                    <select
+                      className="in"
+                      style={{ marginBottom: 8 }}
+                      value={deviceId}
+                      onChange={(e) => {
+                        setDeviceId(e.target.value);
+                        localStorage.setItem('re_ktp_cam', e.target.value);
+                      }}
+                    >
+                      {devices.map((d) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
+                  <button
+                    className="btn sm"
+                    style={{ marginTop: 10 }}
+                    disabled={busy || devices.length === 0}
+                    onClick={() => {
+                      const img = captureJpeg(videoRef.current);
+                      if (img) readKtp({ image: img });
+                    }}
+                  >
+                    📷 {ktp ? 'Foto ulang' : 'Ambil foto KTP'}
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
+          {source === 'file' && (
+            <button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+              Pilih foto KTP (JPG/PNG)
+            </button>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) await readKtp({ image: await fileToDataUrl(f) });
+              e.target.value = '';
+            }}
+          />
+          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            {busy ? 'Membaca KTP…' : note || 'Pastikan seluruh kartu terlihat jelas dan tidak silau.'}
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ flex: 1, minWidth: 300 }}>
+        <header>2 · Data pelanggan</header>
+        <form
+          className="body"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(
+              () =>
+                api(`/api/counters/${counterId}/transactions`, {
+                  body: {
+                    customer: { ...c, tglLahir: isoToDmy(c.tglLahir) },
+                    ktpRef: ktp?.ref,
+                    idvRef: idvValid?.ref ?? undefined,
+                    idvOverride: !idvValid && idvError?.providerDown ? override : undefined,
+                  },
+                }),
+              'Transaksi dibuat — tablet pelanggan menampilkan sapaan',
+            );
+          }}
+        >
+          <label className="f">Nama sesuai KTP</label>
+          <input className="in" value={c.nama} onChange={(e) => setC({ ...c, nama: e.target.value })} />
+          <label className="f">NIK (16 digit)</label>
+          <input className="in" inputMode="numeric" value={c.nik} onChange={(e) => setC({ ...c, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
+          <label className="f">Tanggal lahir{idvEnabled ? ' (wajib untuk verifikasi)' : ''}</label>
+          <input className="in" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
+          <label className="f">No. HP / WhatsApp (untuk kirim nota & laporan)</label>
+          <input className="in" inputMode="tel" value={c.hp} onChange={(e) => setC({ ...c, hp: e.target.value })} />
+
+          {idvEnabled && (
+            <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: '#faf6ee', border: '1px solid var(--line)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>3 · Verifikasi ke data kependudukan (Dukcapil)</div>
+              {idvValid?.result === 'verified' && (
+                <div className="pill ok" style={{ fontSize: 13 }}>
+                  ✓ Identitas terverifikasi{idvValid.cached ? ' (hasil verifikasi sebelumnya, tanpa biaya)' : ''}
+                  {idvValid.referenceNumber ? ` · ${idvValid.referenceNumber}` : ''}
+                </div>
+              )}
+              {idvValid?.result === 'rejected' && (
+                <div className="error" style={{ margin: 0 }}>
+                  ✗ Identitas ditolak: {idvValid.rejectReason ?? 'data tidak cocok'}. Periksa ulang nama, NIK, dan tanggal lahir sesuai KTP. Transaksi
+                  tidak bisa dilanjutkan dengan identitas ini.
+                </div>
+              )}
+              {idvError && (
+                <div className="error" style={{ margin: '6px 0' }}>
+                  {idvError.msg}
+                </div>
+              )}
+              {idvError?.providerDown && (
+                <>
+                  <label className="f">Layanan verifikasi gangguan — lanjut tanpa verifikasi? Tulis alasannya (tercatat di audit):</label>
+                  <input className="in" value={override} onChange={(e) => setOverride(e.target.value)} placeholder="mis. layanan verifikasi timeout, KTP asli sudah diperiksa" />
+                </>
+              )}
+              {!idvValid && (
+                <button type="button" className="btn gold sm" style={{ marginTop: 8 }} disabled={!filled || idvBusy} onClick={verify}>
+                  {idvBusy ? 'Memverifikasi…' : 'Verifikasi identitas (Rp 4.000)'}
+                </button>
+              )}
+              {!filled && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Lengkapi foto KTP, nama, NIK, dan tanggal lahir dulu.</div>}
+            </div>
+          )}
+
+          <button className="btn" style={{ marginTop: 16 }} disabled={!canStart}>
+            Mulai transaksi
+          </button>
+        </form>
+      </div>
     </div>
   );
+}
+
+const fileToDataUrl = (f: File) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = rej;
+    r.readAsDataURL(f);
+  });
+
+/** Opens the private KTP photo (needs the staff token, so it is fetched as a blob). */
+async function openKtp(txId: string) {
+  const res = await fetch(`/api/tx/${txId}/ktp`, { headers: { authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) return alert('Foto KTP tidak bisa dibuka');
+  window.open(URL.createObjectURL(await res.blob()), '_blank');
 }
 
 function ActiveTx({
@@ -201,6 +472,21 @@ function ActiveTx({
             <h2 style={{ margin: 0 }}>{tx.customer.nama}</h2>
             <div className="muted" style={{ fontSize: 13 }}>
               NIK {tx.customer.nik} · {tx.customer.hp || 'tanpa HP'}
+              {tx.hasKtp && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <a href="#" onClick={(e) => (e.preventDefault(), openKtp(tx.id))}>
+                    lihat KTP
+                  </a>
+                </>
+              )}
+              {tx.idv?.result === 'verified' && <span className="pill ok" style={{ marginLeft: 6 }}>✓ Dukcapil</span>}
+              {tx.idv?.result === 'override' && (
+                <span className="pill bad" style={{ marginLeft: 6 }} title={tx.idv.alasan}>
+                  Tanpa verifikasi
+                </span>
+              )}
               {tx.survey && (
                 <>
                   {' '}
@@ -525,8 +811,22 @@ function XrfUpload({ item, phase, run }: { item: Item; phase: Phase; run: (fn: (
   );
 }
 
-function DoneTx({ tx, counterId, run }: { tx: Transaction; counterId: string; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+function DoneTx({
+  tx,
+  counterId,
+  run,
+  waGateway,
+}: {
+  tx: Transaction;
+  counterId: string;
+  run: (fn: () => Promise<unknown>, ok?: string) => void;
+  waGateway: boolean;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [bukti, setBukti] = useState<string | null>(null);
   const close = () => run(() => api(`/api/counters/${counterId}/close`, { body: {} }));
+  const total = totalTx(tx, 'final');
+
   if (tx.status === 'batal')
     return (
       <div className="card" style={{ maxWidth: 560 }}>
@@ -541,42 +841,153 @@ function DoneTx({ tx, counterId, run }: { tx: Transaction; counterId: string; ru
         </div>
       </div>
     );
+
+  const wa = waNumber(tx.customer.hp);
+  const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(waMessage(tx, location.origin))}` : null;
+
   return (
-    <div className="row">
-      <div className="total-card grow">
+    <div className="row" style={{ flexWrap: 'wrap' }}>
+      <div className="total-card grow" style={{ minWidth: 300 }}>
         <div className="eyebrow">Total dibayarkan ke {tx.customer.nama}</div>
-        <div className="big">{rupiah(totalTx(tx, 'final'))}</div>
-        <div>
-          {tx.items.length} item · {tx.bank?.bank} {tx.bank?.norek} a.n. {tx.bank?.atasNama}
+        <div className="big">{rupiah(total)}</div>
+        <div style={{ fontSize: 15 }}>
+          {tx.bank?.bank} · <b style={{ letterSpacing: 1 }}>{tx.bank?.norek}</b> a.n. {tx.bank?.atasNama}
+        </div>
+        {tx.bank && (
+          <button className="btn gold sm" style={{ marginTop: 10 }} onClick={() => navigator.clipboard.writeText(tx.bank!.norek)}>
+            Salin nomor rekening
+          </button>
+        )}
+        <div style={{ marginTop: 12, fontSize: 13, opacity: 0.85 }}>
+          {tx.items.length} item · {tx.no}
+          {tx.rating != null && (
+            <>
+              {' '}
+              · penilaian pelanggan {'★'.repeat(tx.rating)}
+              {tx.ratingComment ? ` — “${tx.ratingComment}”` : ''}
+            </>
+          )}
         </div>
       </div>
-      <div className="card grow">
+
+      <div className="card grow" style={{ minWidth: 320 }}>
+        <header>
+          {tx.status === 'menunggu_pembayaran' && '6 · Pembayaran'}
+          {tx.status === 'dibayar' && '7 · Tanda terima'}
+          {tx.status === 'lunas' && 'Selesai'}
+          <span className={`pill ${tx.status === 'lunas' ? 'ok' : 'live'}`}>{STATUS_LABEL[tx.status]}</span>
+        </header>
         <div className="body">
-          <span className={`pill ${tx.status === 'lunas' ? 'ok' : 'live'}`}>{tx.status === 'lunas' ? 'LUNAS' : 'MENUNGGU PEMBAYARAN'}</span>
-          <h2 style={{ marginTop: 10 }}>{tx.no}</h2>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            {tx.status === 'menunggu_pembayaran' && (
-              <button className="btn gold" onClick={() => confirm('Transfer sudah dikirim ke rekening pelanggan?') && run(() => api(`/api/tx/${tx.id}/paid`, { body: {} }), 'Ditandai lunas')}>
-                ✓ Tandai sudah ditransfer
+          {tx.status === 'menunggu_pembayaran' && (
+            <>
+              <p style={{ marginTop: 0 }}>
+                Transfer <b>{rupiah(total)}</b> ke rekening di samping, lalu unggah bukti transfernya. Tablet pelanggan langsung menampilkan bukti
+                dan meminta tanda tangan tanda terima.
+              </p>
+              <div
+                className="panel"
+                style={{ minHeight: 120, cursor: 'pointer', background: '#fffaf0', color: 'var(--ink)', border: '2px dashed var(--gold)' }}
+                onClick={() => fileRef.current?.click()}
+              >
+                {bukti && bukti.startsWith('data:image') ? (
+                  <img src={bukti} alt="Bukti transfer" style={{ objectFit: 'contain' }} />
+                ) : (
+                  <div style={{ textAlign: 'center' }}>
+                    <div style={{ fontSize: 26 }}>🧾</div>
+                    <b>{bukti ? 'PDF bukti transfer dipilih' : 'Pilih bukti transfer (JPG, PNG, PDF)'}</b>
+                  </div>
+                )}
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,application/pdf"
+                hidden
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (f) setBukti(await fileToDataUrl(f));
+                  e.target.value = '';
+                }}
+              />
+              <button
+                className="btn gold"
+                style={{ marginTop: 10 }}
+                disabled={!bukti}
+                onClick={() => run(() => api(`/api/tx/${tx.id}/paid`, { body: { bukti } }), 'Bukti transfer terkirim ke tablet pelanggan')}
+              >
+                Kirim bukti transfer
               </button>
-            )}
-            <button className="btn" onClick={close}>
-              Tutup & pelanggan berikutnya
-            </button>
-          </div>
+            </>
+          )}
+
+          {tx.status === 'dibayar' && (
+            <>
+              <p style={{ marginTop: 0 }}>Menunggu pelanggan mengecek rekening dan menandatangani <b>tanda terima dana</b> di tablet.</p>
+              {tx.paidProofUrl && (
+                <a href={tx.paidProofUrl} target="_blank">
+                  Lihat bukti transfer
+                </a>
+              )}
+            </>
+          )}
+
+          {tx.status === 'lunas' && (
+            <>
+              <p style={{ marginTop: 0 }}>
+                ✓ Pelanggan sudah menandatangani tanda terima
+                {tx.receivedAt && ` pukul ${new Date(tx.receivedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`}.
+                {tx.waSentAt && ' Nota & laporan sudah dikirim ke WhatsApp.'}
+              </p>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {waGateway && wa && (
+                  <button className="btn sm" onClick={() => run(() => api(`/api/tx/${tx.id}/whatsapp`, { body: {} }), 'Dikirim ke WhatsApp pelanggan')}>
+                    {tx.waSentAt ? 'Kirim ulang WhatsApp' : 'Kirim ke WhatsApp'}
+                  </button>
+                )}
+                {waLink && (
+                  <a className="btn ghost sm" href={waLink} target="_blank" style={{ textDecoration: 'none' }}>
+                    Buka di WhatsApp
+                  </a>
+                )}
+                {!wa && <span className="muted" style={{ fontSize: 13 }}>Nomor HP pelanggan tidak valid untuk WhatsApp.</span>}
+              </div>
+            </>
+          )}
+
           <p className="muted" style={{ fontSize: 13 }}>
             {tx.notaUrl && (
               <>
-                <a href={tx.notaUrl} target="_blank">Nota</a> ·{' '}
+                <a href={tx.notaUrl} target="_blank">
+                  Nota
+                </a>{' '}
+                ·{' '}
               </>
             )}
             Laporan XRF:{' '}
             {tx.items.map((it) => (
               <a key={it.id} href={it.reportUrl!} target="_blank" style={{ marginRight: 8 }}>
-                Item {it.no} ({gram(it.validasi.berat)})
+                Item {it.no}
               </a>
             ))}
+            {tx.hasKtp && (
+              <>
+                {' '}
+                ·{' '}
+                <a href="#" onClick={(e) => (e.preventDefault(), openKtp(tx.id))}>
+                  KTP
+                </a>
+              </>
+            )}
           </p>
+          <button
+            className={tx.status === 'lunas' ? 'btn' : 'btn ghost'}
+            onClick={() => {
+              if (tx.status !== 'lunas' && !confirm('Transaksi belum ditandatangani tanda terimanya. Tetap tutup counter?')) return;
+              close();
+            }}
+          >
+            Tutup & pelanggan berikutnya
+          </button>
         </div>
       </div>
     </div>

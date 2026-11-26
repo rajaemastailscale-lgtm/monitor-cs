@@ -249,7 +249,36 @@ sequenceDiagram
    penjual sesuai KTP**. Server menyimpan tanda tangan (PNG), mengunci total, dan mengubah
    status menjadi *menunggu pembayaran* dalam satu transaksi database.
 
-### 5.7 Dokumen, pembayaran, dan arsip
+### 5.7 Pembayaran & tanda terima (tahap akhir)
+
+1. Setelah BAST, konsol CS menampilkan total dan rekening (tombol salin). CS mentransfer lalu
+   mengunggah **bukti transfer** (JPG/PNG/PDF). Status → `dibayar`.
+2. Tablet menampilkan bukti transfer dan meminta pelanggan mengecek mutasi rekeningnya.
+   Selama menunggu, pelanggan bisa memberi **rating ★1–5 + komentar**.
+3. **Tahap akhir:** pelanggan mencentang "dana sudah saya terima" dan **menandatangani tanda
+   terima secara digital**. Baru saat itu status menjadi `lunas`. Nota memuat kedua tanda tangan
+   (BAST & dana diterima) dan bukti transfer.
+4. Jika `WA_WEBHOOK_URL` diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
+   punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
+
+### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil
+
+1. CS memotret KTP dari **kamera baki**, **kamera perangkat** (webcam laptop/kamera tablet), atau
+   mengunggah file. Kamera baki dinyalakan sementara (mode pratinjau) walau belum ada transaksi.
+2. Foto dibaca **KTP OCR api.co.id** (Rp 150/scan berhasil); cadangan: AI. Nama, NIK, dan tanggal
+   lahir terisi otomatis — CS tetap mencocokkan dengan kartu asli.
+3. **Verifikasi identitas** ke data kependudukan resmi lewat **api.co.id ID Verification**
+   (Rp 4.000/verifikasi diproses, termasuk yang ditolak): NIK + nama + tanggal lahir + foto KTP.
+   - `verified` → transaksi boleh dimulai; tercatat di transaksi dan linimasa pelanggan.
+   - `rejected` → transaksi **tidak bisa** dimulai dengan identitas itu.
+   - Layanan gangguan (5xx/timeout) → CS boleh lanjut **dengan alasan wajib** (tercatat, tampil
+     "Tanpa verifikasi" di konsol).
+   - Identitas yang sama (NIK+nama+tgl lahir) yang sudah terverifikasi dalam **90 hari** dipakai
+     ulang tanpa biaya.
+4. Foto KTP **privat**: tidak bisa dibuka lewat `/files`, hanya lewat `GET /api/tx/:id/ktp` oleh
+   petugas yang login.
+
+### 5.9 Dokumen dan arsip
 
 1. Tablet menampilkan **QR nota** dan **QR laporan XRF per item**. Link berbentuk
    `/<jenis>/<id>.<tanda HMAC>`, tidak bisa ditebak, dan bisa dicetak/disimpan sebagai PDF dari browser.
@@ -260,16 +289,22 @@ sequenceDiagram
    penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
 5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
 
-## 6. Alur kerja di counter (6 tahap)
+## 6. Alur kerja di counter (8 tahap)
 
-| Tahap | CS (laptop) | Pelanggan (tablet) |
+| Tahap | CS (konsol) | Pelanggan (tablet) |
 |---|---|---|
-| 1 Selamat datang | Isi nama, NIK, HP; tambah item | Sapaan + survei (sumber, kepemilikan, jumlah barang) |
+| Sebelum mulai | Foto KTP (kamera baki / kamera perangkat / unggah) → nama, NIK, tgl lahir **terisi otomatis** → **verifikasi Dukcapil** | – |
+| 1 Selamat datang | Tambah item | Sapaan + survei (sumber, kepemilikan, jumlah barang) |
 | 2 Cek emas | Per item: foto, timbang, upload PDF XRF (3 titik) | Kamera live, angka timbangan, hasil XRF per titik |
 | 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* |
 | 4 Validasi emas | Timbang ulang + PDF XRF validasi (2 titik) | Perbandingan awal → validasi |
-| 5 Tinjau | Menunggu | BAST, bank, nomor rekening, tanda tangan |
-| 6 Selesai | Tandai sudah ditransfer, tutup counter | QR nota + QR laporan XRF |
+| 5 Tinjau | Menunggu | BAST, bank, nomor rekening, **TTD BAST** |
+| 6 Pembayaran | Transfer, lalu **unggah bukti transfer** | Status transfer + **rating ★1–5** |
+| 7 Tanda terima | Menunggu | Lihat bukti, cek rekening, **TTD digital tanda terima dana (tahap akhir)** |
+| 8 Selesai | Kirim WhatsApp (otomatis/manual), tutup counter | QR nota + QR laporan XRF |
+
+Status transaksi: `aktif` → `menunggu_pembayaran` (BAST) → `dibayar` (bukti transfer) → `lunas` (TTD tanda terima), atau `batal`.
+Tahap 6–8 berjalan otomatis; CS tidak bisa melompatinya.
 
 Server memeriksa syarat setiap perpindahan tahap; misalnya tidak bisa ke *Persetujuan* jika ada
 item tanpa berat atau tanpa hasil XRF, dan tidak bisa ke *Validasi* sebelum pelanggan setuju.
@@ -301,6 +336,10 @@ Semua pilihan memakai protokol yang sama, jadi bisa dicampur antar cabang.
 | Mini PC (mis. Intel N100) | `apps/agent` | Paling mudah & andal, decode hardware, x86 | ±Rp 2,3–3 jt (perkiraan) |
 | SBC (Orange Pi 3B/5) | `apps/agent` di Linux ARM | Murah, hemat daya | Pakai eMMC, kabel LAN, pendingin |
 | **Tablet Android khusus** | `apps/edge-android` | Layar status, baterai saat listrik padam, kamera sendiri untuk timbangan | Atur batas pengisian baterai & mode kios |
+| **Kamera perangkat (browser)** | `/admin/kamera` di Chrome/Safari | Tanpa install: webcam laptop, kamera tablet, kamera USB | Butuh HTTPS (atau localhost); halaman harus tetap terbuka |
+
+Kamera perangkat bisa dipakai bersama edge: tiap peran (baki/timbangan/XRF) boleh dari sumber
+berbeda, mis. baki dari Tapo lewat edge dan timbangan dari kamera tablet di `/admin/kamera`.
 
 ### Kamera Tapo C200C
 
@@ -410,7 +449,11 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
 | `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
 | `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
-| `PUBLIC_WEB_URL` | – | Cadangan, belum dipakai (QR memakai alamat browser) |
+| `PUBLIC_WEB_URL` | – | Alamat web publik untuk link nota/laporan di pesan WhatsApp |
+| `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
+| `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
+| `WA_WEBHOOK_URL` | – | Gateway WhatsApp; server mengirim `POST {"to":"628…","message":"…"}` |
+| `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
 
 Nama `AI_*` sengaja tidak memakai `ANTHROPIC_*`, supaya variabel Anthropic yang sudah ada di
 mesin tidak menimpa konfigurasi aplikasi.
@@ -440,7 +483,6 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | GET | `/api/tx/:id` | Detail transaksi |
 | POST | `/api/tx/:id/step` | `{step}` pindah tahap (dengan pemeriksaan syarat) |
 | POST | `/api/tx/:id/cancel` | `{alasan}` batalkan |
-| POST | `/api/tx/:id/paid` | Tandai sudah ditransfer |
 | POST | `/api/tx/:id/items` | Tambah item `{jenis, nama}` |
 | PATCH | `/api/items/:id` | Ubah `jenis`, `nama`, `kondisi`, `awalNonEmas`, `validasiNonEmas` |
 | DELETE | `/api/items/:id` | Hapus item (hanya sebelum persetujuan) |
@@ -448,6 +490,12 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/items/:id/photo` | `{phase}` simpan foto dari kamera baki |
 | POST | `/api/items/:id/xrf-pdf` | `{phase, fileName, pdf(base64)}` upload & baca PDF PEDX |
 | POST | `/api/xrf/:mid/exclude` | `{alasan}` batalkan satu titik XRF |
+| POST | `/api/counters/:cid/preview` | `{on}` nyalakan kamera sementara (foto KTP) |
+| POST | `/api/counters/:cid/ktp` | `{fromCamera}` atau `{image}` → simpan foto KTP + OCR (nama, NIK, tgl lahir) |
+| POST | `/api/counters/:cid/ktp-verify` | `{ktpRef, nik, nama, tglLahir}` → verifikasi Dukcapil |
+| GET | `/api/tx/:id/ktp` | Foto KTP (privat) |
+| POST | `/api/tx/:id/paid` | `{bukti}` unggah bukti transfer → tahap Tanda terima |
+| POST | `/api/tx/:id/whatsapp` | Kirim nota & laporan lewat gateway WhatsApp |
 
 **Khusus admin**
 
@@ -464,7 +512,9 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 |---|---|---|
 | POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
 | POST | `/api/display/:token/approve` | `{setuju}` |
-| POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` |
+| POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` (TTD BAST) |
+| POST | `/api/display/:token/rating` | `{rating 1–5, comment}` |
+| POST | `/api/display/:token/receipt` | `{signature, konfirmasi}` — TTD tanda terima, tahap akhir |
 
 File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
 
@@ -475,6 +525,7 @@ File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
 | `/ws/agent` | Edge | header `x-agent-token` |
 | `/ws/staff?token=…&counter=…` | Konsol CS | token sesi petugas |
 | `/ws/display?token=…` | Tablet pelanggan | token tampilan counter |
+| `/ws/devicecam?token=…&counter=…` | Kamera perangkat di browser (`/admin/kamera`) | token sesi petugas |
 
 | Pesan | Arah | Isi |
 |---|---|---|
@@ -498,9 +549,13 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto — untuk fase awal & validasi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
 | `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
+| `idv_checks` | Hasil verifikasi Dukcapil (dipakai ulang 90 hari untuk identitas yang sama) |
+
+Kolom tambahan di `transactions`: `ktp_path` (privat), `idv`, `rating`, `rating_comment`,
+`paid_proof_path` (bukti transfer), `receipt_signature_path` (TTD tanda terima), `received_at`, `wa_sent_at`.
 | `doc_sequences` | Penomoran transaksi per tahun |
 
-Status transaksi: `aktif` → `menunggu_pembayaran` → `lunas`, atau `batal`.
+Status transaksi: `aktif` → `menunggu_pembayaran` → `dibayar` → `lunas`, atau `batal`.
 
 ## 15. Struktur folder
 
@@ -576,8 +631,16 @@ Yang sudah diuji selama pengembangan:
 - Tablet edge di emulator Android: pemasangan lewat link, 2 kamera RTSP (MediaMTX) + kamera
   tablet bersamaan, sambung ulang ke server, pengaturan bertahan setelah aplikasi dipasang ulang.
 
-Belum diuji: alur lengkap persetujuan → BAST → nota dengan data nyata, kamera Tapo asli,
-PDF asli PEDX, dan tablet Android fisik.
+- Alur lengkap lewat API: KTP → transaksi → timbang → XRF → setuju → validasi → BAST → rating →
+  bukti transfer → TTD tanda terima → WhatsApp (gateway tiruan); tanpa KTP/verifikasi/bukti/tanda
+  tangan ditolak; KTP privat tidak bisa dibuka lewat `/files`.
+- Verifikasi Dukcapil: semua jalur (verified, rejected, gangguan + alasan, pakai ulang 90 hari)
+  dengan server api.co.id tiruan; satu verifikasi **asli** berhasil (`verified`) dari konsol.
+- Server tetap hidup saat koneksi database menganggur terputus.
+
+Belum diuji: kamera Tapo asli, PDF asli PEDX, tablet Android fisik, OCR KTP dengan foto KTP asli
+(KTP palsu ditolak "Card Pattern Not Detected"), dan kamera perangkat di browser biasa (browser
+pane pengujian memblokir kamera).
 
 ## 20. Pemecahan masalah
 

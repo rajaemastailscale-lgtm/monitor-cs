@@ -6,7 +6,19 @@ import { env } from './env.ts';
 pg.types.setTypeParser(1700, (v) => Number(v));
 pg.types.setTypeParser(20, (v) => Number(v));
 
-export const pool = new pg.Pool({ connectionString: env.databaseUrl });
+export const pool = new pg.Pool({
+  connectionString: env.databaseUrl,
+  // Remote database (Layerbase): drop idle connections before the network does.
+  idleTimeoutMillis: 30_000,
+  keepAlive: true,
+});
+
+// An idle connection that breaks (network change, database restart) is reported here.
+// Without this listener pg re-throws it and the whole server process exits.
+// The pool simply opens a new connection for the next query.
+pool.on('error', (err) => {
+  console.warn(`[db] koneksi database menganggur terputus: ${err.message}`);
+});
 
 export async function q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
   const r = await pool.query(sql, params);

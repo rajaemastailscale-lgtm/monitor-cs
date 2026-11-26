@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { finalPhase, gram, kadar, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
+import { STATUS_LABEL, finalPhase, gram, kadar, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -32,7 +32,7 @@ export default function Nota() {
         </div>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ letterSpacing: '.12em' }}>NOTA PEMBELIAN EMAS</h2>
-          <b style={{ color: tx.status === 'lunas' ? 'var(--ok)' : 'var(--gold)' }}>{tx.status === 'lunas' ? 'LUNAS' : 'MENUNGGU PEMBAYARAN'}</b>
+          <b style={{ color: tx.status === 'lunas' ? 'var(--ok)' : 'var(--gold)' }}>{tx.status === 'lunas' ? 'LUNAS · DANA DITERIMA' : STATUS_LABEL[tx.status].toUpperCase()}</b>
         </div>
         <div className="row" style={{ fontSize: 14, margin: '12px 0 24px' }}>
           <div className="grow">
@@ -91,16 +91,44 @@ export default function Nota() {
         </div>
         <p style={{ fontSize: 14 }}>
           Dana ditransfer ke <b>rekening atas nama penjual sendiri</b> — {tx.bank?.bank} · {tx.bank?.norek} a.n. {tx.bank?.atasNama}. Pembayaran ke
-          rekening pihak lain tidak dilayani. Dokumen ini bukan bukti pembayaran; bukti transfer diterbitkan terpisah.
+          rekening pihak lain tidak dilayani.
+          {tx.status === 'lunas' && tx.receivedAt
+            ? ` Penjual telah menyatakan dana diterima dan menandatangani tanda terima pada ${new Date(tx.receivedAt).toLocaleString('id-ID')}.`
+            : ' Dokumen ini bukan bukti pembayaran sampai penjual menandatangani tanda terima dana.'}
         </p>
+        {tx.paidProofUrl && (
+          <div style={{ margin: '16px 0' }}>
+            <div className="eyebrow">Bukti transfer</div>
+            {tx.paidProofUrl.endsWith('.pdf') ? (
+              <a href={tx.paidProofUrl} target="_blank">
+                Buka bukti transfer (PDF)
+              </a>
+            ) : (
+              <img src={tx.paidProofUrl} alt="Bukti transfer" style={{ maxWidth: 260, maxHeight: 320, border: '1px solid var(--line)', borderRadius: 8, marginTop: 6 }} />
+            )}
+          </div>
+        )}
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 30 }}>
           <div>
             <Qr value={location.href} size={90} />
           </div>
           <div style={{ textAlign: 'center' }}>
-            <div>Penjual,</div>
-            {tx.signatureUrl && <img src={tx.signatureUrl} style={{ height: 70 }} alt="Tanda tangan" />}
-            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
+            <div>Penjual (BAST),</div>
+            {tx.signatureUrl && <img src={tx.signatureUrl} style={{ height: 70 }} alt="Tanda tangan BAST" />}
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
+              <b>{tx.customer.nama}</b>
+            </div>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div>Dana diterima,</div>
+            {tx.receiptSignatureUrl ? (
+              <img src={tx.receiptSignatureUrl} style={{ height: 70 }} alt="Tanda tangan tanda terima" />
+            ) : (
+              <div style={{ height: 70, display: 'grid', placeItems: 'center' }} className="muted">
+                belum
+              </div>
+            )}
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
               <b>{tx.customer.nama}</b>
             </div>
           </div>

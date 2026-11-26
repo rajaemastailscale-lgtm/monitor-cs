@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
-import { rupiah } from '@rajaemas/shared';
+import { STATUS_LABEL, hasNota, rupiah, type TxStatus } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import { TopBar } from '../../components/ui';
 
 interface Row {
   id: string;
   no: string;
-  status: string;
+  status: TxStatus;
+  rating: number | null;
   step: string;
   nama: string;
   total: number | null;
@@ -17,7 +18,6 @@ interface Row {
   notaUrl: string;
 }
 
-const LABEL: Record<string, string> = { aktif: 'Aktif', batal: 'Batal', menunggu_pembayaran: 'Menunggu pembayaran', lunas: 'Lunas' };
 
 export default function Riwayat() {
   const nav = useNavigate();
@@ -44,6 +44,7 @@ export default function Riwayat() {
                 <th>Petugas</th>
                 <th>Status</th>
                 <th className="num">Total</th>
+                <th>Rating</th>
                 <th />
               </tr>
             </thead>
@@ -55,11 +56,12 @@ export default function Riwayat() {
                   <td>{r.nama}</td>
                   <td>{r.staff}</td>
                   <td>
-                    <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{LABEL[r.status] ?? r.status}</span>
+                    <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
                   </td>
                   <td className="num">{rupiah(r.total)}</td>
+                  <td style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
                   <td>
-                    {(r.status === 'lunas' || r.status === 'menunggu_pembayaran') && (
+                    {hasNota(r.status) && (
                       <a href={r.notaUrl} target="_blank">
                         Nota
                       </a>

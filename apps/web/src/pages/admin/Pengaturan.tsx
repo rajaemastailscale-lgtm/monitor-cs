@@ -6,9 +6,9 @@ import { Qr, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
 
 interface Overview {
-  today: { n: number; deal: number; batal: number; nilai: number };
+  today: { n: number; deal: number; batal: number; nilai: number; rating_avg: number | null; rating_n: number };
   counters: { id: string; nama: string; displayToken: string; agentToken: string; busy: boolean; agentOnline: boolean }[];
-  staff: { id: string; nama: string; username: string; role: string }[];
+  staff: { id: string; nama: string; username: string; role: string; rating_avg: number | null; rating_n: number }[];
 }
 interface Me {
   branch: { nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
@@ -99,6 +99,13 @@ export default function Pengaturan() {
               <div className="body">
                 <div className="eyebrow">Batal</div>
                 <h2>{ov.today.batal}</h2>
+              </div>
+            </div>
+            <div className="card">
+              <div className="body">
+                <div className="eyebrow">Rating hari ini</div>
+                <h2>{ov.today.rating_avg != null ? `★ ${ov.today.rating_avg.toLocaleString('id-ID')}` : '–'}</h2>
+                <div className="muted" style={{ fontSize: 12 }}>{ov.today.rating_n} penilaian</div>
               </div>
             </div>
             <div className="card">
@@ -249,6 +256,10 @@ export default function Pengaturan() {
                   </td>
                   <td className="muted">{s.username}</td>
                   <td>{s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
+                  <td style={{ color: 'var(--gold)' }}>
+                    {s.rating_avg != null ? `★ ${s.rating_avg.toLocaleString('id-ID')}` : <span className="muted">belum ada rating</span>}
+                    {s.rating_n > 0 && <span className="muted"> ({s.rating_n})</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
