@@ -41,7 +41,7 @@ if (hasWeb) {
   app.get('/*', (req, reply) => {
     const p = req.url.split('?')[0];
     const file = path.join(webDist, path.posix.normalize(p));
-    if (p !== '/' && file.startsWith(webDist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+    if (p !== '/' && !p.includes('/.') && file.startsWith(webDist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
       const long = p.startsWith('/assets/');
       reply.header('cache-control', long ? 'public, max-age=31536000, immutable' : 'no-cache');
       return reply.type(contentType(file)).send(fs.createReadStream(file));

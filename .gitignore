@@ -6,3 +6,4 @@ apps/agent/config.json
 apps/agent/state.json
 apps/agent/sim-export
 .DS_Store
+*.apk

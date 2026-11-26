@@ -9,7 +9,7 @@
     "apps/agent"
   ],
   "scripts": {
-    "build": "npm -w apps/web run build",
+    "build": "npm -w apps/web run build && node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('apps/web/dist','dist',{recursive:true})\"",
     "start": "npm -w apps/server run start",
     "db:seed": "npm -w apps/server run seed",
     "dev:server": "npm -w apps/server run dev",

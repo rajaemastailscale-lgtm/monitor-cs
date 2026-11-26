@@ -1,0 +1,10 @@
+# Untuk hosting Apache (mis. Plesk): rute halaman seperti /admin atau /tablet/... bukan file,
+# jadi arahkan ke index.html. /api, /ws, dan /files tetap harus diteruskan ke server Node.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteCond %{REQUEST_URI} !^/(api|ws|files)(/|$)
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ index.html [L]
+</IfModule>
