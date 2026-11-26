@@ -176,7 +176,7 @@ export async function routes(app: FastifyInstance) {
   app.post('/api/login', async (req) => {
     const { username, pin } = req.body as { username: string; pin: string };
     const s = await one('SELECT * FROM staff WHERE username = $1', [String(username ?? '').toLowerCase()]);
-    if (!s || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN salah');
+    if (!s || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }) };
   });
 

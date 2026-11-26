@@ -419,7 +419,7 @@ Android Studio / Android SDK 36.
 ```bash
 npm install
 cp apps/server/.env.example apps/server/.env   # isi DATABASE_URL, APP_SECRET, (opsional) AI_*
-npm run db:seed      # buat tabel + 1 cabang, 1 counter, user admin & cs1 (PIN 123456)
+npm run db:seed      # buat tabel + 1 cabang, 1 counter, admin pertama (ADMIN_USERNAME/ADMIN_PASSWORD) & cs1 (PIN 123456)
 npm run dev:server   # API di http://localhost:8787
 npm run dev:web      # web di http://localhost:5173 (proxy /api, /ws, /files ke server)
 ```

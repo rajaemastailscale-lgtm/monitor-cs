@@ -18,20 +18,27 @@ if (!counter) {
   );
 }
 
-for (const [username, nama, role] of [
-  ['admin', 'ADMIN PUSAT', 'admin'],
-  ['cs1', 'CS SATU', 'cs'],
-]) {
+// Admin: only created when no admin exists yet, so re-running the seed never brings back a
+// default login. Set ADMIN_USERNAME / ADMIN_PASSWORD (in .env) for production.
+const hasAdmin = await one("SELECT 1 FROM staff WHERE role = 'admin' LIMIT 1");
+const adminUser = (process.env.ADMIN_USERNAME || 'admin').toLowerCase();
+if (!hasAdmin) {
   await q(
-    `INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)
+    `INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'ADMIN PUSAT',$2,$3,'admin')
      ON CONFLICT (username) DO NOTHING`,
-    [branch.id, nama, username, hashPin('123456'), role],
+    [branch.id, adminUser, hashPin(process.env.ADMIN_PASSWORD || '123456')],
   );
 }
+await q(
+  `INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'CS SATU','cs1',$2,'cs')
+   ON CONFLICT (username) DO NOTHING`,
+  [branch.id, hashPin('123456')],
+);
 
 console.log(`
 Seed selesai.
-  Login CS      : cs1 / 123456   (admin: admin / 123456)
+  Login CS      : cs1 / 123456
+  Admin         : ${hasAdmin ? 'sudah ada (tidak diubah)' : `${adminUser} / ${process.env.ADMIN_PASSWORD ? '(dari ADMIN_PASSWORD)' : '123456'}`}
   Tablet        : http://localhost:5173/tablet/${counter.display_token}
   Agent token   : ${counter.agent_token}
 `);

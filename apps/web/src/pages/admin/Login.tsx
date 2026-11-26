@@ -35,8 +35,8 @@ export default function Login() {
           <h2>Masuk petugas</h2>
           <label className="f">Username</label>
           <input className="in" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
-          <label className="f">PIN</label>
-          <input className="in" type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} />
+          <label className="f">PIN / Password</label>
+          <input className="in" type="password" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} />
           {err && <div className="error">{err}</div>}
           <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={busy || !username || !pin}>
             Masuk
