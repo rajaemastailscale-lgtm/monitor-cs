@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 if (fs.existsSync('.env')) process.loadEnvFile('.env');
 
@@ -8,6 +9,7 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://rajaemas:rajaemas@localhost:5433/rajaemas',
   secret: process.env.APP_SECRET ?? 'dev-secret-change-me',
   publicWebUrl: (process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
+  webDist: path.resolve(process.env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
   storageDir: path.resolve(process.env.STORAGE_DIR ?? './storage'),
   // Own names (not ANTHROPIC_*) so a machine-wide Anthropic config never overrides them.
   aiApiKey: process.env.AI_API_KEY ?? '',

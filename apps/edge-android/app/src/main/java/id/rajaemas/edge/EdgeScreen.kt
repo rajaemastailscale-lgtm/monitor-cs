@@ -2,6 +2,7 @@ package id.rajaemas.edge
 
 import android.view.TextureView
 import androidx.camera.view.PreviewView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -59,6 +60,11 @@ private val Muted = Color(0xFFB9AFC0)
 @Composable
 fun EdgeScreen(activity: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Gold, background = Purple, surface = PurpleMid)) {
+        // Android Back: from settings → main screen. On the main screen Back does nothing,
+        // so the tablet stays in the edge app (kiosk) and cameras keep running.
+        BackHandler(enabled = true) {
+            if (activity.showSettings && activity.config.isPaired) activity.showSettings = false
+        }
         Box(Modifier.fillMaxSize().background(Purple)) {
             if (activity.showSettings) {
                 SettingsScreen(activity)
@@ -93,13 +99,30 @@ private fun StatusScreen(a: MainActivity) {
             Spacer(Modifier.weight(1f))
             Chip(if (a.connected) "Server terhubung" else "Server terputus", if (a.connected) Ok else Bad)
             Spacer(Modifier.width(8.dp))
-            Chip(if (a.active) "Melayani pelanggan" else "Standby", if (a.active) Gold else Muted)
+            Chip(
+                when {
+                    a.active -> "Melayani pelanggan"
+                    a.testing -> "Uji kamera · ${formatLeft(a.testUntil - now)}"
+                    else -> "Standby"
+                },
+                if (a.active || a.testing) Gold else Muted,
+            )
+            if (!a.active && a.sources.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                if (a.testing) {
+                    TextButton(onClick = { a.stopTest() }) { Text("■ Hentikan uji", color = Muted) }
+                } else {
+                    TextButton(onClick = { a.startTest() }) { Text("▶ Uji kamera", color = Gold) }
+                }
+            }
             Spacer(Modifier.width(8.dp))
             val b = a.battery
             Chip(
                 if (b.percent < 0) "Baterai ?" else "Baterai ${b.percent}%${if (b.charging) " ⚡" else ""}",
                 if (b.percent in 0..20 && !b.charging) Bad else Muted,
             )
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { a.showSettings = true }) { Text("⚙ Pengaturan", color = Gold) }
         }
         if (a.battery.charging && a.battery.percent >= 95) {
             Text(
@@ -151,12 +174,17 @@ private fun CameraTile(s: FrameSource, now: Long, modifier: Modifier) {
                 )
             }
             if (s.status == "Standby") {
-                Text("Standby — kamera menyala saat CS memulai transaksi", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center).padding(12.dp))
+                Text("Standby — kamera menyala saat CS memulai transaksi, atau tekan ▶ Uji kamera", color = Muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center).padding(12.dp))
             }
         }
         val ago = if (s.lastSentAt == 0L) "belum mengirim" else "terkirim ${(now - s.lastSentAt) / 1000} dtk lalu"
         Text(ago, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
     }
+}
+
+private fun formatLeft(ms: Long): String {
+    val sec = (ms.coerceAtLeast(0) / 1000).toInt()
+    return "%d:%02d".format(sec / 60, sec % 60)
 }
 
 @Composable
@@ -179,7 +207,15 @@ private fun SettingsScreen(a: MainActivity) {
     val sources = remember { CamRole.entries.associateWith { mutableStateOf(c.sources[it].orEmpty()) } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
-        Text("Pengaturan tablet edge", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (a.config.isPaired) {
+                TextButton(onClick = { a.showSettings = false }) { Text("← Kembali", color = Gold, fontSize = 16.sp) }
+                Spacer(Modifier.width(8.dp))
+            }
+            Text("Pengaturan tablet edge", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { a.openWifiSettings() }) { Text("Wi-Fi", color = Muted) }
+        }
         Text(
             "Cara tercepat: admin membuka /admin/pengaturan, lalu pindai QR \"Pasang tablet edge\" dengan kamera tablet ini.",
             color = Muted,

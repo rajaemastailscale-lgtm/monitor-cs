@@ -43,6 +43,10 @@ class MainActivity : ComponentActivity() {
     var sources by mutableStateOf<List<FrameSource>>(emptyList())
         private set
     var showSettings by mutableStateOf(false)
+    /** "Uji kamera": cameras on without a transaction, until this time (0 = off). */
+    var testUntil by mutableStateOf(0L)
+        private set
+    val testing get() = testUntil > System.currentTimeMillis()
 
     private val link = ServerLink(
         onConnected = { connected = it },
@@ -80,7 +84,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    if (active && connected) sendFrames()
+                    if (testUntil != 0L && !testing) stopTest()
+                    if ((active || testing) && connected) sendFrames()
                     delay(1000L / config.fps.coerceIn(1, 5))
                 }
             }
@@ -110,6 +115,11 @@ class MainActivity : ComponentActivity() {
         showSettings = false
         rebuildSources()
         link.start(config)
+    }
+
+    /** Android Wi-Fi settings (for installers); Back returns to this app. */
+    fun openWifiSettings() {
+        runCatching { startActivity(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) }
     }
 
     private fun handleSetupLink(intent: Intent?) {
@@ -152,14 +162,25 @@ class MainActivity : ComponentActivity() {
                 else -> null
             }
         }
-        if (active) sources.forEach { it.start() }
+        if (active || testing) sources.forEach { it.start() }
+    }
+
+    /** Turns the cameras on for [minutes] so the installer can check them before any transaction. */
+    fun startTest(minutes: Int = 5) {
+        testUntil = System.currentTimeMillis() + minutes * 60_000L
+        sources.forEach { it.start() }
+    }
+
+    fun stopTest() {
+        testUntil = 0L
+        if (!active) sources.forEach { it.stop() }
     }
 
     private fun setActiveState(on: Boolean) {
         if (on == active) return
         active = on
-        // Cameras only decode while a customer is served: less heat, longer tablet life.
-        sources.forEach { if (on) it.start() else it.stop() }
+        // Cameras only decode while a customer is served (or during "Uji kamera"): less heat, longer tablet life.
+        sources.forEach { if (on || testing) it.start() else it.stop() }
     }
 
     private suspend fun sendFrames() {

@@ -325,13 +325,10 @@ export async function routes(app: FastifyInstance) {
     if (!nama) throw bad('Nama wajib diisi');
     if (!dob) throw bad('Tanggal lahir wajib diisi');
 
-    const cached = await one(
-      `SELECT * FROM idv_checks WHERE nik = $1 AND name = $2 AND dob = $3 AND result = 'verified'
-         AND created_at > now() - interval '90 days' ORDER BY created_at DESC LIMIT 1`,
-      [nik, nama, dob],
-    );
-    if (cached) {
-      return { result: 'verified', referenceNumber: cached.reference_number, cached: true, ref: idvRef(cached.id), checkedAt: cached.created_at };
+    // Already verified customer with the same data: no new (paid) verification.
+    const known = await one('SELECT * FROM customers WHERE nik = $1 AND verified_at IS NOT NULL', [nik]);
+    if (known && known.nama === nama && known.tgl_lahir === dob && known.idv_check_id) {
+      return { result: 'verified', referenceNumber: known.idv_reference, cached: true, ref: idvRef(known.idv_check_id), checkedAt: known.verified_at };
     }
     const buf = await fs.readFile(path.join(env.storageDir, ktpPath));
     try {
@@ -342,6 +339,15 @@ export async function routes(app: FastifyInstance) {
         [nik, nama, dob, r.result, r.referenceNumber, r.message, r.rejectCode, r.rejectReason, JSON.stringify(r.raw), s.sid],
       );
       await audit(null, s.nama, 'idv.check', { nik: nik.slice(0, 4) + '…' + nik.slice(-4), result: r.result, ref: r.referenceNumber });
+      if (r.result === 'verified') {
+        await q(
+          `INSERT INTO customers (nik, nama, tgl_lahir, verified_at, idv_reference, idv_check_id)
+           VALUES ($1,$2,$3,now(),$4,$5)
+           ON CONFLICT (nik) DO UPDATE SET nama = EXCLUDED.nama, tgl_lahir = EXCLUDED.tgl_lahir, verified_at = now(),
+             idv_reference = EXCLUDED.idv_reference, idv_check_id = EXCLUDED.idv_check_id, updated_at = now()`,
+          [nik, nama, dob, r.referenceNumber, row.id],
+        );
+      }
       return {
         result: r.result,
         referenceNumber: r.referenceNumber,
@@ -365,6 +371,26 @@ export async function routes(app: FastifyInstance) {
     const { on } = (req.body ?? {}) as { on?: boolean };
     setPreview(cid, on ? 90 : 0);
     return { ok: true };
+  });
+
+  // Customer lookup by NIK (filled by KTP OCR or typed) — verified customers skip verification.
+  app.get('/api/customers/:nik', async (req) => {
+    staffOf(req);
+    const nik = String((req.params as { nik: string }).nik ?? '').replace(/\D/g, '');
+    if (nik.length !== 16) throw bad('NIK harus 16 digit');
+    const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
+    if (!c) return { found: false };
+    return {
+      found: true,
+      nama: c.nama,
+      tglLahir: c.tgl_lahir,
+      hp: c.hp,
+      verified: !!c.verified_at,
+      verifiedAt: c.verified_at,
+      referenceNumber: c.idv_reference,
+      txCount: c.tx_count,
+      lastTxAt: c.last_tx_at,
+    };
   });
 
   app.get('/api/tx/:id/ktp', async (req, reply) => {
@@ -404,10 +430,14 @@ export async function routes(app: FastifyInstance) {
     if (idvEnabled()) {
       const checkId = parseIdvRef(body.idvRef ?? '');
       const check = checkId ? await one('SELECT * FROM idv_checks WHERE id = $1', [checkId]) : null;
+      const known = check ? null : await one('SELECT * FROM customers WHERE nik = $1 AND verified_at IS NOT NULL', [cust.nik]);
       if (check) {
         if (check.result !== 'verified' || check.nik !== cust.nik || check.name !== cust.nama || check.dob !== tglLahir)
           throw bad('Data pelanggan berbeda dengan data yang diverifikasi. Verifikasi ulang.');
         idv = { result: 'verified', referenceNumber: check.reference_number, checkedAt: check.created_at };
+      } else if (known && known.nama === cust.nama && known.tgl_lahir === tglLahir) {
+        // Returning customer: verified earlier, no new verification needed.
+        idv = { result: 'verified', referenceNumber: known.idv_reference, checkedAt: known.verified_at, source: 'pelanggan_terdaftar' };
       } else if (body.idvOverride && String(body.idvOverride).trim().length >= 5) {
         // Only when the verification service is down; reason is required and audited.
         idv = { result: 'override', alasan: String(body.idvOverride).trim().slice(0, 300), by: s.nama };
@@ -424,6 +454,14 @@ export async function routes(app: FastifyInstance) {
       [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv)],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
+    await q(
+      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at) VALUES ($1,$2,$3,$4,1,now())
+       ON CONFLICT (nik) DO UPDATE SET hp = COALESCE(NULLIF(EXCLUDED.hp, ''), customers.hp),
+         tx_count = customers.tx_count + 1, last_tx_at = now(), updated_at = now(),
+         nama = CASE WHEN customers.verified_at IS NULL THEN EXCLUDED.nama ELSE customers.nama END,
+         tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
+      [cust.nik, cust.nama, tglLahir, cust.hp],
+    );
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
@@ -622,14 +660,23 @@ export async function routes(app: FastifyInstance) {
     return { ok: true, foto: fileUrl(foto) };
   });
 
-  app.post('/api/items/:id/photo', async (req) => {
+  // Gold photo: from the tray camera (edge / device-camera page), or an image taken with
+  // this device's camera or uploaded from the console.
+  app.post('/api/items/:id/photo', { bodyLimit: 10 * 1024 * 1024 }, async (req) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const phase = parsePhase((req.body as any)?.phase);
-    const frame = latestFrame(it.counter_id, 'baki');
-    if (!frame) throw bad('Kamera baki tidak mengirim gambar');
-    const foto = await saveFile('baki', frame);
+    const b = (req.body ?? {}) as { phase: Phase; image?: string };
+    const phase = parsePhase(b.phase);
+    let foto: string;
+    if (b.image) {
+      const img = decodeUpload(b.image, false);
+      foto = await saveFile('baki', img.buf, img.ext);
+    } else {
+      const frame = latestFrame(it.counter_id, 'baki');
+      if (!frame) throw bad('Kamera baki tidak mengirim gambar — pakai kamera perangkat atau unggah foto');
+      foto = await saveFile('baki', frame);
+    }
     await q(`UPDATE items SET ${phaseCols(phase)}_foto = $1 WHERE id = $2`, [foto, id]);
     await audit(it.tx_id, s.nama, 'item.photo', { itemId: id, phase, foto });
     await publishTx(it.counter_id);

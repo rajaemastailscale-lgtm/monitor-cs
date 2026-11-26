@@ -118,7 +118,12 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
         push('info', `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`);
         break;
       case 'idv.verified':
-        push('info', 'Identitas Anda terverifikasi ke data kependudukan resmi (Dukcapil)');
+        push(
+          'info',
+          d.source === 'pelanggan_terdaftar'
+            ? 'Identitas Anda sudah terverifikasi (Dukcapil) pada kunjungan sebelumnya'
+            : 'Identitas Anda terverifikasi ke data kependudukan resmi (Dukcapil)',
+        );
         break;
       case 'item.add':
         push('info', `Item ${d.no} dicatat`);

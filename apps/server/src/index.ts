@@ -31,5 +31,47 @@ await app.register(routes);
 
 app.get('/api/health', async () => ({ ok: true }));
 
+// Production: the same process serves the built web app (apps/web/dist), so one domain
+// covers the pages, /api, /ws and /files. Page routes such as /admin or /tablet do not exist
+// as files — they fall back to index.html and React Router picks the page.
+const webDist = env.webDist;
+const hasWeb = fs.existsSync(path.join(webDist, 'index.html'));
+if (hasWeb) {
+  await app.register(fastifyStatic, { root: webDist, prefix: '/', decorateReply: false, wildcard: false, index: false });
+  app.get('/*', (req, reply) => {
+    const p = req.url.split('?')[0];
+    const file = path.join(webDist, path.posix.normalize(p));
+    if (p !== '/' && file.startsWith(webDist + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+      const long = p.startsWith('/assets/');
+      reply.header('cache-control', long ? 'public, max-age=31536000, immutable' : 'no-cache');
+      return reply.type(contentType(file)).send(fs.createReadStream(file));
+    }
+    if (/^\/(api|ws|files)(\/|$)/.test(p) || path.extname(p)) return reply.code(404).send({ error: 'Not found' });
+    reply.header('cache-control', 'no-cache');
+    return reply.type('text/html; charset=utf-8').send(fs.createReadStream(path.join(webDist, 'index.html')));
+  });
+}
+
+function contentType(file: string) {
+  const types: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.json': 'application/json',
+    '.woff2': 'font/woff2',
+    '.woff': 'font/woff',
+    '.txt': 'text/plain; charset=utf-8',
+    '.webmanifest': 'application/manifest+json',
+  };
+  return types[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+}
+
 await app.listen({ port: env.port, host: '0.0.0.0' });
+console.log(hasWeb ? `Web: ${webDist}` : `Web belum dibuild (${webDist}) — jalankan "npm run build"`);
 console.log(`Scale OCR: ${env.aiEnabled ? env.aiModel : 'nonaktif (input manual + foto)'}`);

@@ -131,3 +131,24 @@ CREATE TABLE IF NOT EXISTS idv_checks (
 );
 CREATE INDEX IF NOT EXISTS idv_lookup_idx ON idv_checks(nik, dob, created_at DESC);
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS idv jsonb;   -- hasil verifikasi atau override
+
+-- v4: data pelanggan; identitas yang sudah terverifikasi tidak diverifikasi ulang
+CREATE TABLE IF NOT EXISTS customers (
+  nik text PRIMARY KEY,
+  nama text NOT NULL,
+  tgl_lahir text,                    -- DD-MM-YYYY
+  hp text,
+  verified_at timestamptz,           -- null = belum terverifikasi
+  idv_reference text,
+  idv_check_id uuid,
+  tx_count int NOT NULL DEFAULT 0,
+  last_tx_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Pindahkan hasil verifikasi yang sudah ada (paling baru per NIK).
+INSERT INTO customers (nik, nama, tgl_lahir, verified_at, idv_reference, idv_check_id)
+SELECT DISTINCT ON (nik) nik, name, dob, created_at, reference_number, id
+  FROM idv_checks WHERE result = 'verified' AND reference_number NOT LIKE 'IDV-UJI-%'
+ ORDER BY nik, created_at DESC
+ON CONFLICT (nik) DO NOTHING;

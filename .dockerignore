@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+**/storage
+**/.DS_Store
+.git
+.claude
+apps/agent
+apps/edge-android
+apps/web/dist

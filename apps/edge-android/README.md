@@ -17,6 +17,7 @@ server **hanya saat CS sedang melayani pelanggan**. Protokolnya sama dengan agen
   layar selalu menyala, dan terkunci bila tablet diset sebagai *device owner*.
 - Pemasangan lewat QR dari `/admin/pengaturan` → **Pasang tablet edge**.
 - Peringatan bila tablet terus dicas di 100% (risiko baterai menggembung).
+- **▶ Uji kamera**: menyalakan semua kamera dan mengirim gambarnya ke server tanpa transaksi, untuk cek pemasangan; mati otomatis setelah 5 menit atau lewat **■ Hentikan uji**.
 
 ## Build
 
@@ -52,7 +53,7 @@ atau salin file APK ke tablet lalu buka.
 6. **Simpan & mulai**. Di konsol CS harus tampil **Kamera online**.
 7. Tekan tombol Home → pilih **Raja Emas Edge** → *Selalu*. Tablet akan selalu kembali ke aplikasi ini.
 
-Pengaturan dibuka lagi dengan **menekan lama** tulisan *RAJA EMAS · EDGE*.
+Pengaturan dibuka lewat tombol **⚙ Pengaturan** di kanan atas (atau menekan lama tulisan *RAJA EMAS · EDGE*). Di halaman Pengaturan ada **← Kembali** dan **Wi-Fi** (pengaturan Wi-Fi Android). Tombol Back Android kembali dari Pengaturan ke layar utama; di layar utama Back tidak menutup aplikasi.
 
 ## Mode kios penuh (opsional, disarankan)
 

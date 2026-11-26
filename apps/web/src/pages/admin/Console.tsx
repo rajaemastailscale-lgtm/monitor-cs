@@ -156,6 +156,17 @@ type KtpSource = 'baki' | 'device' | 'file';
 const isoToDmy = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('-') : '');
 const dmyToIso = (v: string | null) => (v && /^\d{2}-\d{2}-\d{4}$/.test(v) ? v.split('-').reverse().join('-') : '');
 
+interface KnownCustomer {
+  found: boolean;
+  nama: string;
+  tglLahir: string | null;
+  hp: string | null;
+  verified: boolean;
+  verifiedAt: string | null;
+  referenceNumber: string | null;
+  txCount: number;
+}
+
 interface IdvState {
   result: 'verified' | 'rejected';
   ref: string | null;
@@ -192,6 +203,32 @@ function NewTx({
 
   const dataKey = `${c.nik}|${c.nama.trim().toUpperCase()}|${c.tglLahir}|${ktp?.ref ?? ''}`;
   const idvValid = idv && idv.key === dataKey ? idv : null;
+
+  // Customer lookup as soon as the NIK is complete (from KTP OCR or typed).
+  const [known, setKnown] = useState<KnownCustomer | null>(null);
+  useEffect(() => {
+    setKnown(null);
+    if (c.nik.length !== 16) return;
+    let cancelled = false;
+    api<KnownCustomer>(`/api/customers/${c.nik}`)
+      .then((k) => {
+        if (cancelled || !k.found) return;
+        setKnown(k);
+        setC((prev) => ({
+          ...prev,
+          // A verified customer's name & birth date are the verified ones.
+          nama: k.verified ? k.nama : prev.nama || k.nama,
+          tglLahir: k.verified ? dmyToIso(k.tglLahir) || prev.tglLahir : prev.tglLahir || dmyToIso(k.tglLahir),
+          hp: prev.hp || k.hp || '',
+        }));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [c.nik]);
+  const knownVerified =
+    !!known?.verified && known.nama === c.nama.trim().toUpperCase() && dmyToIso(known.tglLahir) === c.tglLahir;
 
   // Tray camera normally runs only during a transaction; keep it on while this form is open.
   useEffect(() => {
@@ -257,7 +294,8 @@ function NewTx({
   }
 
   const filled = !!ktp && !!c.nama.trim() && c.nik.length === 16 && (!idvEnabled || !!c.tglLahir);
-  const canStart = filled && (!idvEnabled || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
+  const canStart =
+    filled && (!idvEnabled || knownVerified || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
 
   return (
     <div className="row" style={{ alignItems: 'stretch' }}>
@@ -385,6 +423,23 @@ function NewTx({
           {idvEnabled && (
             <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: '#faf6ee', border: '1px solid var(--line)' }}>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>3 · Verifikasi ke data kependudukan (Dukcapil)</div>
+              {knownVerified && (
+                <div className="pill ok" style={{ fontSize: 13, whiteSpace: 'normal' }}>
+                  ✓ Pelanggan terdaftar — sudah terverifikasi sejak {new Date(known!.verifiedAt!).toLocaleDateString('id-ID')}
+                  {known!.txCount ? ` · ${known!.txCount} transaksi sebelumnya` : ''}. Tidak perlu verifikasi ulang.
+                </div>
+              )}
+              {known?.verified && !knownVerified && (
+                <div className="error" style={{ margin: '0 0 6px' }}>
+                  NIK ini sudah terverifikasi atas nama <b>{known.nama}</b> ({known.tglLahir}). Data yang diisi berbeda — kembalikan sesuai data
+                  terverifikasi atau verifikasi ulang.
+                </div>
+              )}
+              {known && !known.verified && (
+                <div className="muted" style={{ fontSize: 13, marginBottom: 6 }}>
+                  Pelanggan pernah bertransaksi {known.txCount}× tetapi belum terverifikasi.
+                </div>
+              )}
               {idvValid?.result === 'verified' && (
                 <div className="pill ok" style={{ fontSize: 13 }}>
                   ✓ Identitas terverifikasi{idvValid.cached ? ' (hasil verifikasi sebelumnya, tanpa biaya)' : ''}
@@ -408,7 +463,7 @@ function NewTx({
                   <input className="in" value={override} onChange={(e) => setOverride(e.target.value)} placeholder="mis. layanan verifikasi timeout, KTP asli sudah diperiksa" />
                 </>
               )}
-              {!idvValid && (
+              {!idvValid && !knownVerified && (
                 <button type="button" className="btn gold sm" style={{ marginTop: 8 }} disabled={!filled || idvBusy} onClick={verify}>
                   {idvBusy ? 'Memverifikasi…' : 'Verifikasi identitas (Rp 4.000)'}
                 </button>
@@ -555,17 +610,7 @@ function ActiveTx({
               Foto emas <small>Item {item.no}</small>
             </header>
             <div className="body">
-              <CamPanel src={live.frames.baki} empty="Kamera baki belum mengirim gambar" />
-              <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
-                <button className="btn sm" onClick={() => run(() => api(`/api/items/${item.id}/photo`, { body: { phase } }), 'Foto disimpan')}>
-                  📷 Ambil foto
-                </button>
-                {p.foto && (
-                  <a href={p.foto} target="_blank" style={{ fontSize: 13 }}>
-                    lihat foto tersimpan
-                  </a>
-                )}
-              </div>
+              <GoldPhoto itemId={item.id} phase={phase} saved={p.foto} live={live} run={run} />
             </div>
           </div>
 
@@ -594,6 +639,120 @@ function ActiveTx({
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+/** Gold photo from the tray camera, this device's camera, or an uploaded file. */
+function GoldPhoto({
+  itemId,
+  phase,
+  saved,
+  live,
+  run,
+}: {
+  itemId: string;
+  phase: Phase;
+  saved: string | null;
+  live: ReturnType<typeof useCounterLive>;
+  run: (fn: () => Promise<unknown>, ok?: string) => void;
+}) {
+  const [source, setSource] = useState<KtpSource>((localStorage.getItem('re_photo_src') as KtpSource) || 'baki');
+  const [deviceId, setDeviceId] = useState(localStorage.getItem('re_photo_cam') ?? '');
+  const { devices, error: camError } = useVideoDevices(source === 'device');
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (source === 'device' && !deviceId && devices[0]) setDeviceId(devices[0].deviceId);
+  }, [devices, source]);
+  const choose = (k: KtpSource) => {
+    setSource(k);
+    localStorage.setItem('re_photo_src', k);
+  };
+  const save = (image?: string) => run(() => api(`/api/items/${itemId}/photo`, { body: { phase, image } }), 'Foto emas disimpan — tampil di tablet pelanggan');
+
+  return (
+    <>
+      <div className="chips" style={{ marginBottom: 8 }}>
+        {(
+          [
+            ['baki', 'Kamera baki'],
+            ['device', 'Kamera perangkat'],
+            ['file', 'Unggah'],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} className={`chip ${source === k ? 'on' : ''}`} style={{ minWidth: 0, padding: '6px 10px', fontSize: 13 }} onClick={() => choose(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {source === 'baki' && <CamPanel src={live.frames.baki} empty="Kamera baki belum mengirim gambar" />}
+      {source === 'device' &&
+        (camError ? (
+          <div className="error">{camError}</div>
+        ) : (
+          <>
+            {devices.length > 1 && (
+              <select
+                className="in"
+                style={{ marginBottom: 6 }}
+                value={deviceId}
+                onChange={(e) => {
+                  setDeviceId(e.target.value);
+                  localStorage.setItem('re_photo_cam', e.target.value);
+                }}
+              >
+                {devices.map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
+          </>
+        ))}
+      {source === 'file' && saved && <img src={saved} alt="Foto emas" style={{ width: '100%', borderRadius: 12, maxHeight: 260, objectFit: 'contain', background: '#17110f' }} />}
+      <div className="row" style={{ marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {source === 'baki' && (
+          <button className="btn sm" disabled={!live.frames.baki} onClick={() => save()}>
+            📷 Ambil foto
+          </button>
+        )}
+        {source === 'device' && (
+          <button
+            className="btn sm"
+            disabled={devices.length === 0}
+            onClick={() => {
+              const img = captureJpeg(videoRef.current, 1920, 0.9);
+              if (img) save(img);
+            }}
+          >
+            📷 Ambil foto
+          </button>
+        )}
+        {source === 'file' && (
+          <button className="btn sm" onClick={() => fileRef.current?.click()}>
+            Pilih foto emas
+          </button>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png"
+          hidden
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (f) save(await fileToDataUrl(f));
+            e.target.value = '';
+          }}
+        />
+        {saved && (
+          <a href={saved} target="_blank" style={{ fontSize: 13 }}>
+            lihat foto tersimpan
+          </a>
+        )}
+      </div>
     </>
   );
 }

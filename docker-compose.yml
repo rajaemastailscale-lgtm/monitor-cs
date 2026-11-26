@@ -1,0 +1,20 @@
+# Jalankan:  docker compose up -d --build
+# Isi rahasia di file .env di folder ini (lihat .env.example). Database memakai Postgres Layerbase
+# lewat DATABASE_URL. Pasang reverse proxy HTTPS (Caddy/Nginx/Traefik) di depan port 8787 —
+# kamera perangkat di browser hanya jalan lewat HTTPS.
+services:
+  app:
+    build: .
+    image: rajaemas-transparan:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      STORAGE_DIR: /data/storage
+      TZ: Asia/Jakarta
+    ports:
+      - "8787:8787"
+    volumes:
+      - rajaemas-data:/data
+
+volumes:
+  rajaemas-data:

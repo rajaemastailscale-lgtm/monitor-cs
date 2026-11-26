@@ -9,6 +9,8 @@
     "apps/agent"
   ],
   "scripts": {
+    "build": "npm -w apps/web run build",
+    "start": "npm -w apps/server run start",
     "db:seed": "npm -w apps/server run seed",
     "dev:server": "npm -w apps/server run dev",
     "dev:web": "npm -w apps/web run dev",

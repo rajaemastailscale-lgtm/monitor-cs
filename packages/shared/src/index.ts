@@ -84,7 +84,7 @@ export interface Transaction {
   staff: { id: string; nama: string };
   customer: { nama: string; nik: string; hp: string; tglLahir?: string };
   /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
-  idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string } | null;
+  idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string; source?: 'pelanggan_terdaftar' } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;
   hargaMurni: number;            // Rp per gram of 100% Au
   approvedAt: string | null;

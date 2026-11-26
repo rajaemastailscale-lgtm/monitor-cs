@@ -264,7 +264,7 @@ sequenceDiagram
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil
 
 1. CS memotret KTP dari **kamera baki**, **kamera perangkat** (webcam laptop/kamera tablet), atau
-   mengunggah file. Kamera baki dinyalakan sementara (mode pratinjau) walau belum ada transaksi.
+   mengunggah file. Pilihan yang sama tersedia untuk **foto emas** di tahap Cek/Validasi. Kamera baki dinyalakan sementara (mode pratinjau) walau belum ada transaksi.
 2. Foto dibaca **KTP OCR api.co.id** (Rp 150/scan berhasil); cadangan: AI. Nama, NIK, dan tanggal
    lahir terisi otomatis — CS tetap mencocokkan dengan kartu asli.
 3. **Verifikasi identitas** ke data kependudukan resmi lewat **api.co.id ID Verification**
@@ -273,8 +273,12 @@ sequenceDiagram
    - `rejected` → transaksi **tidak bisa** dimulai dengan identitas itu.
    - Layanan gangguan (5xx/timeout) → CS boleh lanjut **dengan alasan wajib** (tercatat, tampil
      "Tanpa verifikasi" di konsol).
-   - Identitas yang sama (NIK+nama+tgl lahir) yang sudah terverifikasi dalam **90 hari** dipakai
-     ulang tanpa biaya.
+   - Identitas yang terverifikasi **disimpan sebagai data pelanggan** (tabel `customers`). Pada
+     transaksi berikutnya, begitu NIK terisi (OCR KTP atau diketik), konsol menemukan pelanggan itu,
+     mengisi nama/tanggal lahir/HP dari data tersimpan, dan transaksi bisa langsung dimulai —
+     **tanpa verifikasi ulang dan tanpa biaya**. Foto KTP tetap diambil sebagai bukti kartu fisik.
+     Jika nama atau tanggal lahir yang diisi berbeda dari data terverifikasi, sistem meminta
+     verifikasi ulang.
 4. Foto KTP **privat**: tidak bisa dibuka lewat `/files`, hanya lewat `GET /api/tx/:id/ktp` oleh
    petugas yang login.
 
@@ -487,12 +491,13 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | PATCH | `/api/items/:id` | Ubah `jenis`, `nama`, `kondisi`, `awalNonEmas`, `validasiNonEmas` |
 | DELETE | `/api/items/:id` | Hapus item (hanya sebelum persetujuan) |
 | POST | `/api/items/:id/weight` | `{phase, value, source}` tetapkan berat + simpan foto timbangan |
-| POST | `/api/items/:id/photo` | `{phase}` simpan foto dari kamera baki |
+| POST | `/api/items/:id/photo` | `{phase}` foto dari kamera baki, atau `{phase, image}` dari kamera perangkat/unggah |
 | POST | `/api/items/:id/xrf-pdf` | `{phase, fileName, pdf(base64)}` upload & baca PDF PEDX |
 | POST | `/api/xrf/:mid/exclude` | `{alasan}` batalkan satu titik XRF |
 | POST | `/api/counters/:cid/preview` | `{on}` nyalakan kamera sementara (foto KTP) |
 | POST | `/api/counters/:cid/ktp` | `{fromCamera}` atau `{image}` → simpan foto KTP + OCR (nama, NIK, tgl lahir) |
-| POST | `/api/counters/:cid/ktp-verify` | `{ktpRef, nik, nama, tglLahir}` → verifikasi Dukcapil |
+| POST | `/api/counters/:cid/ktp-verify` | `{ktpRef, nik, nama, tglLahir}` → verifikasi Dukcapil (pelanggan terverifikasi tidak dipanggil ulang) |
+| GET | `/api/customers/:nik` | Data pelanggan terdaftar (untuk isi otomatis & lewati verifikasi) |
 | GET | `/api/tx/:id/ktp` | Foto KTP (privat) |
 | POST | `/api/tx/:id/paid` | `{bukti}` unggah bukti transfer → tahap Tanda terima |
 | POST | `/api/tx/:id/whatsapp` | Kirim nota & laporan lewat gateway WhatsApp |
@@ -549,7 +554,8 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto — untuk fase awal & validasi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
 | `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
-| `idv_checks` | Hasil verifikasi Dukcapil (dipakai ulang 90 hari untuk identitas yang sama) |
+| `idv_checks` | Riwayat setiap panggilan verifikasi Dukcapil (hasil, nomor referensi, alasan tolak) |
+| `customers` | Data pelanggan per NIK: nama, tgl lahir, HP, status & referensi verifikasi, jumlah transaksi |
 
 Kolom tambahan di `transactions`: `ktp_path` (privat), `idv`, `rating`, `rating_comment`,
 `paid_proof_path` (bukti transfer), `receipt_signature_path` (TTD tanda terima), `received_at`, `wa_sent_at`.
@@ -599,20 +605,70 @@ bersamaan, server perlu ±60–120 Mbps masuk dan ±2× keluar (perkiraan kasar;
 
 ## 18. Deploy ke produksi
 
-1. Deploy server (Node.js 22+) di layanan yang mendukung WebSocket, dengan HTTPS.
-2. Build web (`npm -w apps/web run build`) dan sajikan di domain yang sama dengan API
-   (atau reverse proxy `/api`, `/ws`, `/files` ke server).
-3. Isi `.env` produksi: `DATABASE_URL`, `APP_SECRET` baru, `AI_*`. Atur zona waktu server
-   `Asia/Jakarta` (waktu di PDF XRF dibaca sebagai waktu lokal).
-4. Pilih region database terdekat dengan Jakarta — tiap pembaruan transaksi menjalankan beberapa
+### 18.1 Dengan Docker (disarankan)
+
+Satu container berisi server **dan** halaman web hasil build: halaman, `/api`, `/ws`, dan `/files`
+dilayani dari satu port (8787). Edge agent dan tablet edge tetap berjalan di cabang, tidak di container.
+
+```bash
+git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs
+cp .env.example .env          # isi DATABASE_URL, APP_SECRET, PUBLIC_WEB_URL, AI_*, API_CO_ID_*
+docker compose up -d --build
+docker compose logs -f app    # harus muncul "Web: /app/apps/web/dist"
+curl http://localhost:8787/api/health
+```
+
+- Foto, PDF XRF, KTP, dan tanda tangan disimpan di volume `rajaemas-data` (`/data/storage`). Backup volume ini.
+- Zona waktu container `Asia/Jakarta` (waktu di PDF XRF dibaca sebagai waktu lokal).
+- Pasang **HTTPS** di depan port 8787 (Caddy, Nginx, Traefik, atau Coolify/Dokploy). Kamera perangkat
+  di browser hanya jalan lewat HTTPS, dan WebSocket `/ws` harus ikut diteruskan. Contoh Caddy:
+
+  ```
+  transparansi.contoh.id {
+      reverse_proxy localhost:8787
+  }
+  ```
+
+  Contoh Nginx (perhatikan header `Upgrade` untuk WebSocket):
+
+  ```nginx
+  location / {
+      proxy_pass http://127.0.0.1:8787;
+      proxy_http_version 1.1;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_set_header Host $host;
+      client_max_body_size 25m;
+  }
+  ```
+
+- Update: `git pull && docker compose up -d --build`.
+
+### 18.2 Tanpa Docker
+
+```bash
+npm ci
+npm run build     # build web ke apps/web/dist
+npm start         # server menyajikan web + API di PORT (default 8787)
+```
+
+Kalau halaman `/admin` atau `/tablet` memberi **404**, web belum dibuild atau server tidak menemukan
+`apps/web/dist` (atur `WEB_DIST`). Jangan menyajikan folder `dist` lewat hosting statis biasa tanpa
+fallback ke `index.html` — rute halaman bukan file sungguhan.
+
+### 18.3 Daftar periksa
+
+1. Isi `.env` produksi: `DATABASE_URL`, `APP_SECRET` baru, `PUBLIC_WEB_URL`, `AI_*`, `API_CO_ID_*`.
+2. Pilih region database terdekat dengan Jakarta — tiap pembaruan transaksi menjalankan beberapa
    query; database jauh terasa lambat (±1–2 detik pada uji development).
-5. Pindahkan `storage/` ke object storage (S3/R2) dan batasi aksesnya.
-6. Isi `apps/web/src/config.ts`: alamat perusahaan, model/no. seri/kalibrasi XRF, dan salin logo
+3. Pindahkan `storage/` ke object storage (S3/R2) dan batasi aksesnya.
+4. Isi `apps/web/src/config.ts`: alamat perusahaan, model/no. seri/kalibrasi XRF, dan salin logo
    ke `apps/web/public/`.
-7. Kirim beberapa PDF asli PEDX untuk menyetel parser `apps/server/src/xrfpdf.ts`.
-8. Cocokkan pita karat dengan SNI 8880:2025.
-9. Buat APK rilis bertanda tangan untuk tablet edge dan distribusikan lewat MDM.
-10. Ganti API key AI yang pernah dibagikan di luar penyimpanan rahasia.
+5. Kirim beberapa PDF asli PEDX untuk menyetel parser `apps/server/src/xrfpdf.ts`.
+6. Cocokkan pita karat dengan SNI 8880:2025.
+7. Buat APK rilis bertanda tangan untuk tablet edge dan distribusikan lewat MDM.
+8. Ganti API key AI yang pernah dibagikan di luar penyimpanan rahasia.
+9. Arahkan edge agent dan tablet edge ke alamat produksi (`wss://domain/ws/agent`).
 
 ## 19. Pengujian
 
@@ -634,8 +690,11 @@ Yang sudah diuji selama pengembangan:
 - Alur lengkap lewat API: KTP → transaksi → timbang → XRF → setuju → validasi → BAST → rating →
   bukti transfer → TTD tanda terima → WhatsApp (gateway tiruan); tanpa KTP/verifikasi/bukti/tanda
   tangan ditolak; KTP privat tidak bisa dibuka lewat `/files`.
-- Verifikasi Dukcapil: semua jalur (verified, rejected, gangguan + alasan, pakai ulang 90 hari)
-  dengan server api.co.id tiruan; satu verifikasi **asli** berhasil (`verified`) dari konsol.
+- Verifikasi Dukcapil: semua jalur (verified, rejected, gangguan + alasan) dengan server
+  api.co.id tiruan; satu verifikasi **asli** berhasil (`verified`) dari konsol.
+- Pelanggan kembali: dua kunjungan hanya memakai satu verifikasi; kunjungan kedua langsung
+  transaksi; NIK terverifikasi dengan nama lain ditolak.
+- Foto emas dari kamera perangkat/unggah tersimpan dan tampil di tablet & laporan.
 - Server tetap hidup saat koneksi database menganggur terputus.
 
 Belum diuji: kamera Tapo asli, PDF asli PEDX, tablet Android fisik, OCR KTP dengan foto KTP asli
