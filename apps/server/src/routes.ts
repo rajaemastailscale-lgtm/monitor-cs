@@ -620,6 +620,8 @@ export async function routes(app: FastifyInstance) {
     const token = req.headers['x-agent-token'];
     const c = await one('SELECT id, nama FROM counters WHERE agent_token = $1', [token]);
     if (!c) return ws.close(4001, 'unauthorized');
+    // The token lookup is async: a socket that closed meanwhile must not replace a newer one.
+    if (ws.readyState !== ws.OPEN) return;
     app.log.info(`agent online: ${c.nama}`);
     joinAgent(c.id, ws);
   });

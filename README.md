@@ -10,7 +10,8 @@ nota dan laporan XRF memakai link bertanda tangan yang dibuka dari QR.
 ```
 apps/server   API + realtime (Node, Fastify, Postgres)
 apps/web      Konsol CS, tablet pelanggan, nota, laporan XRF (Vite + React)
-apps/agent    Agent di laptop counter: stream 3 kamera Tapo ke server (Node)
+apps/agent    Agent di laptop/mini PC counter: stream 3 kamera Tapo ke server (Node)
+apps/edge-android  Alternatif agent: aplikasi Android untuk tablet edge khusus (Kotlin)
 packages/shared  Rumus harga, karat, format — dipakai server & web
 ```
 

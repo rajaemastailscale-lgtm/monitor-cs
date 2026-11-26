@@ -1,0 +1,182 @@
+package id.rajaemas.edge
+
+import android.Manifest
+import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.BatteryManager
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Dedicated edge tablet at the counter. Shows the cameras it streams and
+ * sends ~1 frame/second per camera to the server while a transaction is active.
+ */
+class MainActivity : ComponentActivity() {
+
+    var config by mutableStateOf(EdgeConfig())
+        private set
+    var connected by mutableStateOf(false)
+        private set
+    var active by mutableStateOf(false)
+        private set
+    var battery by mutableStateOf(BatteryInfo(-1, false))
+        private set
+    var sources by mutableStateOf<List<FrameSource>>(emptyList())
+        private set
+    var showSettings by mutableStateOf(false)
+
+    private val link = ServerLink(
+        onConnected = { connected = it },
+        onActive = { setActiveState(it) },
+    )
+
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) rebuildSources()
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            battery = BatteryInfo(if (level >= 0) level * 100 / scale else -1, plugged)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        config = EdgeConfig.load(this)
+        handleSetupLink(intent)
+        if (!config.isPaired) showSettings = true
+
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        rebuildSources()
+        link.start(config)
+
+        setContent { EdgeScreen(this) }
+
+        // Frame loop: only runs while the screen is visible and a customer is being served.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    if (active && connected) sendFrames()
+                    delay(1000L / config.fps.coerceIn(1, 5))
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleSetupLink(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        enterKioskIfOwner()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(batteryReceiver)
+        sources.forEach { it.stop() }
+        link.stop()
+        super.onDestroy()
+    }
+
+    fun saveConfig(newConfig: EdgeConfig) {
+        EdgeConfig.save(this, newConfig)
+        config = EdgeConfig.load(this)
+        showSettings = false
+        rebuildSources()
+        link.start(config)
+    }
+
+    private fun handleSetupLink(intent: Intent?) {
+        // Android replays the original intent when the app is restarted from recents or
+        // after an update; a kiosk must not fall back into settings because of that.
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val updated = EdgeConfig.fromSetupUri(config, intent.data) ?: return
+        intent.data = null
+        if (updated.serverUrl == config.serverUrl && updated.agentToken == config.agentToken) return
+        EdgeConfig.save(this, updated)
+        config = EdgeConfig.load(this)
+        showSettings = true // let the installer pick camera sources next
+        link.start(config)
+    }
+
+    private fun rebuildSources() {
+        sources.forEach { it.stop() }
+        val needsCamera = config.sources.values.any { it == SOURCE_TABLET }
+        if (needsCamera && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            askCamera.launch(Manifest.permission.CAMERA)
+        }
+        var tabletCameraUsed = false
+        sources = CamRole.entries.mapNotNull { role ->
+            val src = config.sources[role].orEmpty()
+            when {
+                src.isBlank() -> null
+                src == SOURCE_TABLET && !tabletCameraUsed -> {
+                    tabletCameraUsed = true // only one back camera
+                    TabletCameraSource(this, this, role)
+                }
+                src.startsWith("rtsp://", ignoreCase = true) -> RtspSource(this, role, src)
+                else -> null
+            }
+        }
+        if (active) sources.forEach { it.start() }
+    }
+
+    private fun setActiveState(on: Boolean) {
+        if (on == active) return
+        active = on
+        // Cameras only decode while a customer is served: less heat, longer tablet life.
+        sources.forEach { if (on) it.start() else it.stop() }
+    }
+
+    private suspend fun sendFrames() {
+        for (s in sources) {
+            val bmp = s.grab(config.width) ?: continue
+            val data = withContext(Dispatchers.Default) { bmp.toJpegBase64().also { bmp.recycle() } }
+            if (link.sendFrame(s.role, data)) s.lastSentAt = System.currentTimeMillis()
+        }
+    }
+
+    /** Locks the tablet to this app when it was provisioned as device owner (see README). */
+    private fun enterKioskIfOwner() {
+        val dpm = getSystemService(DevicePolicyManager::class.java)
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        val admin = ComponentName(this, EdgeAdminReceiver::class.java)
+        dpm.setLockTaskPackages(admin, arrayOf(packageName))
+        if (!isInLockTask()) startLockTask()
+    }
+
+    private fun isInLockTask(): Boolean {
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        return am.lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
+    }
+}
+
+data class BatteryInfo(val percent: Int, val charging: Boolean)
+
+class EdgeAdminReceiver : android.app.admin.DeviceAdminReceiver()

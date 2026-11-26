@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { rupiah } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
-import { TopBar, useToast } from '../../components/ui';
+import { Qr, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
 
 interface Overview {
@@ -15,6 +15,10 @@ interface Me {
   staff: { role: string };
 }
 
+/** Deep link read by the Android edge app (apps/edge-android). */
+const edgeSetupLink = (server: string, token: string) =>
+  `rajaemas-edge://setup?server=${encodeURIComponent(server)}&token=${encodeURIComponent(token)}`;
+
 export default function Pengaturan() {
   const nav = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
@@ -24,6 +28,7 @@ export default function Pengaturan() {
   const [counterNama, setCounterNama] = useState('');
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
+  const [edgeServer, setEdgeServer] = useState(location.origin);
 
   const load = async () => {
     const m = await api<Me>('/api/me');
@@ -149,7 +154,7 @@ export default function Pengaturan() {
                 <th>Counter</th>
                 <th>Status</th>
                 <th>Link tablet pelanggan</th>
-                <th>Token agent laptop</th>
+                <th>Edge (tablet / laptop)</th>
               </tr>
             </thead>
             <tbody>
@@ -169,10 +174,18 @@ export default function Pengaturan() {
                   </td>
                   <td style={{ fontSize: 13 }}>
                     {showToken === c.id ? (
-                      <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
+                      <div>
+                        <Qr value={edgeSetupLink(edgeServer, c.agentToken)} size={150} />
+                        <div className="muted" style={{ fontSize: 11, maxWidth: 220 }}>
+                          Pindai dengan kamera tablet edge (aplikasi Raja Emas Edge). Token: <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
+                        </div>
+                        <button className="btn ghost sm" onClick={() => setShowToken(null)}>
+                          Sembunyikan
+                        </button>
+                      </div>
                     ) : (
                       <button className="btn ghost sm" onClick={() => setShowToken(c.id)}>
-                        Tampilkan
+                        Pasang tablet edge
                       </button>
                     )}
                   </td>
@@ -180,6 +193,10 @@ export default function Pengaturan() {
               ))}
             </tbody>
           </table>
+          <div className="body" style={{ borderTop: '1px solid var(--line)', fontSize: 13 }}>
+            <label className="f">Alamat server untuk QR tablet edge (harus bisa diakses dari tablet, bukan localhost)</label>
+            <input className="in" style={{ maxWidth: 420 }} value={edgeServer} onChange={(e) => setEdgeServer(e.target.value.trim())} />
+          </div>
           <div className="body row" style={{ alignItems: 'center', borderTop: '1px solid var(--line)' }}>
             <input className="in" style={{ maxWidth: 240 }} placeholder="Nama counter baru" value={counterNama} onChange={(e) => setCounterNama(e.target.value)} />
             <button
