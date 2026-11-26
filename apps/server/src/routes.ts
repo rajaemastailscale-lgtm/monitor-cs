@@ -7,6 +7,7 @@ import {
   totalTx,
   hasNota,
   waMessage,
+  waTemplateParams,
   waNumber,
   type Phase,
   type StepKey,
@@ -117,7 +118,7 @@ async function autoWhatsApp(txId: string) {
   const tx = await loadTx(txId);
   const to = tx && waNumber(tx.customer.hp);
   if (!tx || !to) return;
-  const r = await sendWhatsApp(to, waMessage(tx, env.publicWebUrl));
+  const r = await sendWhatsApp(to, { text: waMessage(tx, env.publicWebUrl), params: waTemplateParams(tx, env.publicWebUrl) });
   if (r.ok) {
     await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [txId]);
     await audit(txId, 'sistem', 'tx.whatsapp', { to });
@@ -555,7 +556,7 @@ export async function routes(app: FastifyInstance) {
     if (!tx.notaUrl) throw bad('Nota belum terbit');
     const to = waNumber(tx.customer.hp);
     if (!to) throw bad('Nomor HP pelanggan tidak valid');
-    const r = await sendWhatsApp(to, waMessage(tx, env.publicWebUrl));
+    const r = await sendWhatsApp(to, { text: waMessage(tx, env.publicWebUrl), params: waTemplateParams(tx, env.publicWebUrl) });
     if (!r.ok) throw bad(r.error ?? 'Gagal mengirim WhatsApp');
     await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [id]);
     await audit(id, s.nama, 'tx.whatsapp', { to });

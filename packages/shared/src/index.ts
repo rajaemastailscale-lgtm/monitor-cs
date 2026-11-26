@@ -224,4 +224,9 @@ export function waMessage(tx: Transaction, origin: string): string {
   return lines.join('\n');
 }
 
+/** Body variables for the WhatsApp template: {{1}} nama, {{2}} no. transaksi, {{3}} total, {{4}} link nota. */
+export function waTemplateParams(tx: Transaction, origin: string): string[] {
+  return [tx.customer.nama, tx.no, rupiah(totalTx(tx, 'final')), tx.notaUrl ? `${origin}${tx.notaUrl}` : origin];
+}
+
 export const maskNorek = (n: string) => (n.length > 4 ? '•'.repeat(n.length - 4) + n.slice(-4) : n);

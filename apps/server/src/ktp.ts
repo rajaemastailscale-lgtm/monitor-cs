@@ -73,7 +73,7 @@ async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> 
   if (!ai) return null;
   try {
     const res = await ai.beta.messages.create({
-      model: env.aiModel,
+      model: env.aiModelKtp,
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',

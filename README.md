@@ -258,7 +258,7 @@ sequenceDiagram
 3. **Tahap akhir:** pelanggan mencentang "dana sudah saya terima" dan **menandatangani tanda
    terima secara digital**. Baru saat itu status menjadi `lunas`. Nota memuat kedua tanda tangan
    (BAST & dana diterima) dan bukti transfer.
-4. Jika `WA_WEBHOOK_URL` diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
+4. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
    punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil
@@ -453,10 +453,14 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
 | `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
 | `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
+| `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
 | `PUBLIC_WEB_URL` | – | Alamat web publik untuk link nota/laporan di pesan WhatsApp |
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
 | `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
-| `WA_WEBHOOK_URL` | – | Gateway WhatsApp; server mengirim `POST {"to":"628…","message":"…"}` |
+| `WA_API_CO_ID_KEY` | – | WhatsApp lewat api.co.id Chat Gateway (WhatsApp Business API resmi) |
+| `WA_TEMPLATE`, `WA_TEMPLATE_LANG` | – | Template WhatsApp yang sudah disetujui Meta, body 4 variabel: `{{1}}` nama, `{{2}}` no. transaksi, `{{3}}` total, `{{4}}` link nota. Tanpa template, WhatsApp hanya mengantar teks bila pelanggan pernah chat ke nomor bisnis dalam 24 jam terakhir |
+| `WA_PHONE_NUMBER_ID` | – | Nomor pengirim (kosong = nomor utama yang tersambung di api.co.id) |
+| `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_API_CO_ID_KEY` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
 
 Nama `AI_*` sengaja tidak memakai `ANTHROPIC_*`, supaya variabel Anthropic yang sudah ada di

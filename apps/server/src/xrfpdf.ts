@@ -135,7 +135,7 @@ export async function readWithClaude(pdf: Buffer): Promise<XrfPointIn[]> {
   if (!aiClient) return [];
   try {
     const res = await aiClient.beta.messages.create({
-      model: env.aiModel,
+      model: env.aiModelXrf,
       max_tokens: 4000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',

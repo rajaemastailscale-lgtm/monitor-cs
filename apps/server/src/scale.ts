@@ -9,6 +9,7 @@ import { broadcast, room, setScale } from './realtime.ts';
  * frame at that moment is saved as proof for the customer.
  */
 
+const hasVerifier = env.aiModelScaleVerify !== env.aiModelScale;
 const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl }) : null;
 
 const PROMPT = `Foto ini adalah layar timbangan digital emas (satuan gram).
@@ -16,11 +17,11 @@ Baca angka berat yang tampil di layar.
 Balas HANYA dengan angkanya memakai titik sebagai pemisah desimal, contoh: 1.32
 Jika layar tidak terbaca, tertutup, atau kamera tidak mengarah ke layar, balas: NONE`;
 
-export async function readScaleFrame(jpeg: Buffer): Promise<number | null> {
+export async function readScaleFrame(jpeg: Buffer, model = env.aiModelScale): Promise<number | null> {
   if (!client) return null;
   try {
     const res = await client.beta.messages.create({
-      model: env.aiModel,
+      model,
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
@@ -45,8 +46,8 @@ export async function readScaleFrame(jpeg: Buffer): Promise<number | null> {
     const v = Number(m[0]);
     return Number.isFinite(v) && v >= 0 && v < 5000 ? Math.round(v * 100) / 100 : null;
   } catch (err) {
-    if (err instanceof Anthropic.RateLimitError) console.warn('[scale] rate limited');
-    else if (err instanceof Anthropic.APIError) console.warn(`[scale] API error ${err.status}: ${err.message}`);
+    if (err instanceof Anthropic.RateLimitError) console.warn(`[scale] rate limited (${model})`);
+    else if (err instanceof Anthropic.APIError) console.warn(`[scale] API error ${err.status} (${model}): ${err.message}`);
     else console.warn('[scale] error', err);
     return null;
   }
@@ -65,6 +66,9 @@ export function startWeighing(counterId: string) {
   let lastFrameAt = 0;
   let busy = false;
   const startedAt = Date.now();
+  let nulls = 0; // consecutive frames the small model could not read
+  let lastRescueAt = 0;
+  let verified: number | null = null; // value the stronger model confirmed
 
   const tick = async () => {
     if (busy) return;
@@ -73,13 +77,41 @@ export function startWeighing(counterId: string) {
     if (!f || f.at === lastFrameAt) return;
     busy = true;
     lastFrameAt = f.at;
-    const value = await readScaleFrame(f.buf);
-    busy = false;
-    if (!r.weighing) return;
-    recent.push(value);
-    if (recent.length > 3) recent.shift();
-    const stable = recent.length === 3 && value != null && value > 0 && recent.every((v) => v === value);
-    setScale(counterId, { value, stable, at: new Date().toISOString() });
+    try {
+      let value = await readScaleFrame(f.buf);
+      if (!r.weighing) return;
+
+      // Small model cannot read the display: let the stronger one try, at most every 10 s,
+      // so a camera that points away does not run up the bill.
+      nulls = value == null ? nulls + 1 : 0;
+      if (value == null && nulls >= 3 && Date.now() - lastRescueAt > 10_000 && hasVerifier) {
+        lastRescueAt = Date.now();
+        value = await readScaleFrame(f.buf, env.aiModelScaleVerify);
+        if (!r.weighing) return;
+      }
+
+      recent.push(value);
+      if (recent.length > 3) recent.shift();
+      if (value !== verified) verified = null;
+      let stable = recent.length === 3 && value != null && value > 0 && recent.every((v) => v === value);
+
+      // Before the weight is shown as stable (the value CS records), the stronger model reads the
+      // same frame once. It disagrees -> its value wins and stability starts over.
+      if (stable && hasVerifier && verified !== value) {
+        const check = await readScaleFrame(f.buf, env.aiModelScaleVerify);
+        if (!r.weighing) return;
+        if (check != null && check !== value) {
+          console.warn(`[scale] ${env.aiModelScale} membaca ${value}, ${env.aiModelScaleVerify} membaca ${check} — pakai ${check}`);
+          value = check;
+          recent.length = 0;
+          recent.push(check);
+          stable = false;
+        } else verified = value; // agrees, or verifier unavailable -> keep the reading, check once only
+      }
+      setScale(counterId, { value, stable, at: new Date().toISOString() });
+    } finally {
+      busy = false;
+    }
   };
   loops.set(counterId, setInterval(tick, 1200));
 }

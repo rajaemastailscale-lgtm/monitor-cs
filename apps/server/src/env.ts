@@ -18,9 +18,23 @@ export const env = {
   // api.co.id: KTP OCR + ID Verification (same key)
   idvApiKey: process.env.API_CO_ID_KEY || process.env.IDV_API_KEY || '',
   idvBaseUrl: (process.env.API_CO_ID_BASE_URL || process.env.IDV_BASE_URL || 'https://use.api.co.id').replace(/\/$/, ''),
+  // WhatsApp via api.co.id Chat Gateway (separate key from KTP/IDV)
+  waApiCoIdKey: process.env.WA_API_CO_ID_KEY || '',
+  waApiCoIdBaseUrl: (process.env.WA_API_CO_ID_BASE_URL || 'https://chat.api.co.id').replace(/\/$/, ''),
+  waPhoneNumberId: process.env.WA_PHONE_NUMBER_ID || '',
+  waTemplate: process.env.WA_TEMPLATE || '',
+  waTemplateLang: process.env.WA_TEMPLATE_LANG || 'id',
   waWebhookUrl: process.env.WA_WEBHOOK_URL || '',
   waWebhookToken: process.env.WA_WEBHOOK_TOKEN || '',
   aiModel: process.env.AI_MODEL || 'claude-opus-5-5',
+  // Per task model; each falls back to AI_MODEL. Test before choosing a smaller model: on test
+  // photos of a 7-segment scale display, Haiku 5.5 read 5/14 and Sonnet 5.5 6/14, Opus 5.5 13/14.
+  // AI_MODEL_SCALE_VERIFY (when different) double-checks a value before it is marked stable and
+  // steps in when the scale model cannot read the display.
+  aiModelScale: process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
+  aiModelScaleVerify: process.env.AI_MODEL_SCALE_VERIFY || process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
+  aiModelKtp: process.env.AI_MODEL_KTP || process.env.AI_MODEL || 'claude-opus-5-5',
+  aiModelXrf: process.env.AI_MODEL_XRF || process.env.AI_MODEL || 'claude-opus-5-5',
 };
 
 if (env.secret === 'dev-secret-change-me') {

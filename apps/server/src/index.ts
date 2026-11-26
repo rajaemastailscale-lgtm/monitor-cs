@@ -74,4 +74,8 @@ function contentType(file: string) {
 
 await app.listen({ port: env.port, host: '0.0.0.0' });
 console.log(hasWeb ? `Web: ${webDist}` : `Web belum dibuild (${webDist}) — jalankan "npm run build"`);
-console.log(`Scale OCR: ${env.aiEnabled ? env.aiModel : 'nonaktif (input manual + foto)'}`);
+console.log(
+  env.aiEnabled
+    ? `AI: timbangan ${env.aiModelScale} (cek ${env.aiModelScaleVerify}), KTP ${env.aiModelKtp}, XRF ${env.aiModelXrf}`
+    : 'AI nonaktif (input manual + foto)',
+);
