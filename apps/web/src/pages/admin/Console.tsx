@@ -905,28 +905,24 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
   }, []);
   const els = Object.entries(r.elements).sort((a, b) => b[1] - a[1]);
   return (
-    <div className="xrf-reveal" style={{ minHeight: 0, padding: 14 }}>
-      <div className="xrf-head" style={{ alignItems: 'center' }}>
+    <div className="devxrf-card">
+      <div className="top">
         <span>
           {r.sampleName ?? 'Hasil XRF'} <small>{fmtTime(r.measuredAt)}</small>
         </span>
-        {r.bestMatch && <span className="karat" style={{ padding: '2px 10px', borderRadius: 6, fontWeight: 700 }}>{r.bestMatch}</span>}
+        {r.bestMatch && <span className="devxrf-grade">{r.bestMatch}</span>}
       </div>
       {r.screenshotUrl && (
         <a href={r.screenshotUrl} target="_blank" rel="noreferrer" title="Foto kamera alat saat pengukuran">
-          <img
-            src={r.screenshotUrl}
-            alt="Foto kamera alat XRF"
-            style={{ display: 'block', width: '100%', maxHeight: 150, objectFit: 'cover', borderRadius: 10, margin: '8px 0 2px' }}
-          />
+          <img className="devxrf-photo" src={r.screenshotUrl} alt="Foto kamera alat XRF" />
         </a>
       )}
-      <div style={{ textAlign: 'center', margin: '10px 0 4px' }}>
-        <span style={{ color: 'var(--gold-2)', fontSize: 34, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+      <div className="devxrf-au">
+        <b>
           <CountUp value={r.au} />
-          <span style={{ fontSize: 18 }}>%</span>
-        </span>
-        <div style={{ color: 'rgba(255,255,255,.6)', fontSize: 12 }}>Emas (Au)</div>
+          <i>%</i>
+        </b>
+        <div className="cap">Emas (Au)</div>
       </div>
       <div className="stack">
         {els.map(([el, v]) => (
@@ -941,7 +937,7 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
           </span>
         ))}
       </div>
-      <button className="btn" style={{ width: '100%', marginTop: 12 }} onClick={onAttach}>
+      <button className="btn" onClick={onAttach}>
         Tautkan ke item ini
       </button>
     </div>
@@ -959,13 +955,11 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
   const noGoldLatest = latestAny && latestAny.au == null;
   if (!latestAny) return null;
   return (
-    <div style={{ marginTop: 10 }}>
-      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
-        Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:
-      </div>
+    <div className="devxrf">
+      <div className="lbl">Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:</div>
       {noGoldLatest && (
-        <div className="panel" style={{ marginBottom: 8, background: '#fff6e8', border: '1px solid #f0d9a8', fontSize: 13 }}>
-          <b>{latestAny.sampleName ?? 'Hasil'} · emas tidak terdeteksi.</b> Tembakan ini bukan logam mulia
+        <div className="devxrf-note">
+          <b>{latestAny.sampleName ?? 'Hasil'}: emas tidak terdeteksi.</b> Tembakan ini bukan logam mulia
           {Object.keys(latestAny.elements).length > 0 && (
             <>
               {' '}
@@ -976,33 +970,30 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
                 .join(' · ')})
             </>
           )}
-          , jadi tidak bisa ditautkan sebagai titik kadar emas.
+          , jadi tak bisa ditautkan.
         </div>
       )}
       {!latestGold ? (
-        <div className="muted" style={{ fontSize: 13, padding: '4px 0' }}>Belum ada hasil beremas untuk ditautkan.</div>
+        <div className="devxrf-empty">Belum ada hasil beremas untuk ditautkan.</div>
       ) : (
         <DeviceReadingCard key={latestGold.id} r={latestGold} onAttach={() => onAttach(latestGold.id)} />
       )}
       {others.length > 0 && (
-        <>
-          <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setShowOthers((v) => !v)}>
-            {showOthers ? 'Sembunyikan' : `Hasil alat lainnya (${others.length})`}
+        <div className="devxrf-more">
+          <button className="btn ghost sm" onClick={() => setShowOthers((v) => !v)}>
+            {showOthers ? 'Sembunyikan hasil lain' : `Hasil alat lainnya (${others.length})`}
           </button>
           {showOthers && (
-            <table className="items" style={{ marginTop: 6 }}>
+            <table className="devxrf-list">
               <tbody>
                 {others.slice(0, 8).map((d) => (
                   <tr key={d.id}>
-                    <td>{d.sampleName ?? '—'}</td>
-                    <td className="num">
-                      <b>Au {persen(d.au)}</b>
-                      {d.bestMatch && <small style={{ marginLeft: 6 }}>{d.bestMatch}</small>}
-                    </td>
-                    <td className="muted" style={{ fontSize: 12 }}>
-                      {fmtTime(d.measuredAt)}
-                    </td>
                     <td>
+                      <span className="au">Au {persen(d.au)}</span>
+                      {d.bestMatch && <span className="grade">{d.bestMatch}</span>}
+                    </td>
+                    <td className="t">{fmtTime(d.measuredAt)}</td>
+                    <td className="act">
                       <button className="btn sm" onClick={() => onAttach(d.id)}>
                         Tautkan
                       </button>
@@ -1012,7 +1003,7 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
               </tbody>
             </table>
           )}
-        </>
+        </div>
       )}
     </div>
   );

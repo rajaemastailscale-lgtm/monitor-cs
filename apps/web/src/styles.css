@@ -167,6 +167,31 @@ canvas.sign { width: 100%; height: 160px; border: 1px dashed var(--gold); border
 .xrf-result { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.15); text-align: center; font-size: 15px; animation: rise .5s ease-out; }
 .xrf-result b { color: var(--gold-2); font-size: 20px; }
 .xrf-result .karat { background: var(--gold); color: #281a2d; margin-left: 6px; }
+
+/* ---------- console: hasil XRF dari alat genggam (TrueX) ---------- */
+.devxrf { margin-top: 12px; }
+.devxrf .lbl { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.devxrf-note { background: #fff6e8; border: 1px solid #f0d9a8; color: var(--ink); border-radius: 10px; padding: 9px 12px; font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
+.devxrf-note b { color: #9a6a00; }
+.devxrf-empty { font-size: 13px; color: var(--muted); padding: 6px 2px; }
+.devxrf-card { background: #1d1322; color: #fff; border-radius: 14px; padding: 14px; }
+.devxrf-card .top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.devxrf-card .top small { color: rgba(255,255,255,.5); margin-left: 6px; }
+.devxrf-grade { background: var(--gold); color: #281a2d; padding: 2px 10px; border-radius: 6px; font-weight: 700; font-size: 13px; }
+.devxrf-photo { display: block; width: 100%; height: 140px; object-fit: cover; border-radius: 10px; margin: 10px 0 2px; }
+.devxrf-au { text-align: center; margin: 12px 0 6px; }
+.devxrf-au b { color: var(--gold-2); font-size: 36px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.devxrf-au b i { font-size: 18px; font-style: normal; font-weight: 700; }
+.devxrf-au .cap { color: rgba(255,255,255,.55); font-size: 12px; margin-top: 2px; }
+.devxrf-card .btn { width: 100%; margin-top: 12px; }
+.devxrf-more { margin-top: 8px; }
+.devxrf-list { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+.devxrf-list td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+.devxrf-list tr:last-child td { border-bottom: 0; }
+.devxrf-list .au { font-weight: 700; }
+.devxrf-list .grade { color: var(--muted); font-weight: 400; margin-left: 6px; font-size: 12px; }
+.devxrf-list .t { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.devxrf-list .act { text-align: right; }
 ul.timeline { list-style: none; margin: 0; padding: 8px 16px; }
 ul.timeline li { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
 ul.timeline li:last-child { border-bottom: 0; }
