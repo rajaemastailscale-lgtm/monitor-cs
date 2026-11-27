@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- TrueX XRF analyzer over a USB OTG cable (tablet = USB host) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -32,6 +34,13 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- XRF analyzer plugged in (USB debugging on): open this app; "always" skips the permission prompt -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/adb_device_filter" />
             <!-- Setup QR from /admin/pengaturan: rajaemas-edge://setup?server=…&token=… -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

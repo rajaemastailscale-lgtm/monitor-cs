@@ -629,7 +629,7 @@ function ActiveTx({
 
           <div className="card">
             <header>
-              Laporan uji XRF{' '}
+              Uji XRF{' '}
               <small>
                 {p.xrf.length}/{XRF_POINTS[phase]} titik
               </small>
@@ -953,7 +953,28 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
   const latestGold = gold[0];
   const others = gold.filter((r) => r.id !== latestGold?.id);
   const noGoldLatest = latestAny && latestAny.au == null;
-  if (!latestAny) return null;
+  if (!latestAny)
+    return (
+      <div className="devxrf">
+        <div className="lbl">Hasil uji dari alat XRF</div>
+        <div className="devxrf-card devxrf-waiting">
+          <div className="top">
+            <span>Alat XRF</span>
+            <span className="devxrf-grade muted-grade">—</span>
+          </div>
+          <div className="devxrf-au">
+            <b>
+              –<i>%</i>
+            </b>
+            <div className="cap">Emas (Au)</div>
+          </div>
+          <div className="stack" />
+          <div className="devxrf-wait-note">
+            <span className="dot" /> Menunggu hasil… Tembakkan alat XRF ke emas item {itemNo}; hasilnya muncul di sini otomatis dari tablet edge.
+          </div>
+        </div>
+      </div>
+    );
   return (
     <div className="devxrf">
       <div className="lbl">Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:</div>
@@ -1050,24 +1071,22 @@ function XrfUpload({
 
   return (
     <div>
-      <div
-        className="panel"
-        style={{ minHeight: 140, cursor: 'pointer', background: '#fffaf0', color: 'var(--ink)', border: '2px dashed var(--gold)' }}
-        onClick={() => ref.current?.click()}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          const f = e.dataTransfer.files[0];
-          if (f) onFile(f);
-        }}
-      >
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: 28 }}>📄</div>
-          <b>{busy ? 'Membaca PDF…' : `Upload PDF PEDX — Item ${item.no}`}</b>
-          <div className="muted" style={{ fontSize: 12 }}>
-            klik atau tarik file ke sini · {phase === 'awal' ? 'cek awal' : 'validasi'}
-          </div>
-        </div>
+      <DeviceXrfPanel
+        readings={devReadings}
+        itemNo={item.no}
+        onAttach={(rid) =>
+          run(
+            () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [rid] } }),
+            'Hasil XRF alat ditautkan',
+          )
+        }
+      />
+      {/* PDF PEDX: optional fallback when the analyzer is not connected */}
+      <div className="xrf-pdf-opt">
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => ref.current?.click()}>
+          {busy ? 'Membaca PDF…' : 'Upload PDF (opsional)'}
+        </button>
+        <span className="muted">bila alat XRF tidak tersambung · {phase === 'awal' ? 'cek awal' : 'validasi'}</span>
       </div>
       <input ref={ref} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
       {warn.map((w) => (
@@ -1075,18 +1094,6 @@ function XrfUpload({
           {w}
         </div>
       ))}
-      {devReadings.length > 0 && (
-        <DeviceXrfPanel
-          readings={devReadings}
-          itemNo={item.no}
-          onAttach={(rid) =>
-            run(
-              () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [rid] } }),
-              'Hasil XRF alat ditautkan',
-            )
-          }
-        />
-      )}
       <table className="items" style={{ marginTop: 8 }}>
         <tbody>
           {p.xrf.map((x) => (

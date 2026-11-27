@@ -35,6 +35,7 @@ import {
 } from './auth.ts';
 import { loadTx } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
+import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { startWeighing, stopWeighing } from './scale.ts';
@@ -1014,6 +1015,29 @@ export async function routes(app: FastifyInstance) {
     if (!c) return ws.close(4001, 'unauthorized');
     if (ws.readyState !== ws.OPEN) return;
     joinDeviceCam(c.id, ws);
+  });
+
+  // Tablet edge → hasil ukur alat XRF TrueX (satu pembacaan per kiriman, foto opsional).
+  // Satu-satunya jalur data alat ke server; otentikasi = token agent counter (header).
+  app.post('/api/agent/xrf-readings', { bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+    const token = String(req.headers['x-agent-token'] ?? '');
+    const c = token ? await one('SELECT id FROM counters WHERE agent_token = $1', [token]) : null;
+    if (!c) throw new HttpError(401, 'Token agent tidak valid');
+    const b = (req.body ?? {}) as { reading?: unknown; photo?: string; photoType?: string };
+    const why = checkReading(b.reading);
+    if (why) throw bad(`Pembacaan XRF ditolak: ${why}`);
+    let photo: { buf: Buffer; ext: string } | undefined;
+    if (typeof b.photo === 'string' && b.photo.length) {
+      const buf = Buffer.from(b.photo, 'base64');
+      const png = buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      const jpg = buf[0] === 0xff && buf[1] === 0xd8;
+      if (!png && !jpg) throw bad('Foto XRF harus PNG atau JPEG');
+      photo = { buf, ext: png ? 'png' : 'jpg' };
+    }
+    const r = await saveReading(b.reading as TruexReading, c.id, photo);
+    if (r.created) await audit(null, 'tablet-edge', 'xrf_device.received', { readingNo: (b.reading as TruexReading).readingNo });
+    await publishUnassigned(c.id);
+    return { ok: true, id: r.id, created: r.created };
   });
 
   app.get('/ws/agent', { websocket: true }, async (ws, req) => {

@@ -120,6 +120,13 @@ private fun StatusScreen(a: MainActivity) {
                     },
                     if (a.active || a.testing) Gold else Muted,
                 )
+                if (a.config.xrfMode != "off") {
+                    val x = a.xrf
+                    Chip(
+                        if (x.ok) "Alat XRF terhubung${if (x.lastReading >= 0) " · #${x.lastReading}" else ""}" else "Alat XRF: ${x.state}",
+                        if (x.ok) Ok else Bad,
+                    )
+                }
                 val b = a.battery
                 Chip(
                     if (b.percent < 0) "Baterai ?" else "Baterai ${b.percent}%${if (b.charging) " ⚡" else ""}",
@@ -232,6 +239,9 @@ private fun SettingsScreen(a: MainActivity) {
     var fps by remember { mutableStateOf(c.fps.toString()) }
     var width by remember { mutableStateOf(c.width.toString()) }
     val sources = remember { CamRole.entries.associateWith { mutableStateOf(c.sources[it].orEmpty()) } }
+    var xrfMode by remember { mutableStateOf(c.xrfMode) }
+    var xrfHost by remember { mutableStateOf(c.xrfHost) }
+    var xrfPath by remember { mutableStateOf(c.xrfPath) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,6 +303,26 @@ private fun SettingsScreen(a: MainActivity) {
         }
 
         Spacer(Modifier.height(20.dp))
+        Text("Alat XRF TrueX (hasil uji kadar)", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Tablet menarik hasil ukur langsung dari alat XRF lalu mengirimkannya ke CS Monitor. Aktifkan USB debugging di alat XRF.",
+            color = Muted,
+            fontSize = 13.sp,
+        )
+        FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+            RadioOption(xrfMode == "off", "Tidak dipakai") { xrfMode = "off" }
+            RadioOption(xrfMode == "usb", "Kabel USB (OTG)") { xrfMode = "usb" }
+            RadioOption(xrfMode == "wifi", "Wi-Fi (ADB)") { xrfMode = "wifi" }
+        }
+        if (xrfMode == "wifi") {
+            OutlinedTextField(xrfHost, { xrfHost = it }, label = { Text("Alamat alat XRF (mis. 192.168.1.50:5555)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
+        if (xrfMode != "off") {
+            OutlinedTextField(xrfPath, { xrfPath = it }, label = { Text("Folder TrueX di alat") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Status: ${a.xrf.state}", color = if (a.xrf.ok) Ok else Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+
+        Spacer(Modifier.height(20.dp))
         Row {
             Button(
                 onClick = {
@@ -303,6 +333,9 @@ private fun SettingsScreen(a: MainActivity) {
                             sources = sources.mapValues { it.value.value.let { s -> if (s == "rtsp://") "" else s } },
                             fps = fps.toIntOrNull() ?: 1,
                             width = width.toIntOrNull() ?: 960,
+                            xrfMode = xrfMode,
+                            xrfHost = xrfHost,
+                            xrfPath = xrfPath.ifBlank { DEFAULT_XRF_PATH },
                         ),
                     )
                 },

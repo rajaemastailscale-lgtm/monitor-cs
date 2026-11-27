@@ -51,4 +51,8 @@ dependencies {
 
     // WebSocket to the server
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // TrueX XRF results DB is SQLCipher (v3) encrypted
+    implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
+    implementation("androidx.sqlite:sqlite:2.4.0")
 }

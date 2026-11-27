@@ -238,41 +238,33 @@ sequenceDiagram
 5. Titik yang salah bisa dihapus CS **dengan alasan wajib**; datanya tetap disimpan (ditandai
    `excluded`) dan alasannya muncul di linimasa pelanggan.
 
-### 5.5a Feed alat XRF TrueX (LANScientific) handheld → `xrf_device_readings`
+### 5.5a Alat XRF TrueX (LANScientific) → tablet edge → `xrf_device_readings`
 
-Selain PEDX, hasil ukur bisa ditarik **langsung dari alat XRF genggam TrueX** (model
-LANSCIENTIFIC) lewat ADB, lalu dimasukkan ke aplikasi sebagai aliran feed yang terpisah dari
-alur PEDX di atas.
+Hasil ukur alat XRF genggam **TrueX** (model LANSCIENTIFIC, perangkat Android) **ditarik oleh
+tablet edge di counter** lalu dikirim ke server. Server **hanya menerima** data dari tablet edge —
+tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada sebagai cadangan
+(tombol kecil "Upload PDF (opsional)" di kartu Uji XRF).
 
-1. **Ekstraksi** (di luar repo ini, folder alat bantu `~/Downloads/xrf/TrueX`): basis data alat
-   adalah SQLite **SQLCipher v3**. `truex_pull.sh` menarik DB live dari alat lewat ADB lalu
-   mendekripsi menjadi `sample_live.json` (satu record per pembacaan, unsur sudah diparse). Tanpa
-   alat, `truex_extract.sh <file.dat>` mendekripsi file `.dat` yang sudah diekspor.
-2. **Ingest** ke penyimpanan aplikasi:
-
-   ```bash
-   # file JSON langsung …
-   npm -w apps/server run ingest:truex -- /path/ke/sample_live.json
-   # … atau folder export (ambil *.json terbaru) …
-   npm -w apps/server run ingest:truex -- ~/Downloads/xrf/TrueX/live/export
-   # … atau lewat env
-   TRUEX_JSON=/path/sample_live.json npm -w apps/server run ingest:truex
-   ```
-
-   Pakai `DATABASE_URL` dari `.env` (sama seperti `db:seed`). Tiap pembacaan jadi satu baris di
-   tabel **`xrf_device_readings`** — pemetaan: Au → `au`, seluruh unsur → `elements`
-   `{Au:…, Ag:…}` (%), `timestamp` epoch-ms → `measured_at`, plus `best_match` ("23.61K"),
-   `mode`, `method`, `name`, `unit`, `device_time`, dan record utuh (± & LOD per unsur) di `raw`.
-   - **Foto kamera alat** (`pic/#N.png`, ditarik `truex_pull.sh`) ikut diimpor ke storage aplikasi
-     dan dicatat di `photo_path` — tampil di kartu hasil alat di konsol. Idempoten: hanya pembacaan
-     yang `photo_path`-nya masih kosong yang disimpan fotonya. Set `TRUEX_PIC_DIR` untuk menunjuk
-     folder foto secara manual bila tak berada di `../pic` relatif terhadap JSON.
-   - **Penting:** jalankan ingestor dengan `STORAGE_DIR` yang **sama** dengan server (mis.
-     `STORAGE_DIR=/data/storage`), supaya `/files/...` menyajikan foto yang disimpan. `npm -w
-     apps/server` mengubah cwd ke `apps/server`, jadi pakai path absolut untuk `STORAGE_DIR`.
-3. **Idempoten**: kunci unik `(serial_number, reading_no)` dengan `ON CONFLICT DO NOTHING` —
-   menjalankan ulang hanya memasukkan pembacaan baru, tidak pernah menduplikasi. Aman dijadwalkan
-   (cron) untuk monitoring berkelanjutan.
+1. **Sambungan tablet ↔ alat** (Pengaturan tablet edge → "Alat XRF TrueX"):
+   - **Kabel USB (OTG)** — disarankan. Tablet jadi USB host; pakai hub USB-C yang bisa sambil
+     mengecas tablet. Di alat XRF aktifkan *Opsi pengembang → USB debugging*.
+   - **Wi-Fi (ADB)** — cadangan. Alat & tablet di Wi-Fi yang sama, alat dalam mode `adb tcpip 5555`
+     (harus diaktifkan ulang dari komputer setiap alat restart). Isi alamat, mis. `192.168.1.50:5555`.
+   - Pertama kali, alat menampilkan **"Allow USB debugging?"** dengan sidik jari kunci RSA tablet:
+     centang *Always allow* lalu *Allow*. Tablet menunggu sampai 60 detik di sambungan yang sama.
+2. **Cara kerja tablet** (`apps/edge-android/.../xrf/`): klien ADB kecil (USB + TCP) → `STAT`
+   `<TrueX>/basedata/sample.dat` tiap ±4 detik → bila berubah, `RECV` file itu → buka dengan
+   SQLCipher v3 (kunci dari aplikasi TrueX) → pembacaan yang lebih baru dari yang terakhir dikirim
+   → tarik foto `<TrueX>/sample_data/pic/#N.png` → `POST /api/agent/xrf-readings` (header
+   `x-agent-token`, satu pembacaan + foto JPEG per kiriman). Folder TrueX default
+   `/mnt/media_rw/extsd/TrueX` (bisa diubah). Pertama kali tersambung ke sebuah alat, hanya
+   pembacaan 24 jam terakhir yang dikirim (bukan seluruh riwayat alat).
+3. **Server** (`apps/server/src/xrfdevice.ts`): validasi, simpan ke **`xrf_device_readings`**
+   dengan `counter_id` = counter pemilik token, `source_file = 'tablet-edge'`; pemetaan Au → `au`,
+   seluruh unsur → `elements` `{Au:…, Ag:…}` (%), `timestamp` → `measured_at`, plus `best_match`,
+   `mode`, `method`, `name`, `unit`, `device_time`, record utuh di `raw`; foto ke storage
+   (`photo_path`). Idempoten per `(serial_number, reading_no)`; kiriman ulang aman. Konsol counter
+   langsung menerima daftar terbaru (`xrf_unassigned`).
 4. **Penautan ke item (oleh CS).** Baris feed awalnya belum tertaut (`item_id`/`phase` kosong). Di
    konsol, pada kartu "Laporan uji XRF" muncul daftar **"Hasil dari alat XRF (belum ditautkan)"**;
    CS menekan **Tautkan** untuk memasang pembacaan ke item pada tahap berjalan. Server lalu membuat
@@ -280,7 +272,7 @@ alur PEDX di atas.
    pembacaan device `attached` dan mencatat di linimasa pelanggan. `row_hash` memakai pola
    `truex:<serial>:<readingNo>` agar tak bentrok dengan dedup PDF PEDX.
    - Daftar belum-tertaut dikirim ke konsol lewat WebSocket (`xrf_unassigned`), terbatas pada
-     counter yang di-stamp ingestor (`--counter`) atau pembacaan tanpa counter.
+     counter pengirim (token tablet edge).
    - **Melepas tautan**: `POST /api/xrf-device/:rid/detach` menandai titik `xrf_measurements`
      `excluded` dan mengembalikan pembacaan ke daftar; menautkan ulang memakai kembali baris yang
      sama (upsert) tanpa duplikat.

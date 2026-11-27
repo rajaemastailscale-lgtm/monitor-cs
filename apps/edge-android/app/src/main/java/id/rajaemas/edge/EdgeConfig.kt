@@ -12,6 +12,7 @@ enum class CamRole(val key: String, val label: String) {
 
 /** Source value: "" = off, "tablet" = this tablet's back camera, otherwise an rtsp:// URL. */
 const val SOURCE_TABLET = "tablet"
+const val DEFAULT_XRF_PATH = "/mnt/media_rw/extsd/TrueX"
 
 data class EdgeConfig(
     val serverUrl: String = "",
@@ -19,6 +20,11 @@ data class EdgeConfig(
     val sources: Map<CamRole, String> = CamRole.entries.associateWith { "" },
     val fps: Int = 1,
     val width: Int = 960,
+    /** TrueX XRF analyzer: "off", "usb" (USB OTG cable) or "wifi" (ADB over Wi-Fi at [xrfHost]). */
+    val xrfMode: String = "off",
+    val xrfHost: String = "",
+    /** Folder TrueX on the analyzer's SD card. */
+    val xrfPath: String = DEFAULT_XRF_PATH,
 ) {
     val isPaired get() = serverUrl.isNotBlank() && agentToken.isNotBlank()
 
@@ -37,6 +43,9 @@ data class EdgeConfig(
                 sources = CamRole.entries.associateWith { p.getString("cam_${it.key}", "") ?: "" },
                 fps = p.getInt("fps", 1),
                 width = p.getInt("width", 960),
+                xrfMode = p.getString("xrf_mode", "off") ?: "off",
+                xrfHost = p.getString("xrf_host", "") ?: "",
+                xrfPath = p.getString("xrf_path", DEFAULT_XRF_PATH)?.ifBlank { DEFAULT_XRF_PATH } ?: DEFAULT_XRF_PATH,
             )
         }
 
@@ -46,6 +55,9 @@ data class EdgeConfig(
                 .putString("token", c.agentToken.trim())
                 .putInt("fps", c.fps.coerceIn(1, 5))
                 .putInt("width", c.width.coerceIn(320, 1920))
+                .putString("xrf_mode", c.xrfMode)
+                .putString("xrf_host", c.xrfHost.trim())
+                .putString("xrf_path", c.xrfPath.trim().trimEnd('/'))
             c.sources.forEach { (role, src) -> e.putString("cam_${role.key}", src.trim()) }
             e.commit() // write now: settings must survive an immediate restart
         }
@@ -54,6 +66,7 @@ data class EdgeConfig(
          * rajaemas-edge://setup?server=https://…&token=…  (QR in /admin/pengaturan)
          * Optional, to set up every camera in one scan:
          *   &baki=rtsp://…  &timbangan=tablet  &xrf=rtsp://…  &fps=1  &width=960
+         *   &xrfdevice=usb | wifi:192.168.1.50:5555 | off   &xrfpath=/mnt/media_rw/extsd/TrueX   (alat XRF TrueX)
          * A camera parameter that is present but empty switches that camera off.
          */
         fun fromSetupUri(current: EdgeConfig, uri: Uri?): EdgeConfig? {
@@ -71,6 +84,9 @@ data class EdgeConfig(
                 sources = sources,
                 fps = uri.getQueryParameter("fps")?.toIntOrNull() ?: current.fps,
                 width = uri.getQueryParameter("width")?.toIntOrNull() ?: current.width,
+                xrfMode = uri.getQueryParameter("xrfdevice")?.let { if (it.startsWith("wifi")) "wifi" else if (it == "usb") "usb" else "off" } ?: current.xrfMode,
+                xrfHost = uri.getQueryParameter("xrfdevice")?.takeIf { it.startsWith("wifi:") }?.removePrefix("wifi:") ?: current.xrfHost,
+                xrfPath = uri.getQueryParameter("xrfpath")?.takeIf { it.startsWith("/") } ?: current.xrfPath,
             )
         }
     }

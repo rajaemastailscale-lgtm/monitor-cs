@@ -228,8 +228,8 @@ ul.timeline .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: 
   .settings, .form-grid { grid-template-columns: 1fr; }
 }
 
-/* Item table becomes one card per item on phones and portrait tablets */
-@media (max-width: 900px) {
+/* Item table becomes one card per item when the content area is narrow (phone, portrait tablet, beside the sidebar) */
+@container (max-width: 900px) {
   table.items.stackable thead { display: none; }
   table.items.stackable, table.items.stackable tbody { display: block; }
   table.items.stackable tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
@@ -460,7 +460,8 @@ body:has(.appnav) .page { padding-left: calc(var(--rail-w) + 24px + env(safe-are
 .idle { min-height: 100dvh; }
 
 /* long links / tokens never push the page wider than the screen */
-.page { overflow-wrap: anywhere; }
+.page { overflow-wrap: break-word; container-type: inline-size; }
+.page a { overflow-wrap: anywhere; }
 html, body { max-width: 100%; overflow-x: clip; }
 @media (max-width: 640px) {
   /* compact app bar: logo + actions on one line, location below */
@@ -471,7 +472,7 @@ html, body { max-width: 100%; overflow-x: clip; }
   .topbar .stepper-compact { grid-column: 1 / -1; }
   .brand img { height: 26px; }
 }
-@media (max-width: 900px) {
+@container (max-width: 900px) {
   table.items.stackable tr.sel { background: var(--md-secondary-container); box-shadow: none; border-radius: 12px; }
   table.items.stackable tr.sel td { background: transparent; }
   .card > header { flex-wrap: wrap; gap: 4px 12px; }
@@ -486,3 +487,76 @@ html, body { max-width: 100%; overflow-x: clip; }
   .stepper-compact b { color: var(--gold-2); font-weight: 500; }
   .stepper-compact i { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--gold-2); transition: width .4s; }
 }
+
+/* XRF card: device result first (empty state while waiting), PDF upload small & optional */
+.devxrf { margin-top: 0; }
+.devxrf-waiting .devxrf-au b { color: rgba(255,255,255,.35); }
+.devxrf-waiting .stack { background: rgba(255,255,255,.08); }
+.devxrf-grade.muted-grade { background: rgba(255,255,255,.12); color: rgba(255,255,255,.6); }
+.devxrf-wait-note { display: flex; gap: 8px; align-items: center; color: rgba(255,255,255,.7); font-size: 13px; margin-top: 10px; line-height: 1.4; }
+.devxrf-wait-note .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--gold-2); animation: pulse 1.2s infinite; }
+.xrf-pdf-opt { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; }
+
+/* =====================================================================
+   Navigation, iPadOS style: sidebar on tablet/laptop, tab bar on phone.
+   ===================================================================== */
+:root {
+  --ios-tint: var(--md-primary);
+  --ios-sidebar-w: 260px;
+  --ios-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Roboto, system-ui, sans-serif;
+}
+.appnav { font-family: var(--ios-font); }
+@media (min-width: 641px) {
+  .appnav {
+    width: calc(var(--ios-sidebar-w) + env(safe-area-inset-left));
+    padding: 8px 12px 16px calc(12px + env(safe-area-inset-left));
+    align-items: stretch; gap: 2px;
+    background: rgba(242, 242, 247, .82);
+    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+    border-right: .5px solid rgba(60, 60, 67, .29);
+    box-shadow: none;
+  }
+  .appnav::before {
+    content: 'Menu'; display: block; padding: 10px 12px 12px;
+    font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: .36px; color: #000;
+  }
+  .appnav-item {
+    flex-direction: row; justify-content: flex-start; gap: 12px;
+    width: auto; min-height: 44px; padding: 0 12px; border-radius: 10px;
+    font-size: 17px; font-weight: 400; letter-spacing: -.41px; color: #000;
+    transition: background .15s;
+  }
+  .appnav-ind { width: 28px; height: 28px; border-radius: 0; background: none !important; color: var(--ios-tint); }
+  .appnav-ind::after { display: none; }
+  .appnav-item .ms { font-size: 22px; font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+  .appnav-item:hover { background: rgba(120, 120, 128, .12); }
+  .appnav-item:active { background: rgba(120, 120, 128, .2); }
+  .appnav-item.active { background: var(--ios-tint); color: #fff; }
+  .appnav-item.active .appnav-ind { color: #fff; }
+  .appnav-item.active .ms { font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24; }
+  body:has(.appnav) .page { padding-left: calc(var(--ios-sidebar-w) + 28px + env(safe-area-inset-left)); }
+}
+/* narrower tablets in portrait: slimmer sidebar */
+@media (min-width: 641px) and (max-width: 900px) {
+  :root { --ios-sidebar-w: 200px; }
+  .appnav::before { font-size: 22px; line-height: 28px; }
+}
+/* phone: iOS tab bar — translucent, tint colour marks the current tab, no pill */
+@media (max-width: 640px) {
+  .appnav {
+    height: calc(56px + env(safe-area-inset-bottom)); padding-top: 6px;
+    background: rgba(249, 249, 249, .94);
+    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: 0 -.5px 0 rgba(60, 60, 67, .29);
+  }
+  .appnav-item { gap: 2px; font-size: 10px; font-weight: 500; letter-spacing: .1px; color: #8e8e93; }
+  .appnav-ind { width: auto; height: 28px; background: none !important; }
+  .appnav-ind::after { display: none; }
+  .appnav-item .ms { font-size: 26px; }
+  .appnav-item.active { color: var(--ios-tint); }
+  .appnav-item.active .appnav-ind { color: var(--ios-tint); }
+  :root { --nav-h: 56px; }
+}
+/* three-column card rows follow the content width (sidebar takes room on tablets) */
+@container (max-width: 1000px) { .grid3 { grid-template-columns: repeat(2, 1fr); } }
+@container (max-width: 640px) { .grid3 { grid-template-columns: 1fr; } }

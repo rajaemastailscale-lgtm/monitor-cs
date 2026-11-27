@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import id.rajaemas.edge.xrf.XrfPuller
+import id.rajaemas.edge.xrf.XrfStatus
 
 /**
  * Dedicated edge tablet at the counter. Shows the cameras it streams and
@@ -47,6 +49,11 @@ class MainActivity : ComponentActivity() {
     var testUntil by mutableStateOf(0L)
         private set
     val testing get() = testUntil > System.currentTimeMillis()
+
+    /** TrueX XRF analyzer → server (see xrf/XrfPuller.kt). */
+    var xrf by mutableStateOf(XrfStatus())
+        private set
+    private val xrfPuller by lazy { XrfPuller(this) { st -> runOnUiThread { xrf = st } } }
 
     private val link = ServerLink(
         onConnected = { connected = it },
@@ -77,6 +84,7 @@ class MainActivity : ComponentActivity() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         rebuildSources()
         link.start(config)
+        xrfPuller.start(lifecycleScope, config)
 
         setContent { EdgeScreen(this) }
 
@@ -106,6 +114,7 @@ class MainActivity : ComponentActivity() {
         unregisterReceiver(batteryReceiver)
         sources.forEach { it.stop() }
         link.stop()
+        xrfPuller.stop()
         super.onDestroy()
     }
 
@@ -115,6 +124,7 @@ class MainActivity : ComponentActivity() {
         showSettings = false
         rebuildSources()
         link.start(config)
+        xrfPuller.start(lifecycleScope, config)
     }
 
     /** Android Wi-Fi settings (for installers); Back returns to this app. */
@@ -141,6 +151,7 @@ class MainActivity : ComponentActivity() {
         showSettings = config.sources.values.all { it.isBlank() }
         rebuildSources()
         link.start(config)
+        xrfPuller.start(lifecycleScope, config)
     }
 
     private fun rebuildSources() {
