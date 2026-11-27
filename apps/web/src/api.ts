@@ -31,6 +31,9 @@ export interface UnassignedXrf {
   sampleName: string | null;
   measuredAt: string;
   screenshotUrl: string | null;
+  bestMatch: string | null;
+  readingNo: number;
+  serialNumber: string;
 }
 
 export interface CounterLive {

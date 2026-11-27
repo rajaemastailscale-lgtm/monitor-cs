@@ -181,3 +181,8 @@ CREATE TABLE IF NOT EXISTS xrf_device_readings (
 );
 CREATE INDEX IF NOT EXISTS xrf_device_measured_idx ON xrf_device_readings(serial_number, measured_at DESC);
 CREATE INDEX IF NOT EXISTS xrf_device_item_idx ON xrf_device_readings(item_id, phase);
+-- Counter tempat alat dipakai (diisi ingestor di laptop counter bila diketahui; boleh null untuk
+-- ingest ad-hoc). measurement_id = titik xrf_measurements yang dibuat saat pembacaan ditautkan.
+ALTER TABLE xrf_device_readings ADD COLUMN IF NOT EXISTS counter_id uuid REFERENCES counters(id);
+ALTER TABLE xrf_device_readings ADD COLUMN IF NOT EXISTS measurement_id uuid REFERENCES xrf_measurements(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS xrf_device_unassigned_idx ON xrf_device_readings(counter_id, item_id, measured_at DESC);

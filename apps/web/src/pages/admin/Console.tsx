@@ -634,7 +634,7 @@ function ActiveTx({
               </small>
             </header>
             <div className="body">
-              <XrfUpload item={item} phase={phase} run={run} />
+              <XrfUpload item={item} phase={phase} run={run} live={live} />
             </div>
           </div>
         </div>
@@ -873,11 +873,22 @@ function WeighControls({
   );
 }
 
-function XrfUpload({ item, phase, run }: { item: Item; phase: Phase; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+function XrfUpload({
+  item,
+  phase,
+  run,
+  live,
+}: {
+  item: Item;
+  phase: Phase;
+  run: (fn: () => Promise<unknown>, ok?: string) => void;
+  live: ReturnType<typeof useCounterLive>;
+}) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState<string[]>([]);
   const p = item[phase];
+  const devReadings = live.unassigned;
 
   async function onFile(f: File) {
     setBusy(true);
@@ -928,6 +939,48 @@ function XrfUpload({ item, phase, run }: { item: Item; phase: Phase; run: (fn: (
           {w}
         </div>
       ))}
+      {devReadings.length > 0 && (
+        <div className="panel" style={{ marginTop: 8, background: '#f3fff5', border: '1px solid #bfe6c6' }}>
+          <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
+            Hasil dari alat XRF (belum ditautkan) — pilih untuk item {item.no}:
+          </div>
+          <table className="items">
+            <tbody>
+              {devReadings.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.sampleName ?? '—'}</td>
+                  <td className="num">
+                    <b>Au {persen(d.au)}</b>
+                    {d.bestMatch && <small style={{ marginLeft: 6 }}>{d.bestMatch}</small>}
+                    <div className="arrow">
+                      {Object.entries(d.elements)
+                        .filter(([k]) => k !== 'Au')
+                        .map(([k, v]) => `${k} ${v}`)
+                        .join(' · ')}
+                    </div>
+                  </td>
+                  <td className="muted" style={{ fontSize: 12 }}>
+                    {fmtTime(d.measuredAt)}
+                  </td>
+                  <td>
+                    <button
+                      className="btn sm"
+                      onClick={() =>
+                        run(
+                          () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [d.id] } }),
+                          'Hasil XRF alat ditautkan',
+                        )
+                      }
+                    >
+                      Tautkan
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <table className="items" style={{ marginTop: 8 }}>
         <tbody>
           {p.xrf.map((x) => (

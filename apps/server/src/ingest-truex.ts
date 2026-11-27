@@ -14,6 +14,11 @@
 //   npm -w apps/server run ingest:truex -- /Users/.../Downloads/xrf/TrueX/live/export
 // atau lewat env:
 //   TRUEX_JSON=/path/sample_live.json npm -w apps/server run ingest:truex
+//
+// Opsional: tandai pembacaan milik counter tertentu (dijalankan di laptop counter), agar muncul
+// sebagai "hasil XRF alat" di konsol counter itu:
+//   npm -w apps/server run ingest:truex -- <path> --counter <uuid-counter>
+//   COUNTER_ID=<uuid> npm -w apps/server run ingest:truex -- <path>
 import fs from 'node:fs';
 import path from 'node:path';
 import { applySchema, pool, q } from './db.ts';
@@ -56,6 +61,19 @@ function elementMap(els: TruexElement[]): Record<string, number> {
   return out;
 }
 
+/** Ambil argumen bukan-flag pertama sebagai path; --counter <uuid> opsional. */
+function parseArgs(argv: string[]): { path?: string; counterId?: string } {
+  let path: string | undefined;
+  let counterId = process.env.COUNTER_ID || undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--counter' || a === '-c') counterId = argv[++i];
+    else if (a.startsWith('--counter=')) counterId = a.slice('--counter='.length);
+    else if (!a.startsWith('-') && path === undefined) path = a;
+  }
+  return { path, counterId };
+}
+
 function resolveInput(arg?: string): string {
   const p = arg || process.env.TRUEX_JSON;
   if (!p) {
@@ -87,16 +105,25 @@ function resolveInput(arg?: string): string {
 }
 
 async function main() {
-  const file = resolveInput(process.argv[2]);
+  const { path: inPath, counterId } = parseArgs(process.argv.slice(2));
+  const file = resolveInput(inPath);
   const rows = JSON.parse(fs.readFileSync(file, 'utf8')) as TruexReading[];
   if (!Array.isArray(rows)) {
     console.error('File JSON bukan array pembacaan.');
     process.exit(1);
   }
   const sourceFile = path.basename(file);
-  console.log(`Membaca ${rows.length} pembacaan dari ${file}`);
+  console.log(`Membaca ${rows.length} pembacaan dari ${file}${counterId ? ` (counter ${counterId})` : ''}`);
 
   await applySchema(); // pastikan tabel xrf_device_readings ada
+
+  if (counterId) {
+    const c = await q('SELECT 1 FROM counters WHERE id = $1', [counterId]);
+    if (!c.length) {
+      console.error(`Counter ${counterId} tidak ditemukan di database.`);
+      process.exit(1);
+    }
+  }
 
   let inserted = 0;
   let skipped = 0;
@@ -117,8 +144,8 @@ async function main() {
     const res = await q<{ id: string }>(
       `INSERT INTO xrf_device_readings
          (serial_number, reading_no, name, mode, method, best_match, au, elements,
-          unit, measured_at, device_time, raw, source_file)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          unit, measured_at, device_time, raw, source_file, counter_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (serial_number, reading_no) DO NOTHING
        RETURNING id`,
       [
@@ -135,6 +162,7 @@ async function main() {
         r.time ?? null,
         JSON.stringify(r),
         sourceFile,
+        counterId ?? null,
       ],
     );
     if (res.length) inserted++;

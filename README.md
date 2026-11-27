@@ -266,9 +266,19 @@ alur PEDX di atas.
 3. **Idempoten**: kunci unik `(serial_number, reading_no)` dengan `ON CONFLICT DO NOTHING` —
    menjalankan ulang hanya memasukkan pembacaan baru, tidak pernah menduplikasi. Aman dijadwalkan
    (cron) untuk monitoring berkelanjutan.
-4. Baris feed ini **belum tertaut** ke transaksi/item (`item_id`/`phase` kosong). Menautkan sebuah
-   pembacaan ke item — sehingga ikut perhitungan kadar/harga seperti titik `xrf_measurements` —
-   adalah aksi CS tersendiri (fitur lanjutan, belum dibuat).
+4. **Penautan ke item (oleh CS).** Baris feed awalnya belum tertaut (`item_id`/`phase` kosong). Di
+   konsol, pada kartu "Laporan uji XRF" muncul daftar **"Hasil dari alat XRF (belum ditautkan)"**;
+   CS menekan **Tautkan** untuk memasang pembacaan ke item pada tahap berjalan. Server lalu membuat
+   titik `xrf_measurements` (ikut perhitungan kadar/harga persis seperti titik dari PDF), menandai
+   pembacaan device `attached` dan mencatat di linimasa pelanggan. `row_hash` memakai pola
+   `truex:<serial>:<readingNo>` agar tak bentrok dengan dedup PDF PEDX.
+   - Daftar belum-tertaut dikirim ke konsol lewat WebSocket (`xrf_unassigned`), terbatas pada
+     counter yang di-stamp ingestor (`--counter`) atau pembacaan tanpa counter.
+   - **Melepas tautan**: `POST /api/xrf-device/:rid/detach` menandai titik `xrf_measurements`
+     `excluded` dan mengembalikan pembacaan ke daftar; menautkan ulang memakai kembali baris yang
+     sama (upsert) tanpa duplikat.
+   - Endpoint: `GET /api/counters/:cid/xrf-device` (daftar), `POST /api/items/:id/xrf-device/attach`
+     (`{ phase, readingIds }`), `POST /api/xrf-device/:rid/detach`.
 
 ### 5.6 Persetujuan, validasi, BAST
 

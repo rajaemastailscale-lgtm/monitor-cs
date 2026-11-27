@@ -1,7 +1,37 @@
 import type { WebSocket } from 'ws';
 import type { ScaleReading } from '@rajaemas/shared';
-import { one } from './db.ts';
+import { one, q } from './db.ts';
 import { forDisplay, loadTx } from './txview.ts';
+import { fileUrl } from './storage.ts';
+
+/** Device XRF readings not yet attached to an item, for this counter (or un-stamped). */
+export async function unassignedXrf(counterId: string) {
+  const rows = await q<any>(
+    `SELECT id, au, elements, method, name AS sample_name, measured_at, photo_path,
+            best_match, reading_no, serial_number
+       FROM xrf_device_readings
+      WHERE item_id IS NULL AND (counter_id = $1 OR counter_id IS NULL)
+      ORDER BY measured_at DESC
+      LIMIT 50`,
+    [counterId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    au: r.au,
+    elements: r.elements,
+    method: r.method,
+    sampleName: r.sample_name,
+    measuredAt: r.measured_at.toISOString(),
+    screenshotUrl: fileUrl(r.photo_path),
+    bestMatch: r.best_match,
+    readingNo: r.reading_no,
+    serialNumber: r.serial_number,
+  }));
+}
+
+export async function publishUnassigned(counterId: string) {
+  broadcast(counterId, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) }, 'staff');
+}
 
 export type CamRole = 'baki' | 'timbangan' | 'xrf';
 type Kind = 'staff' | 'display';
@@ -66,6 +96,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   ws.on('close', () => r.clients.delete(entry));
   send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
+  if (kind === 'staff') send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
   await publishTx(counterId); // transaction first, camera frames after
   for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
 }

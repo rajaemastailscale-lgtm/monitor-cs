@@ -147,6 +147,15 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
       case 'xrf.exclude':
         push('koreksi', `Satu titik XRF (Au ${persen(Number(d.au))}) dibatalkan petugas${d.alasan ? ` — alasan: ${d.alasan}` : ''}`);
         break;
+      case 'xrfdev.attach':
+        push(
+          'xrf',
+          `Uji kadar XRF item ${noOf(d.itemId)}${fase(d.phase)}: ${(d.readings as { au: number }[]).map((x) => 'Au ' + persen(x.au)).join(', ')}`,
+        );
+        break;
+      case 'xrfdev.detach':
+        push('koreksi', `Satu titik XRF (Au ${persen(Number(d.au))}) dilepas petugas`);
+        break;
       case 'tx.step':
         push('info', `Tahap ${STEPS.find((s) => s.key === d.to)?.label ?? d.to}`);
         break;

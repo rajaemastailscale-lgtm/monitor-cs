@@ -35,7 +35,7 @@ import {
 } from './auth.ts';
 import { loadTx } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
-import { broadcast, latestFrame, publishTx, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
+import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -753,6 +753,110 @@ export async function routes(app: FastifyInstance) {
     await q('UPDATE xrf_measurements SET excluded = true WHERE id = $1', [mid]);
     await audit(m.tx_id, s.nama, 'xrf.exclude', { mid, au: m.au, alasan });
     await publishTx(m.counter_id);
+    return { ok: true };
+  });
+
+  // ---------- XRF langsung dari alat TrueX (feed xrf_device_readings) ----------
+  // Pembacaan alat yang belum ditautkan ke item, untuk counter ini (atau belum di-stamp).
+  app.get('/api/counters/:cid/xrf-device', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid); // counter harus milik cabang petugas
+    return { readings: await unassignedXrf(cid) };
+  });
+
+  // Tautkan satu/lebih pembacaan alat ke sebuah item+phase: membuat titik xrf_measurements
+  // (ikut perhitungan kadar/harga) lalu menandai pembacaan sudah tertaut. Idempoten per pembacaan.
+  app.post('/api/items/:id/xrf-device/attach', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const body = (req.body ?? {}) as { phase: Phase; readingIds?: string[] };
+    const phase = parsePhase(body.phase);
+    const ids = Array.isArray(body.readingIds) ? body.readingIds.filter((x) => typeof x === 'string') : [];
+    if (!ids.length) throw bad('Pilih minimal satu pembacaan alat');
+
+    const attached: { readingNo: number; au: number }[] = [];
+    for (const rid of ids) {
+      // Pembacaan harus terlihat dari counter item ini (milik counter itu atau belum di-stamp) & belum tertaut.
+      const r = await one<any>(
+        `SELECT * FROM xrf_device_readings
+          WHERE id = $1 AND item_id IS NULL AND (counter_id = $2 OR counter_id IS NULL)`,
+        [rid, it.counter_id],
+      );
+      if (!r) throw bad('Pembacaan alat tidak ditemukan atau sudah ditautkan');
+      if (r.au == null) throw bad(`Pembacaan #${r.reading_no} tidak punya kadar Au — tidak bisa ditautkan`);
+
+      // Buat / pakai ulang titik xrf_measurements. row_hash menandai asal device agar tak bentrok
+      // dengan dedup PDF PEDX (yang berpola "<sha1>:<i>").
+      const rowHash = `truex:${r.serial_number}:${r.reading_no}`;
+      const m = await one<{ id: string }>(
+        `INSERT INTO xrf_measurements
+           (counter_id, item_id, phase, au, elements, method, sample_name, measured_at, source_file, row_hash)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (counter_id, row_hash) DO UPDATE SET
+           item_id = EXCLUDED.item_id, phase = EXCLUDED.phase, au = EXCLUDED.au,
+           elements = EXCLUDED.elements, method = EXCLUDED.method, sample_name = EXCLUDED.sample_name,
+           measured_at = EXCLUDED.measured_at, excluded = false
+         RETURNING id`,
+        [
+          it.counter_id,
+          id,
+          phase,
+          r.au,
+          JSON.stringify(r.elements),
+          r.method ?? r.mode ?? null,
+          r.name ?? null,
+          r.measured_at,
+          r.source_file ?? null,
+          rowHash,
+        ],
+      );
+      await q(
+        `UPDATE xrf_device_readings SET item_id = $1, phase = $2, attached_at = now(), measurement_id = $3,
+                counter_id = COALESCE(counter_id, $4)
+          WHERE id = $5`,
+        [id, phase, m!.id, it.counter_id, rid],
+      );
+      attached.push({ readingNo: r.reading_no, au: r.au });
+    }
+
+    await audit(it.tx_id, s.nama, 'xrfdev.attach', { itemId: id, phase, readings: attached });
+    const existing = await one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM xrf_measurements WHERE item_id = $1 AND phase = $2 AND NOT excluded',
+      [id, phase],
+    );
+    await publishTx(it.counter_id);
+    await publishUnassigned(it.counter_id);
+    const warnings: string[] = [];
+    if (existing!.n > XRF_POINTS[phase])
+      warnings.push(`Item ini sekarang punya ${existing!.n} titik uji (standar ${XRF_POINTS[phase]}). Hapus titik yang tidak dipakai.`);
+    return { attached, warnings };
+  });
+
+  // Lepas tautan: titik xrf_measurements ditandai excluded, pembacaan alat kembali ke daftar.
+  app.post('/api/xrf-device/:rid/detach', async (req) => {
+    const s = staffOf(req);
+    const { rid } = req.params as { rid: string };
+    const r = await one<any>(
+      `SELECT r.*, i.tx_id FROM xrf_device_readings r
+         LEFT JOIN items i ON i.id = r.item_id
+        WHERE r.id = $1 AND (r.counter_id IS NULL OR r.counter_id IN (SELECT id FROM counters WHERE branch_id = $2))`,
+      [rid, s.branchId],
+    );
+    if (!r) throw new HttpError(404, 'Pembacaan alat tidak ditemukan');
+    if (r.item_id == null) return { ok: true }; // sudah tidak tertaut
+    await itemForStaff(s, r.item_id); // transaksi harus masih aktif
+    if (r.measurement_id) await q('UPDATE xrf_measurements SET excluded = true WHERE id = $1', [r.measurement_id]);
+    await q(
+      'UPDATE xrf_device_readings SET item_id = NULL, phase = NULL, attached_at = NULL, measurement_id = NULL WHERE id = $1',
+      [rid],
+    );
+    await audit(r.tx_id, s.nama, 'xrfdev.detach', { readingNo: r.reading_no, au: r.au });
+    if (r.counter_id) {
+      await publishTx(r.counter_id);
+      await publishUnassigned(r.counter_id);
+    }
     return { ok: true };
   });
 
