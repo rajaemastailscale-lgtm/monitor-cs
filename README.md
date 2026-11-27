@@ -263,6 +263,13 @@ alur PEDX di atas.
    tabel **`xrf_device_readings`** — pemetaan: Au → `au`, seluruh unsur → `elements`
    `{Au:…, Ag:…}` (%), `timestamp` epoch-ms → `measured_at`, plus `best_match` ("23.61K"),
    `mode`, `method`, `name`, `unit`, `device_time`, dan record utuh (± & LOD per unsur) di `raw`.
+   - **Foto kamera alat** (`pic/#N.png`, ditarik `truex_pull.sh`) ikut diimpor ke storage aplikasi
+     dan dicatat di `photo_path` — tampil di kartu hasil alat di konsol. Idempoten: hanya pembacaan
+     yang `photo_path`-nya masih kosong yang disimpan fotonya. Set `TRUEX_PIC_DIR` untuk menunjuk
+     folder foto secara manual bila tak berada di `../pic` relatif terhadap JSON.
+   - **Penting:** jalankan ingestor dengan `STORAGE_DIR` yang **sama** dengan server (mis.
+     `STORAGE_DIR=/data/storage`), supaya `/files/...` menyajikan foto yang disimpan. `npm -w
+     apps/server` mengubah cwd ke `apps/server`, jadi pakai path absolut untuk `STORAGE_DIR`.
 3. **Idempoten**: kunci unik `(serial_number, reading_no)` dengan `ON CONFLICT DO NOTHING` —
    menjalankan ulang hanya memasukkan pembacaan baru, tidak pernah menduplikasi. Aman dijadwalkan
    (cron) untuk monitoring berkelanjutan.

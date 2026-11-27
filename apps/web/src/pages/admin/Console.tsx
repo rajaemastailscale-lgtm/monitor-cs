@@ -912,6 +912,15 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
         </span>
         {r.bestMatch && <span className="karat" style={{ padding: '2px 10px', borderRadius: 6, fontWeight: 700 }}>{r.bestMatch}</span>}
       </div>
+      {r.screenshotUrl && (
+        <a href={r.screenshotUrl} target="_blank" rel="noreferrer" title="Foto kamera alat saat pengukuran">
+          <img
+            src={r.screenshotUrl}
+            alt="Foto kamera alat XRF"
+            style={{ display: 'block', width: '100%', maxHeight: 150, objectFit: 'cover', borderRadius: 10, margin: '8px 0 2px' }}
+          />
+        </a>
+      )}
       <div style={{ textAlign: 'center', margin: '10px 0 4px' }}>
         <span style={{ color: 'var(--gold-2)', fontSize: 34, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
           <CountUp value={r.au} />

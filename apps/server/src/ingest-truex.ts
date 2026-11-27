@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { applySchema, pool, q } from './db.ts';
+import { saveFile } from './storage.ts';
 
 // ---- Bentuk record dari ekstraksi TrueX --------------------------------
 interface TruexElement {
@@ -104,6 +105,20 @@ function resolveInput(arg?: string): string {
   return abs;
 }
 
+/** Cari foto alat untuk sebuah pembacaan. Alat menyimpan `pic/#<readingNo>.png`.
+ * Dari `.../live/export/sample_live.json`, folder foto ada di `.../live/pic/`. */
+function findPhoto(jsonFile: string, readingNo: number): string | null {
+  const dir = path.dirname(jsonFile);
+  const base = process.env.TRUEX_PIC_DIR
+    ? [process.env.TRUEX_PIC_DIR]
+    : [path.resolve(dir, '..', 'pic'), path.resolve(dir, 'pic'), path.resolve(dir, '..', 'sample_data', 'pic')];
+  for (const d of base) {
+    const p = path.join(d, `#${readingNo}.png`);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
 async function main() {
   const { path: inPath, counterId } = parseArgs(process.argv.slice(2));
   const file = resolveInput(inPath);
@@ -169,10 +184,32 @@ async function main() {
     else skipped++;
   }
 
+  // Foto kamera alat (pic/#N.png) → simpan ke storage aplikasi, isi photo_path.
+  // Hanya untuk pembacaan yang belum punya foto (idempoten; tidak menyimpan ulang).
+  const serials = [...new Set(rows.map((r) => String(r?.serialNumber)).filter(Boolean))];
+  let photos = 0;
+  for (const sn of serials) {
+    const need = await q<{ id: string; reading_no: number }>(
+      'SELECT id, reading_no FROM xrf_device_readings WHERE serial_number = $1 AND photo_path IS NULL',
+      [sn],
+    );
+    for (const row of need) {
+      const src = findPhoto(file, row.reading_no);
+      if (!src) continue;
+      try {
+        const rel = await saveFile('xrf-device', fs.readFileSync(src), 'png');
+        await q('UPDATE xrf_device_readings SET photo_path = $1 WHERE id = $2', [rel, row.id]);
+        photos++;
+      } catch (e) {
+        console.warn(`  foto #${row.reading_no} gagal disimpan: ${(e as Error).message}`);
+      }
+    }
+  }
+
   const total = await q<{ n: number; sn: string }>(
     `SELECT count(*)::int AS n, serial_number AS sn FROM xrf_device_readings GROUP BY serial_number`,
   );
-  console.log(`Selesai: ${inserted} baru, ${skipped} sudah ada (dilewati).`);
+  console.log(`Selesai: ${inserted} baru, ${skipped} sudah ada (dilewati)${photos ? `, ${photos} foto diimpor` : ''}.`);
   for (const t of total) console.log(`  alat ${t.sn}: ${t.n} pembacaan tersimpan`);
   await pool.end();
 }
