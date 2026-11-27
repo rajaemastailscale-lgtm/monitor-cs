@@ -751,8 +751,15 @@ export async function routes(app: FastifyInstance) {
     if (m.item_id) await itemForStaff(s, m.item_id); // transaction must still be active
     const { alasan } = (req.body ?? {}) as { alasan?: string };
     await q('UPDATE xrf_measurements SET excluded = true WHERE id = $1', [mid]);
+    // Titik yang berasal dari alat TrueX: lepaskan tautannya agar pembacaan kembali ke daftar
+    // "hasil alat" dan bisa dipilih ulang (measurement tetap tersimpan sebagai excluded).
+    const dev = await one<{ id: string; counter_id: string | null }>(
+      'UPDATE xrf_device_readings SET item_id = NULL, phase = NULL, attached_at = NULL, measurement_id = NULL WHERE measurement_id = $1 RETURNING id, counter_id',
+      [mid],
+    );
     await audit(m.tx_id, s.nama, 'xrf.exclude', { mid, au: m.au, alasan });
     await publishTx(m.counter_id);
+    if (dev && m.counter_id) await publishUnassigned(m.counter_id);
     return { ok: true };
   });
 

@@ -17,7 +17,8 @@ import {
   type StepKey,
   type Transaction,
 } from '@rajaemas/shared';
-import { api, fmtTime, getToken, useCounterLive } from '../../api';
+import { api, fmtTime, getToken, useCounterLive, type UnassignedXrf } from '../../api';
+import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, ItemTable, ScaleBadge, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 
@@ -873,6 +874,119 @@ function WeighControls({
   );
 }
 
+const EL_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6', Ni: '#8a9a5b', Fe: '#9a6b4a', Pd: '#b0a8c0' };
+const elColor = (el: string) => EL_COLORS[el] ?? '#6f6175';
+
+/** A number that animates up to `value` on mount — mimics the handheld counting up. */
+function CountUp({ value, decimals = 2, duration = 850 }: { value: number; decimals?: number; duration?: number }) {
+  const [disp, setDisp] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisp(value * eased);
+      if (t < 1) raf = requestAnimationFrame(tick);
+      else setDisp(value);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration]);
+  return <>{disp.toLocaleString('id-ID', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</>;
+}
+
+/** Device-style readout of one XRF reading, with growing element bars + counting numbers. */
+function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => void }) {
+  const [grown, setGrown] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setGrown(true), 60);
+    return () => clearTimeout(t);
+  }, []);
+  const els = Object.entries(r.elements).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="xrf-reveal" style={{ minHeight: 0, padding: 14 }}>
+      <div className="xrf-head" style={{ alignItems: 'center' }}>
+        <span>
+          {r.sampleName ?? 'Hasil XRF'} <small>{fmtTime(r.measuredAt)}</small>
+        </span>
+        {r.bestMatch && <span className="karat" style={{ padding: '2px 10px', borderRadius: 6, fontWeight: 700 }}>{r.bestMatch}</span>}
+      </div>
+      <div style={{ textAlign: 'center', margin: '10px 0 4px' }}>
+        <span style={{ color: 'var(--gold-2)', fontSize: 34, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+          <CountUp value={r.au} />
+          <span style={{ fontSize: 18 }}>%</span>
+        </span>
+        <div style={{ color: 'rgba(255,255,255,.6)', fontSize: 12 }}>Emas (Au)</div>
+      </div>
+      <div className="stack">
+        {els.map(([el, v]) => (
+          <span key={el} title={`${ELEMENT_NAMES[el] ?? el} ${v}%`} style={{ width: grown ? `${v}%` : 0, background: elColor(el) }} />
+        ))}
+      </div>
+      <div className="legend">
+        {els.slice(0, 5).map(([el, v]) => (
+          <span key={el}>
+            <i style={{ background: elColor(el) }} />
+            {ELEMENT_NAMES[el] ?? el} <CountUp value={v} />%
+          </span>
+        ))}
+      </div>
+      <button className="btn" style={{ width: '100%', marginTop: 12 }} onClick={onAttach}>
+        Tautkan ke item ini
+      </button>
+    </div>
+  );
+}
+
+/** Latest device reading shown big (animated); older ones hidden behind a toggle. */
+function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXrf[]; itemNo: number; onAttach: (rid: string) => void }) {
+  const [showOthers, setShowOthers] = useState(false);
+  // Pembacaan tanpa kadar Au (mis. menembak batu/non-emas) tak bisa ditautkan — jangan ditawarkan.
+  const usable = readings.filter((r) => r.au != null);
+  const latest = usable[0];
+  const others = usable.slice(1);
+  if (!latest) return null;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
+        Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:
+      </div>
+      <DeviceReadingCard key={latest.id} r={latest} onAttach={() => onAttach(latest.id)} />
+      {others.length > 0 && (
+        <>
+          <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setShowOthers((v) => !v)}>
+            {showOthers ? 'Sembunyikan' : `Hasil alat lainnya (${others.length})`}
+          </button>
+          {showOthers && (
+            <table className="items" style={{ marginTop: 6 }}>
+              <tbody>
+                {others.slice(0, 8).map((d) => (
+                  <tr key={d.id}>
+                    <td>{d.sampleName ?? '—'}</td>
+                    <td className="num">
+                      <b>Au {persen(d.au)}</b>
+                      {d.bestMatch && <small style={{ marginLeft: 6 }}>{d.bestMatch}</small>}
+                    </td>
+                    <td className="muted" style={{ fontSize: 12 }}>
+                      {fmtTime(d.measuredAt)}
+                    </td>
+                    <td>
+                      <button className="btn sm" onClick={() => onAttach(d.id)}>
+                        Tautkan
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function XrfUpload({
   item,
   phase,
@@ -940,46 +1054,16 @@ function XrfUpload({
         </div>
       ))}
       {devReadings.length > 0 && (
-        <div className="panel" style={{ marginTop: 8, background: '#f3fff5', border: '1px solid #bfe6c6' }}>
-          <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
-            Hasil dari alat XRF (belum ditautkan) — pilih untuk item {item.no}:
-          </div>
-          <table className="items">
-            <tbody>
-              {devReadings.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.sampleName ?? '—'}</td>
-                  <td className="num">
-                    <b>Au {persen(d.au)}</b>
-                    {d.bestMatch && <small style={{ marginLeft: 6 }}>{d.bestMatch}</small>}
-                    <div className="arrow">
-                      {Object.entries(d.elements)
-                        .filter(([k]) => k !== 'Au')
-                        .map(([k, v]) => `${k} ${v}`)
-                        .join(' · ')}
-                    </div>
-                  </td>
-                  <td className="muted" style={{ fontSize: 12 }}>
-                    {fmtTime(d.measuredAt)}
-                  </td>
-                  <td>
-                    <button
-                      className="btn sm"
-                      onClick={() =>
-                        run(
-                          () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [d.id] } }),
-                          'Hasil XRF alat ditautkan',
-                        )
-                      }
-                    >
-                      Tautkan
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DeviceXrfPanel
+          readings={devReadings}
+          itemNo={item.no}
+          onAttach={(rid) =>
+            run(
+              () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [rid] } }),
+              'Hasil XRF alat ditautkan',
+            )
+          }
+        />
       )}
       <table className="items" style={{ marginTop: 8 }}>
         <tbody>

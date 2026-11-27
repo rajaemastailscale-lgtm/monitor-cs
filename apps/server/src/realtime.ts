@@ -33,6 +33,35 @@ export async function publishUnassigned(counterId: string) {
   broadcast(counterId, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) }, 'staff');
 }
 
+// Device readings are written by a separate ingestor process (not in-process), so the server
+// polls for new ones while a counter console is open and pushes them live. Keeps the "angka
+// bergerak saat pengetesan" feel: a fresh reading pops into the console as soon as it is pulled.
+const xrfSig = new Map<string, string>();
+let xrfTimer: NodeJS.Timeout | null = null;
+export function startXrfWatch() {
+  if (xrfTimer) return;
+  xrfTimer = setInterval(async () => {
+    for (const [counterId, r] of rooms) {
+      if (![...r.clients].some((c) => c.kind === 'staff')) continue;
+      try {
+        const row = await one<{ n: number; m: Date | null }>(
+          `SELECT count(*)::int AS n, max(created_at) AS m FROM xrf_device_readings
+            WHERE item_id IS NULL AND (counter_id = $1 OR counter_id IS NULL)`,
+          [counterId],
+        );
+        const sig = `${row?.n ?? 0}:${row?.m ? row.m.getTime() : 0}`;
+        if (xrfSig.get(counterId) !== sig) {
+          xrfSig.set(counterId, sig);
+          await publishUnassigned(counterId);
+        }
+      } catch {
+        /* abaikan error polling sementara */
+      }
+    }
+  }, 2500);
+  xrfTimer.unref?.();
+}
+
 export type CamRole = 'baki' | 'timbangan' | 'xrf';
 type Kind = 'staff' | 'display';
 
@@ -96,7 +125,10 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   ws.on('close', () => r.clients.delete(entry));
   send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
-  if (kind === 'staff') send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
+  if (kind === 'staff') {
+    send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
+    startXrfWatch();
+  }
   await publishTx(counterId); // transaction first, camera frames after
   for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
 }
