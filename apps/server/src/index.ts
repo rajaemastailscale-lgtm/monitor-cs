@@ -8,6 +8,7 @@ import { env } from './env.ts';
 import { applySchema } from './db.ts';
 import { bootstrap } from './bootstrap.ts';
 import { routes } from './routes.ts';
+import { crmRoutes } from './crm.ts';
 
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
 
@@ -42,6 +43,8 @@ app.addHook('onRequest', async (req, reply) => {
 });
 await app.register(fastifyStatic, { root: env.storageDir, prefix: '/files/' });
 await app.register(routes);
+// API CRM (read-only, kunci API) — dokumentasi: docs/CRM-API.md
+await app.register(crmRoutes, { prefix: '/api/crm/v1' });
 
 app.get('/api/health', async () => ({ ok: true }));
 
@@ -98,7 +101,12 @@ if (hasWeb) {
       reply.header('cache-control', long ? 'public, max-age=31536000, immutable' : 'no-cache');
       return reply.type(contentType(file)).send(fs.createReadStream(file));
     }
-    if (/^\/(api|ws|files)(\/|$)/.test(p) || path.extname(p)) return reply.code(404).send({ error: 'Not found' });
+    if (p.startsWith('/api/crm/'))
+      return reply.code(404).send({ error: { code: 'not_found', message: 'Endpoint tidak ada — lihat /api/crm/v1/openapi.yaml' } });
+    // Public document links end in "<id>.<signature>": the dot is not a file extension, so these pages
+    // always get the app (otherwise nota/laporan/dokumen links shared on WhatsApp would 404).
+    const page = /^\/(nota|laporan|dokumen|tablet|tampilan)\//.test(p);
+    if (/^\/(api|ws|files)(\/|$)/.test(p) || (path.extname(p) && !page)) return reply.code(404).send({ error: 'Not found' });
     reply.header('cache-control', 'no-cache');
     return reply.type('text/html; charset=utf-8').send(fs.createReadStream(path.join(webDist, 'index.html')));
   });

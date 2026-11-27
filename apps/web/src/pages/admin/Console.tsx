@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
 import {
+  GOOGLE_REVIEW_LABEL,
   JENIS_OPTIONS,
+  JENIS_TX_LABEL,
   STATUS_LABEL,
+  hasNota,
   STEPS,
   XRF_POINTS,
   waMessage,
@@ -14,8 +17,10 @@ import {
   totalTx,
   type Item,
   type Phase,
+  type GoogleReview,
   type StepKey,
   type Transaction,
+  type TxJenis,
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
@@ -192,6 +197,7 @@ function NewTx({
   idvEnabled: boolean;
 }) {
   const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '' }); // tglLahir: YYYY-MM-DD (date input)
+  const [jenis, setJenis] = useState<TxJenis>('jual');
   const [ktp, setKtp] = useState<{ ref: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -409,12 +415,21 @@ function NewTx({
                     ktpRef: ktp?.ref,
                     idvRef: idvValid?.ref ?? undefined,
                     idvOverride: !idvValid && idvError?.providerDown ? override : undefined,
+                    jenis,
                   },
                 }),
               'Transaksi dibuat — tablet pelanggan menampilkan sapaan',
             );
           }}
         >
+          <label className="f">Jenis transaksi</label>
+          <div className="chips">
+            {(Object.keys(JENIS_TX_LABEL) as TxJenis[]).map((j) => (
+              <button type="button" key={j} className={`chip ${jenis === j ? 'on' : ''}`} onClick={() => setJenis(j)}>
+                {JENIS_TX_LABEL[j]}
+              </button>
+            ))}
+          </div>
           <label className="f">Nama sesuai KTP</label>
           <input className="in" value={c.nama} onChange={(e) => setC({ ...c, nama: e.target.value })} />
           <label className="f">NIK (16 digit)</label>
@@ -553,6 +568,7 @@ function ActiveTx({
                 </>
               )}
             </div>
+            <TxExtras tx={tx} run={run} />
           </div>
           <StepHint tx={tx} />
           <button
@@ -765,9 +781,9 @@ function StepHint({ tx }: { tx: Transaction }) {
   const hint: Partial<Record<StepKey, string>> = {
     welcome: 'Pelanggan mengisi survei di tablet. Tambahkan item emas.',
     cek: 'Timbang, foto, dan upload PDF XRF tiap item.',
-    persetujuan: tx.approvedAt ? '✓ Pelanggan setuju estimasi' : 'Menunggu pelanggan menyetujui estimasi di tablet…',
+    persetujuan: tx.approvedAt ? '✓ Pelanggan setuju estimasi & surat kepemilikan ditandatangani' : 'Menunggu pelanggan menyetujui estimasi & menandatangani surat kepemilikan di tablet…',
     validasi: 'Timbang ulang dan upload PDF XRF validasi.',
-    tinjau: 'Menunggu pelanggan mengisi rekening & tanda tangan BAST di tablet…',
+    tinjau: 'Menunggu pelanggan mengisi rekening & menandatangani surat persetujuan transaksi di tablet…',
   };
   return <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>{hint[tx.step]}</div>;
 }
@@ -1318,6 +1334,65 @@ function DoneTx({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Jenis transaksi, signed documents, and the Google review request for the open transaction. */
+function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const review = tx.googleReview.status;
+  const wa = waNumber(tx.customer.hp);
+  const reviewUrl = tx.branch.googleReviewUrl;
+  const setReview = (status: GoogleReview, ok: string) => run(() => api(`/api/tx/${tx.id}/google-review`, { body: { status } }), ok);
+  return (
+    <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8, fontSize: 13 }}>
+      <select
+        className="in"
+        style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
+        value={tx.jenis}
+        onChange={(e) => run(() => api(`/api/tx/${tx.id}/jenis`, { body: { jenis: e.target.value } }), 'Jenis transaksi diubah')}
+        aria-label="Jenis transaksi"
+      >
+        {(Object.keys(JENIS_TX_LABEL) as TxJenis[]).map((j) => (
+          <option key={j} value={j}>
+            {JENIS_TX_LABEL[j]}
+          </option>
+        ))}
+      </select>
+      {tx.documents.map((d) => (
+        <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" rel="noreferrer">
+          {d.kind === 'kepemilikan' ? 'Surat kepemilikan' : 'Surat persetujuan'} ↗
+        </a>
+      ))}
+      {hasNota(tx.status) && (
+        <>
+          <span className={`pill ${review === 'sudah' ? 'ok' : review === 'diminta' ? 'live' : ''}`}>Ulasan Google: {GOOGLE_REVIEW_LABEL[review]}</span>
+          {review !== 'sudah' && reviewUrl && wa && (
+            <a
+              className="btn ghost sm"
+              style={{ textDecoration: 'none' }}
+              target="_blank"
+              rel="noreferrer"
+              href={`https://wa.me/${wa}?text=${encodeURIComponent(
+                `Halo ${tx.customer.nama}, terima kasih sudah bertransaksi di Raja Emas. Kami akan sangat terbantu bila Anda berkenan memberi ulasan di Google: ${reviewUrl}`,
+              )}`}
+              onClick={() => review === 'belum' && setReview('diminta', 'Ditandai: ulasan sudah diminta')}
+            >
+              Minta ulasan (WA)
+            </a>
+          )}
+          {review === 'belum' && (
+            <button className="btn ghost sm" onClick={() => setReview('diminta', 'Ditandai: ulasan sudah diminta')}>
+              Tandai sudah diminta
+            </button>
+          )}
+          {review !== 'sudah' && (
+            <button className="btn ghost sm" onClick={() => setReview('sudah', 'Ditandai: pelanggan sudah mengulas')}>
+              Sudah mengulas
+            </button>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -186,3 +186,105 @@ CREATE INDEX IF NOT EXISTS xrf_device_item_idx ON xrf_device_readings(item_id, p
 ALTER TABLE xrf_device_readings ADD COLUMN IF NOT EXISTS counter_id uuid REFERENCES counters(id);
 ALTER TABLE xrf_device_readings ADD COLUMN IF NOT EXISTS measurement_id uuid REFERENCES xrf_measurements(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS xrf_device_unassigned_idx ON xrf_device_readings(counter_id, item_id, measured_at DESC);
+
+-- v6: API untuk CRM (tim lain menarik data pelanggan & kunjungan).
+-- Kunci API: hanya hash SHA-256 yang disimpan; kunci utuh ditampilkan sekali saat dibuat.
+CREATE TABLE IF NOT EXISTS api_keys (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  prefix text NOT NULL,                       -- 12 karakter awal, untuk dikenali di daftar
+  key_hash text UNIQUE NOT NULL,
+  branch_id uuid REFERENCES branches(id),     -- null = semua cabang
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz,
+  request_count bigint NOT NULL DEFAULT 0,
+  revoked_at timestamptz
+);
+-- Jejak akses data pribadi (UU PDP): siapa menarik apa, kapan.
+CREATE TABLE IF NOT EXISTS api_access_log (
+  id bigserial PRIMARY KEY,
+  key_id uuid NOT NULL,
+  method text NOT NULL,
+  path text NOT NULL,
+  status int NOT NULL,
+  rows int,
+  ip text,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS api_access_log_key_idx ON api_access_log(key_id, at DESC);
+
+-- updated_at untuk sinkronisasi bertahap (updated_since). Diisi sekali dari waktu kejadian terakhir.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'transactions' AND column_name = 'updated_at') THEN
+    ALTER TABLE transactions ADD COLUMN updated_at timestamptz;
+    UPDATE transactions SET updated_at = GREATEST(created_at, approved_at, completed_at, paid_at, rated_at, received_at, wa_sent_at);
+    ALTER TABLE transactions ALTER COLUMN updated_at SET DEFAULT now();
+    ALTER TABLE transactions ALTER COLUMN updated_at SET NOT NULL;
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS tx_updated_idx ON transactions(updated_at, id);
+CREATE INDEX IF NOT EXISTS tx_customer_nik_idx ON transactions((customer->>'nik'));
+CREATE INDEX IF NOT EXISTS customers_updated_idx ON customers(updated_at, nik);
+
+-- Setiap perubahan transaksi (langsung, lewat item, atau lewat audit log) menggeser updated_at
+-- transaksi DAN pelanggannya, sehingga CRM yang menarik "yang berubah sejak X" tidak ketinggalan.
+CREATE OR REPLACE FUNCTION crm_touch_row() RETURNS trigger AS $$
+BEGIN
+  NEW.updated_at := clock_timestamp();
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION crm_touch_customer() RETURNS trigger AS $$
+BEGIN
+  UPDATE customers SET updated_at = clock_timestamp() WHERE nik = NEW.customer->>'nik';
+  RETURN NULL;
+END $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION crm_touch_tx() RETURNS trigger AS $$
+DECLARE tid uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN tid := OLD.tx_id; ELSE tid := NEW.tx_id; END IF;
+  IF tid IS NOT NULL THEN UPDATE transactions SET updated_at = clock_timestamp() WHERE id = tid; END IF;
+  RETURN NULL;
+END $$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS crm_tx_touch ON transactions;
+CREATE TRIGGER crm_tx_touch BEFORE UPDATE ON transactions FOR EACH ROW EXECUTE FUNCTION crm_touch_row();
+DROP TRIGGER IF EXISTS crm_customer_touch ON customers;
+CREATE TRIGGER crm_customer_touch BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION crm_touch_row();
+DROP TRIGGER IF EXISTS crm_tx_customer ON transactions;
+CREATE TRIGGER crm_tx_customer AFTER INSERT OR UPDATE ON transactions FOR EACH ROW EXECUTE FUNCTION crm_touch_customer();
+DROP TRIGGER IF EXISTS crm_items_tx ON items;
+CREATE TRIGGER crm_items_tx AFTER INSERT OR UPDATE OR DELETE ON items FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();
+DROP TRIGGER IF EXISTS crm_audit_tx ON audit_log;
+CREATE TRIGGER crm_audit_tx AFTER INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();
+
+-- v7: jenis transaksi (label), status ulasan Google, dokumen bertanda tangan elektronik.
+-- jenis dari sisi pelanggan: jual = pelanggan menjual emas ke toko (alur sistem ini), beli, tukar (dicatat sebagai label).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS jenis text NOT NULL DEFAULT 'jual';
+-- Ulasan Google Maps: belum | diminta | sudah (dikonfirmasi petugas).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS google_review text NOT NULL DEFAULT 'belum';
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS google_review_requested_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS google_reviewed_at timestamptz;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_review_url text;
+
+-- Surat keterangan kepemilikan & surat persetujuan transaksi, ditandatangani pelanggan di tablet counter.
+-- content = salinan beku isi dokumen persis seperti yang ditandatangani; content_hash = SHA-256 atas
+-- isi + gambar tanda tangan, untuk membuktikan dokumen tidak diubah setelah ditandatangani.
+CREATE TABLE IF NOT EXISTS documents (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tx_id uuid NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  kind text NOT NULL,                       -- kepemilikan | persetujuan
+  no text UNIQUE NOT NULL,                  -- SKK/2026/00012, SPT/2026/00012
+  content jsonb NOT NULL,
+  signature_path text NOT NULL,
+  content_hash text NOT NULL,
+  signed_at timestamptz NOT NULL DEFAULT now(),
+  signer_ip text,
+  signer_agent text,
+  UNIQUE (tx_id, kind)
+);
+DROP TRIGGER IF EXISTS crm_documents_tx ON documents;
+CREATE TRIGGER crm_documents_tx AFTER INSERT OR UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();

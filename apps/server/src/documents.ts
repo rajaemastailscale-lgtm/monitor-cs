@@ -1,0 +1,186 @@
+// Signed documents: Surat Keterangan Kepemilikan Emas (signed when the customer agrees to the estimate)
+// and Surat Persetujuan Transaksi Jual Beli Emas (signed with the BAST, before payment). Both are signed
+// by the customer on the counter tablet.
+//
+// What makes them hold up later:
+//  - `content` is a frozen copy of exactly what the customer saw and signed (texts from @rajaemas/shared),
+//    so the document never changes even if the transaction is edited afterwards;
+//  - `content_hash` = SHA-256 over the canonical content + the signature image; the document page
+//    recomputes it and shows whether the document is still the one that was signed;
+//  - signing time, IP and device are stored with it (not shown publicly).
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  DOC_TITLE,
+  JENIS_TX_LABEL,
+  beratBersih,
+  finalPhase,
+  hargaPerGram,
+  kadar,
+  karat,
+  nilaiPhase,
+  pernyataanKepemilikan,
+  pernyataanPersetujuan,
+  terbilang,
+  totalTx,
+  type DocKind,
+  type Ownership,
+  type Transaction,
+} from '@rajaemas/shared';
+import { one } from './db.ts';
+import { env } from './env.ts';
+import { saveFile, fileUrl } from './storage.ts';
+import { sign, verify } from './auth.ts';
+
+export const docSlug = (id: string) => id + '.' + sign('dok:' + id);
+export function parseDocSlug(slug: string): string | null {
+  const i = slug.lastIndexOf('.');
+  if (i < 0) return null;
+  const id = slug.slice(0, i);
+  return verify('dok:' + id, slug.slice(i + 1)) ? id : null;
+}
+export const docUrl = (id: string) => `/dokumen/${docSlug(id)}`;
+
+/** JSON with sorted keys — jsonb does not keep key order, so the hash must not depend on it. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  if (v && typeof v === 'object')
+    return (
+      '{' +
+      Object.keys(v as object)
+        .filter((k) => (v as any)[k] !== undefined)
+        .sort()
+        .map((k) => JSON.stringify(k) + ':' + canonical((v as any)[k]))
+        .join(',') +
+      '}'
+    );
+  return JSON.stringify(v ?? null);
+}
+const sha = (b: string | Buffer) => crypto.createHash('sha256').update(b).digest('hex');
+const hashDoc = (content: unknown, sig: Buffer) => sha(canonical(content) + '\n' + sha(sig));
+
+const docNo = (kind: DocKind, txNo: string) => `${kind === 'kepemilikan' ? 'SKK' : 'SPT'}/${txNo.replace(/^RE\//, '')}`;
+
+/** Ownership form from the tablet → validated Ownership. Throws a message for the customer. */
+export function cleanOwnership(o: any): Ownership {
+  const status = o?.status === 'Milik keluarga' ? 'Milik keluarga' : o?.status === 'Milik sendiri' ? 'Milik sendiri' : null;
+  if (!status) throw new Error('Pilih status kepemilikan emas');
+  const asal = String(o?.asal ?? '').trim().slice(0, 80);
+  if (!asal) throw new Error('Pilih asal perolehan emas');
+  if (status === 'Milik sendiri') return { status, asal };
+  const pemilik = String(o?.pemilik ?? '').trim().toUpperCase().slice(0, 80);
+  const hubungan = String(o?.hubungan ?? '').trim().slice(0, 40);
+  if (pemilik.length < 3) throw new Error('Isi nama pemilik emas');
+  if (!hubungan) throw new Error('Pilih hubungan Anda dengan pemilik');
+  return { status, pemilik, hubungan, asal };
+}
+
+function parties(tx: Transaction) {
+  return {
+    gerai: { nama: tx.branch.nama, alamat: tx.branch.alamat },
+    petugas: tx.staff.nama,
+    pihak: { nama: tx.customer.nama, nik: tx.customer.nik, tgl_lahir: tx.customer.tglLahir ?? null, hp: tx.customer.hp || null },
+  };
+}
+
+export function kepemilikanContent(tx: Transaction, own: Ownership) {
+  return {
+    kind: 'kepemilikan',
+    title: DOC_TITLE.kepemilikan,
+    no: docNo('kepemilikan', tx.no),
+    tx_no: tx.no,
+    ...parties(tx),
+    kepemilikan: own,
+    // Items as weighed and tested in the first check (before the customer agreed to sell).
+    items: tx.items.map((it) => ({
+      no: it.no,
+      jenis: it.jenis,
+      nama: it.nama,
+      kondisi: it.kondisi,
+      berat_kotor: it.awal.berat,
+      non_emas: it.awal.nonEmas ?? 0,
+      berat_bersih: beratBersih(it.awal),
+      kadar: kadar(it.awal),
+    })),
+    pernyataan: pernyataanKepemilikan(own),
+  };
+}
+
+export function persetujuanContent(tx: Transaction, bank: { bank: string; norek: string; atasNama: string }, kepemilikanNo: string | null) {
+  const total = totalTx(tx, 'final');
+  return {
+    kind: 'persetujuan',
+    title: DOC_TITLE.persetujuan,
+    no: docNo('persetujuan', tx.no),
+    tx_no: tx.no,
+    jenis_transaksi: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
+    ...parties(tx),
+    harga_murni: tx.hargaMurni,
+    items: tx.items.map((it) => {
+      const p = finalPhase(it);
+      const k = kadar(p);
+      return {
+        no: it.no,
+        jenis: it.jenis,
+        nama: it.nama,
+        kondisi: it.kondisi,
+        berat_kotor: p.berat,
+        non_emas: p.nonEmas ?? 0,
+        berat_bersih: beratBersih(p),
+        kadar: k,
+        karat: karat(k),
+        harga_per_gram: hargaPerGram(p, tx.hargaMurni),
+        nilai: nilaiPhase(p, tx.hargaMurni),
+      };
+    }),
+    total,
+    terbilang: terbilang(total) + ' rupiah',
+    rekening: { bank: bank.bank, norek: bank.norek, atas_nama: bank.atasNama },
+    kepemilikan_no: kepemilikanNo,
+    pernyataan: pernyataanPersetujuan(kepemilikanNo),
+  };
+}
+
+/**
+ * Saves the signature + the frozen document. One document of each kind per transaction:
+ * a second signature of the same kind is refused. Returns the stored signature path.
+ */
+export async function createDocument(
+  txId: string,
+  content: { kind: string; no: string },
+  signaturePng: Buffer,
+  meta: { ip?: string; agent?: string },
+): Promise<{ id: string; no: string; signaturePath: string }> {
+  const signaturePath = await saveFile('ttd', signaturePng, 'png');
+  const row = await one<{ id: string }>(
+    `INSERT INTO documents (tx_id, kind, no, content, signature_path, content_hash, signer_ip, signer_agent)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (tx_id, kind) DO NOTHING RETURNING id`,
+    [txId, content.kind, content.no, JSON.stringify(content), signaturePath, hashDoc(content, signaturePng), meta.ip ?? null, meta.agent?.slice(0, 300) ?? null],
+  );
+  if (!row) throw new Error('Dokumen ini sudah ditandatangani');
+  return { id: row.id, no: content.no, signaturePath };
+}
+
+/** Public view of a document + whether its content and signature still match the hash made at signing. */
+export async function loadDocument(id: string) {
+  const d = await one('SELECT * FROM documents WHERE id = $1', [id]);
+  if (!d) return null;
+  let verified = false;
+  try {
+    const sig = await fs.readFile(path.join(env.storageDir, d.signature_path));
+    verified = hashDoc(d.content, sig) === d.content_hash;
+  } catch {
+    verified = false;
+  }
+  return {
+    id: d.id,
+    kind: d.kind as DocKind,
+    no: d.no,
+    content: d.content,
+    signatureUrl: fileUrl(d.signature_path),
+    signedAt: d.signed_at.toISOString(),
+    contentHash: d.content_hash,
+    verified,
+  };
+}

@@ -1,0 +1,631 @@
+# API CRM — Raja Emas Indonesia
+
+Panduan untuk tim CRM yang ingin menarik data pelanggan yang datang ke toko Raja Emas, beserta setiap kunjungannya.
+
+| | |
+|---|---|
+| **Versi** | 1.1.0 |
+| **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/crm/v1` |
+| **Spesifikasi mesin** | [`/api/crm/v1/openapi.yaml`](https://monitor-cs.rajaemas.cloud/api/crm/v1/openapi.yaml) (OpenAPI 3.0). Bisa diimpor ke Postman, Insomnia, atau generator klien. |
+| **Sifat** | Hanya baca (GET). API ini tidak bisa mengubah data toko. |
+| **Format** | JSON UTF-8 |
+
+---
+
+## 1. Gambaran singkat
+
+Setiap orang yang menjual emas di counter tercatat sebagai satu **pelanggan**. Kunci unik pelanggan adalah **NIK KTP** (16 digit). Setiap kali pelanggan dilayani di counter, tercatat satu **kunjungan**, yaitu satu transaksi dengan satu nota. Kunjungan dihitung meskipun pelanggan batal menjual.
+
+```
+Pelanggan (NIK) ──< Kunjungan / transaksi (id, nomor nota) ──< Item emas ──< Titik uji XRF
+```
+
+| Data | Endpoint | Kunci unik untuk upsert |
+|---|---|---|
+| Pelanggan: profil dan ringkasan statistik | `GET /customers` | `nik` |
+| Kunjungan: transaksi lengkap dengan item, berat, kadar, dan nilai | `GET /visits` | `id` (UUID) |
+| Cabang | `GET /branches` | `id` |
+
+**Jaminan ketepatan data:**
+
+- **Angka sama dengan dokumen pelanggan.** Berat, kadar, karat, dan nilai dihitung dengan fungsi yang sama dengan nota dan laporan uji yang diterima pelanggan.
+- **Nilai yang dibayarkan diambil apa adanya.** `nota_total` adalah angka yang dikunci saat pelanggan menandatangani BAST, bukan hasil hitung ulang.
+- **Titik XRF yang dibatalkan petugas tidak dihitung.** Pembatalan titik tetap tercatat di audit toko.
+- **Tidak ada data yang dihapus.** Transaksi batal tetap ada dengan `status: "batal"`, jadi CRM tidak perlu menangani penghapusan.
+
+---
+
+## 2. Mendapatkan kunci API
+
+Kunci dibuat oleh **admin Raja Emas**, bukan oleh tim CRM.
+
+1. Admin login ke `https://monitor-cs.rajaemas.cloud/admin`.
+2. Buka **Pengaturan**, cari kartu **Integrasi CRM · kunci API**.
+3. Isi nama kunci, misalnya `CRM — Tim Marketing`. Centang **Hanya cabang ini** bila CRM hanya boleh melihat satu cabang.
+4. Tekan **Buat kunci**. Kunci (berawalan `re_crm_…`) **hanya ditampilkan sekali**. Salin, lalu kirim ke tim CRM lewat saluran yang aman, misalnya password manager. Jangan kirim lewat grup chat.
+5. Di kartu yang sama admin bisa melihat kapan setiap kunci terakhir dipakai dan berapa permintaannya. Admin juga bisa **mencabut** kunci; setelah dicabut, kunci langsung ditolak.
+
+> **Saran:** buat satu kunci untuk setiap sistem atau lingkungan (produksi CRM, staging CRM). Kunci yang bocor cukup dicabut satu, tanpa mengganggu sistem lain.
+
+Kunci disimpan di server toko hanya dalam bentuk hash. Bila kunci hilang, buat kunci baru dan cabut yang lama.
+
+---
+
+## 3. Autentikasi
+
+Kirim kunci di header setiap permintaan:
+
+```http
+Authorization: Bearer re_crm_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+```
+
+Header alternatif: `X-API-Key: re_crm_…`.
+
+**Cek koneksi:**
+
+```bash
+curl -s https://monitor-cs.rajaemas.cloud/api/crm/v1/me \
+  -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+```
+
+```json
+{
+  "key": { "id": "2f89efd3-…", "name": "CRM — Tim Marketing" },
+  "scope": { "branch": null, "all_branches": true },
+  "api_version": "1.0.0",
+  "server_time": "2026-11-27T16:58:08.154Z",
+  "rate_limit_per_minute": 300
+}
+```
+
+Simpan kunci di secret manager atau variabel lingkungan. Jangan masukkan ke kode, repositori, atau aplikasi di sisi browser/ponsel. API ini hanya untuk dipanggil dari server CRM.
+
+---
+
+## 4. Aturan umum
+
+| Hal | Aturan |
+|---|---|
+| Waktu | ISO 8601 **UTC** (akhiran `Z`), contoh `2026-11-27T03:15:00.000Z`. Toko beroperasi di WIB (UTC+7), jadi konversi saat ditampilkan. Parameter waktu boleh memakai zona apa pun, misalnya `2026-11-01T00:00:00+07:00`. Tanda `+` harus di-URL-encode menjadi `%2B`. |
+| Tanggal lahir | `YYYY-MM-DD` |
+| Uang | Rupiah utuh (integer), tanpa desimal |
+| Berat | Gram, 2 desimal (emas murni 3 desimal) |
+| Kadar | Persen emas (Au), 2 desimal. `75.12` berarti 75,12% |
+| Nilai kosong | `null`, artinya belum diukur atau belum terjadi. Field tidak pernah dihilangkan. |
+| Nama | Huruf besar, sesuai KTP |
+| Nomor HP | `phone` berisi nomor seperti diketik petugas. `phone_e164` berisi format internasional `+62…` dan disarankan sebagai kunci WhatsApp. |
+| Field baru | Bisa ditambahkan di versi 1.x tanpa pemberitahuan. Abaikan field yang tidak dikenal. Field tidak akan dihapus atau diganti artinya tanpa versi baru (`/v2`). |
+
+---
+
+## 5. Pola sinkronisasi (disarankan)
+
+API dirancang untuk **tarikan bertahap**: tarik semua data sekali, lalu setiap beberapa menit tarik hanya yang berubah.
+
+### 5.1 Tarikan awal
+
+```
+GET /customers?limit=200
+→ { data: [...], has_more: true,  next_cursor: "abc", next_updated_since: null }
+GET /customers?limit=200&cursor=abc
+→ { data: [...], has_more: true,  next_cursor: "def", next_updated_since: null }
+GET /customers?limit=200&cursor=def
+→ { data: [...], has_more: false, next_cursor: null,  next_updated_since: "2026-11-27T09:00:00.000Z" }
+```
+
+Ulangi selama `has_more` bernilai `true`, dengan mengirim `cursor` = `next_cursor`. Di halaman terakhir, **simpan `next_updated_since`**.
+
+### 5.2 Tarikan berikutnya (misalnya tiap 5–15 menit)
+
+```
+GET /customers?updated_since=2026-11-27T09:00:00.000Z&limit=200
+```
+
+Lanjutkan dengan `cursor` sampai `has_more` = `false`, lalu simpan lagi `next_updated_since` yang baru.
+
+### 5.3 Aturan penting
+
+1. **Selalu upsert.** Insert bila belum ada, update bila sudah ada, berdasarkan `nik` (pelanggan) atau `id` (kunjungan). Data yang sama **bisa muncul lebih dari sekali**, karena `next_updated_since` sengaja mundur 60 detik agar tidak ada data yang terlewat.
+2. **Kirim parameter yang sama** saat memakai `cursor`. Hanya `cursor` yang berganti.
+3. **Data yang berubah muncul lagi.** Contohnya pelanggan memberi rating, transfer dikirim, atau nota terkirim lewat WhatsApp. Data itu muncul lagi di tarikan berikutnya dengan nilai terbaru.
+4. **Pelanggan ikut berubah bila kunjungannya berubah.** Status, pembayaran, dan rating kunjungan ikut menggeser `updated_at` pelanggan, sehingga `stats` di CRM selalu terbaru meskipun CRM hanya menarik `/customers`.
+5. **Kunjungan yang masih berjalan akan berubah lagi.** Kunjungan berstatus `aktif` (pelanggan masih di counter) masih bisa berubah. Simpan saja; versi finalnya akan datang di tarikan berikutnya.
+
+### 5.4 Mana yang ditarik?
+
+| Kebutuhan CRM | Tarik |
+|---|---|
+| Profil dan segmentasi pelanggan (frekuensi, nilai, kanal akuisisi, rating) | `/customers` saja. Bagian `stats` sudah berisi ringkasan. |
+| Riwayat transaksi per pelanggan, detail item emas | `/customers` **dan** `/visits`, lalu tautkan lewat `visits[].customer_nik` |
+| Satu pelanggan (misalnya saat CS CRM membuka profil) | `GET /customers/{nik}?include=visits` |
+
+---
+
+## 6. Endpoint
+
+### 6.1 `GET /me`
+
+Informasi kunci yang dipakai dan jam server. Pakai untuk cek koneksi atau health check.
+
+### 6.2 `GET /branches`
+
+Daftar cabang. Kunci yang dibatasi satu cabang hanya melihat cabang itu.
+
+```json
+{
+  "data": [
+    {
+      "id": "50cedffb-efc4-49cc-ad55-98e5b278ae8f",
+      "code": "PST",
+      "name": "RAJA EMAS - PUSAT",
+      "address": "Jl. …",
+      "gold_price_per_gram": 2050000,
+      "gold_price_updated_at": "2026-11-27T06:14:42.329Z",
+      "counter_count": 1
+    }
+  ]
+}
+```
+
+### 6.3 `GET /customers`
+
+Daftar pelanggan, diurutkan dari yang paling lama berubah (`updated_at` naik, lalu `nik`).
+
+| Parameter | Tipe | Keterangan |
+|---|---|---|
+| `updated_since` | waktu | Hanya pelanggan yang berubah pada atau sesudah waktu ini (inklusif) |
+| `cursor` | teks | `next_cursor` dari halaman sebelumnya |
+| `limit` | 1–200 | Default 100 |
+| `nik` | teks | Cari satu NIK |
+| `phone` | teks | Cari nomor HP dalam format apa pun (`0812…`, `+62 812-…`, `62812…`) |
+
+Contoh: `GET /customers?updated_since=2026-11-01T00:00:00%2B07:00&limit=200`
+
+```json
+{
+  "data": [
+    {
+      "nik": "3171012345678901",
+      "name": "SITI RAHAYU",
+      "birth_date": "1990-05-17",
+      "phone": "081234567890",
+      "phone_e164": "+6281234567890",
+      "identity": {
+        "verified": true,
+        "verified_at": "2026-11-24T03:12:10.000Z",
+        "reference": "IDV-20261124-0001"
+      },
+      "first_visit_at": "2026-11-24T03:10:00.000Z",
+      "last_visit_at": "2026-11-26T07:45:00.000Z",
+      "first_branch": { "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" },
+      "last_branch":  { "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" },
+      "branches_visited": [{ "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" }],
+      "last_staff": { "id": "0a9d…", "name": "CS SATU" },
+      "acquisition_source": "Instagram",
+      "stats": {
+        "visit_count": 2,
+        "sold_count": 1,
+        "cancelled_by_customer_count": 1,
+        "cancelled_count": 0,
+        "in_progress_count": 0,
+        "sold_item_count": 2,
+        "sold_net_weight_g": 14.98,
+        "sold_fine_gold_g": 13.731,
+        "sold_value": 27461020,
+        "paid_value": 27461020,
+        "average_rating": 5,
+        "rating_count": 1,
+        "last_sold_at": "2026-11-24T03:10:00.000Z",
+        "visit_count_by_type": { "jual": 2, "beli": 0, "tukar": 0 }
+      },
+      "review": {
+        "rated_on_tablet": true,
+        "google_reviewed": true,
+        "google_review_requested": true,
+        "last_google_reviewed_at": "2026-11-24T05:10:00.000Z"
+      },
+      "created_at": "2026-11-24T03:10:00.000Z",
+      "updated_at": "2026-11-27T16:58:22.285Z"
+    }
+  ],
+  "has_more": false,
+  "next_cursor": null,
+  "next_updated_since": "2026-11-27T16:57:38.662Z"
+}
+```
+
+### 6.4 `GET /customers/{nik}`
+
+Satu pelanggan. Tambahkan `?include=visits` untuk menyertakan semua kunjungannya secara lengkap (format sama dengan 6.5) di field `visits`. Respons `404` bila NIK tidak ada, atau bila pelanggan tidak pernah datang ke cabang yang diizinkan kunci.
+
+### 6.5 `GET /visits`
+
+Daftar kunjungan (transaksi), diurutkan `updated_at` naik lalu `id`.
+
+| Parameter | Tipe | Keterangan |
+|---|---|---|
+| `updated_since` | waktu | Hanya yang berubah pada atau sesudah waktu ini |
+| `cursor` | teks | `next_cursor` dari halaman sebelumnya |
+| `limit` | 1–100 | Default 50. Kunjungan lebih besar karena berisi item dan titik XRF. |
+| `status` | teks | Satu atau beberapa, dipisah koma: `aktif`, `batal`, `menunggu_pembayaran`, `dibayar`, `lunas` |
+| `branch` | teks | Kode cabang (`PST`) atau id cabang |
+| `customer_nik` | teks | Kunjungan satu pelanggan |
+| `type` | teks | Jenis transaksi: `jual`, `beli`, `tukar` |
+| `created_from` / `created_to` | waktu | Rentang waktu mulai dilayani, `[from, to)` |
+
+Contoh satu kunjungan (dipotong pada item kedua):
+
+```json
+{
+  "id": "6da4b0c2-f52e-4c32-9a51-1f0f6f1d2b7e",
+  "number": "RE/2026/00012",
+  "customer_nik": "3171012345678901",
+  "customer_snapshot": {
+    "name": "SITI RAHAYU",
+    "phone": "081234567890",
+    "phone_e164": "+6281234567890",
+    "birth_date": "1990-05-17"
+  },
+  "branch": { "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" },
+  "counter": { "id": "8b1e…", "name": "Counter 1" },
+  "staff": { "id": "0a9d…", "name": "CS SATU" },
+  "transaction_type": "jual",
+  "transaction_type_label": "Jual (buyback)",
+  "status": "lunas",
+  "status_label": "Selesai",
+  "step": "selesai",
+  "step_label": "Selesai",
+  "outcome": "sold",
+  "cancel_reason": null,
+  "gold_price_per_gram": 2000000,
+  "survey": { "source": "Instagram", "ownership": "Milik sendiri", "declared_item_count": 2 },
+  "identity_check": {
+    "result": "verified",
+    "reference": "IDV-20261124-0001",
+    "checked_at": "2026-11-24T03:00:00.000Z",
+    "reused_from_previous_visit": false,
+    "override_reason": null
+  },
+  "ownership": { "status": "Milik sendiri", "owner_name": null, "relationship": null, "acquired_from": "Beli di toko emas" },
+  "documents": [
+    { "kind": "kepemilikan", "title": "Surat Keterangan Kepemilikan Emas", "number": "SKK/2026/00012",
+      "url": "https://monitor-cs.rajaemas.cloud/dokumen/…", "signed_at": "2026-11-24T03:20:00.000Z", "content_hash": "5f1c…" },
+    { "kind": "persetujuan", "title": "Surat Persetujuan Transaksi Jual Beli Emas", "number": "SPT/2026/00012",
+      "url": "https://monitor-cs.rajaemas.cloud/dokumen/…", "signed_at": "2026-11-24T03:30:00.000Z", "content_hash": "a93e…" }
+  ],
+  "items": [
+    {
+      "id": "48199b11-…",
+      "no": 1,
+      "type": "Perhiasan",
+      "name": "Cincin",
+      "condition": "Baik",
+      "report_code": "RPT-…",
+      "report_url": "https://monitor-cs.rajaemas.cloud/laporan/48199b11-….xxxx",
+      "final_phase": "validasi",
+      "final": {
+        "gross_weight_g": 5.18,
+        "weight_source": "kamera",
+        "non_gold_weight_g": 0.2,
+        "net_weight_g": 4.98,
+        "purity_au_pct": 74.95,
+        "karat": 17,
+        "fine_gold_g": 3.733,
+        "price_per_gram": 1499000,
+        "value": 7465020,
+        "xrf_points": [
+          { "au_pct": 75.0, "elements": { "Au": 75.0, "Ag": 12.1, "Cu": 12.9 }, "measured_at": "2026-11-24T03:30:00.000Z" },
+          { "au_pct": 74.9, "elements": { "Au": 74.9 }, "measured_at": "2026-11-24T03:31:00.000Z" }
+        ],
+        "tray_photo_url": "https://monitor-cs.rajaemas.cloud/files/…",
+        "scale_photo_url": "https://monitor-cs.rajaemas.cloud/files/…"
+      },
+      "initial":    { "…": "format sama dengan final, hasil tahap awal (estimasi)" },
+      "validation": { "…": "format sama dengan final, hasil tahap validasi" }
+    }
+  ],
+  "totals": {
+    "item_count": 2,
+    "net_weight_g": 14.98,
+    "fine_gold_g": 13.731,
+    "estimate_value": 27516000,
+    "final_value": 27461020,
+    "nota_total": 27461020
+  },
+  "payout": { "bank": "BCA", "account_last4": "7890", "account_holder": "SITI RAHAYU" },
+  "rating": 5,
+  "rating_comment": "Pelayanan cepat",
+  "google_review": { "status": "sudah", "status_label": "Sudah mengulas", "requested_at": "2026-11-24T03:46:00.000Z", "reviewed_at": "2026-11-24T05:10:00.000Z" },
+  "nota_url": "https://monitor-cs.rajaemas.cloud/nota/6da4b0c2-….xxxx",
+  "created_at": "2026-11-24T03:10:00.000Z",
+  "approved_at": "2026-11-24T03:20:00.000Z",
+  "signed_at": "2026-11-24T03:30:00.000Z",
+  "paid_at": "2026-11-24T03:40:00.000Z",
+  "received_at": "2026-11-24T03:45:00.000Z",
+  "completed_at": "2026-11-24T03:45:00.000Z",
+  "cancelled_at": null,
+  "whatsapp_sent_at": "2026-11-24T03:45:05.000Z",
+  "updated_at": "2026-11-27T16:58:22.285Z"
+}
+```
+
+### 6.6 `GET /visits/{id}`
+
+Satu kunjungan. `{id}` boleh berupa salah satu:
+- UUID kunjungan, atau
+- nomor nota dengan `/` diganti `-`, misalnya `RE-2026-00012` untuk nota `RE/2026/00012`.
+
+---
+
+## 7. Kamus data
+
+### 7.1 Pelanggan
+
+| Field | Arti |
+|---|---|
+| `nik` | NIK KTP, kunci unik pelanggan |
+| `name` | Nama sesuai KTP. Bila identitas terverifikasi, nama mengikuti data kependudukan dan tidak berubah meskipun petugas mengetik berbeda. |
+| `birth_date` | Tanggal lahir (bisa `null` untuk data lama) |
+| `phone`, `phone_e164` | Nomor HP terakhir yang diberikan pelanggan |
+| `identity.verified` | `true` bila NIK, nama, dan tanggal lahir sudah dicocokkan ke data kependudukan (Dukcapil) |
+| `first_visit_at` / `last_visit_at` | Kunjungan pertama dan terakhir, termasuk yang batal |
+| `branches_visited` | Semua cabang yang pernah dikunjungi |
+| `last_staff` | Petugas CS yang terakhir melayani |
+| `acquisition_source` | Jawaban survei "tahu Raja Emas dari mana" yang pertama kali diisi: `Kebetulan lewat`, `Dari keluarga/teman`, `Instagram`, `TikTok`, `Google Maps`, `Lainnya` |
+| `stats.visit_count` | Semua kunjungan |
+| `stats.sold_count` | Kunjungan yang berakhir jual (nota terbit) |
+| `stats.cancelled_by_customer_count` | Pelanggan menolak estimasi harga |
+| `stats.cancelled_count` | Dibatalkan petugas, misalnya pelanggan pergi |
+| `stats.sold_value` | Total nilai nota, termasuk yang menunggu transfer |
+| `stats.paid_value` | Total yang **sudah ditransfer** ke pelanggan |
+| `stats.sold_net_weight_g` / `sold_fine_gold_g` | Total berat bersih dan emas murni yang dijual |
+| `stats.average_rating` | Rata-rata bintang 1–5 yang diberikan pelanggan di tablet |
+| `stats.visit_count_by_type` | Jumlah kunjungan per jenis transaksi (`jual`, `beli`, `tukar`) |
+| `review.rated_on_tablet` | Pernah memberi bintang di tablet |
+| `review.google_reviewed` | Petugas sudah mengonfirmasi pelanggan mengulas di Google Maps |
+| `review.google_review_requested` | Pelanggan sudah pernah diminta mengulas (link WA atau QR) |
+
+> Kunci yang dibatasi satu cabang: `stats` dan daftar kunjungan **hanya dihitung dari cabang itu**.
+
+### 7.2 Status kunjungan
+
+```
+aktif ──(pelanggan tanda tangan BAST)──> menunggu_pembayaran ──(bukti transfer diunggah)──> dibayar ──(pelanggan tanda tangan terima dana)──> lunas
+  └──(menolak estimasi / dibatalkan petugas)──> batal
+```
+
+| `status` | `status_label` | Arti |
+|---|---|---|
+| `aktif` | Aktif | Pelanggan sedang dilayani di counter |
+| `menunggu_pembayaran` | Menunggu pembayaran | BAST sudah ditandatangani, nota terbit, dana belum ditransfer |
+| `dibayar` | Menunggu tanda terima | Dana sudah ditransfer |
+| `lunas` | Selesai | Pelanggan menandatangani tanda terima dana |
+| `batal` | Batal | Tidak jadi jual |
+
+`outcome` menyederhanakannya untuk CRM:
+
+| `outcome` | Kapan |
+|---|---|
+| `sold` | `menunggu_pembayaran`, `dibayar`, atau `lunas` |
+| `cancelled_by_customer` | Pelanggan menekan "tidak jadi jual" pada estimasi harga |
+| `cancelled` | Dibatalkan petugas. Alasannya ada di `cancel_reason`. |
+| `in_progress` | Masih `aktif` |
+
+`step` adalah tahap layar saat ini: `welcome` → `cek` (cek emas) → `persetujuan` → `validasi` → `tinjau` → `pembayaran` → `tanda_terima` → `selesai`.
+
+### 7.3 Item dan cara menghitung nilai
+
+Setiap item diukur dalam dua tahap:
+- **awal** (`initial`): estimasi yang ditunjukkan ke pelanggan sebelum ia setuju.
+- **validasi** (`validation`): pengukuran ulang sebelum BAST.
+
+`final` adalah tahap yang dipakai untuk harga. Nilainya **validasi** bila validasi sudah punya berat dan titik XRF, selain itu **awal**. Tahap yang dipakai tertulis di `final_phase`.
+
+| Field | Rumus |
+|---|---|
+| `net_weight_g` | `gross_weight_g − non_gold_weight_g` (tidak kurang dari 0), dibulatkan 2 desimal |
+| `purity_au_pct` | Rata-rata `au_pct` semua titik XRF tahap itu, dibulatkan 2 desimal |
+| `karat` | `floor(kadar × 24 ÷ 100)`; kadar ≥ 99% dianggap 24K |
+| `fine_gold_g` | `net_weight_g × purity_au_pct ÷ 100` |
+| `price_per_gram` | `round(purity_au_pct ÷ 100 × gold_price_per_gram)` |
+| `value` | `round(net_weight_g × purity_au_pct ÷ 100 × gold_price_per_gram)` |
+
+Total kunjungan:
+- `estimate_value`: jumlah `value` tahap awal, yaitu estimasi yang disetujui pelanggan.
+- `final_value`: jumlah `value` final.
+- `nota_total`: jumlah di nota yang dibayarkan, dikunci saat BAST ditandatangani. **Pakai `nota_total` untuk nilai transaksi di CRM.**
+
+`gold_price_per_gram` adalah harga emas murni (24K) **saat kunjungan dibuat**. Harga yang berubah setelahnya tidak memengaruhi kunjungan itu.
+
+### 7.4 Jenis transaksi, ulasan, dan kepemilikan
+
+| Field | Arti |
+|---|---|
+| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback, alur utama aplikasi ini), `beli` = pelanggan membeli emas, `tukar` = tukar tambah. Dipilih petugas saat membuat transaksi dan bisa dikoreksi. Untuk `beli` dan `tukar`, rincian penjualan tetap ada di sistem kasir. |
+| `google_review.status` | `belum` (belum diminta), `diminta` (link sudah dikirim lewat WA atau ditandai petugas), `sudah` (petugas mengonfirmasi pelanggan sudah mengulas di Google Maps). Konfirmasi dilakukan manual oleh petugas, karena Google tidak memberi tahu siapa yang mengulas. |
+| `rating`, `rating_comment` | Penilaian bintang 1–5 di tablet pelanggan |
+| `ownership` | Isi Surat Keterangan Kepemilikan: `status` (`Milik sendiri` / `Milik keluarga`), `owner_name` dan `relationship` bila milik keluarga, `acquired_from` (`Beli di toko emas`, `Warisan`, `Hadiah / pemberian`, `Mas kawin`, `Lainnya`) |
+
+### 7.5 Dokumen bertanda tangan
+
+Setiap transaksi jual menghasilkan dua dokumen yang ditandatangani pelanggan di tablet counter:
+
+| `kind` | Dokumen | Ditandatangani saat |
+|---|---|---|
+| `kepemilikan` | Surat Keterangan Kepemilikan Emas (`SKK/…`) | Pelanggan menyetujui estimasi harga |
+| `persetujuan` | Surat Persetujuan Transaksi Jual Beli Emas (`SPT/…`) | Pelanggan menandatangani BAST dan mengisi rekening |
+
+`documents[].url` membuka halaman dokumen yang bisa dicetak atau disimpan ke PDF. Isinya adalah salinan beku dari yang ditandatangani. `content_hash` (SHA-256 atas isi dan gambar tanda tangan) ditampilkan juga di halaman dokumen, bersama status **Dokumen asli** bila isi dan tanda tangan masih sama persis. Simpan `number`, `url`, dan `content_hash` di CRM sebagai rujukan.
+
+### 7.6 Identitas dan pembayaran
+
+| Field | Arti |
+|---|---|
+| `identity_check.result` | `verified` = cocok dengan data kependudukan. `override` = layanan verifikasi sedang tidak tersedia, dan petugas melanjutkan dengan alasan di `override_reason`. |
+| `identity_check.reused_from_previous_visit` | `true` = pelanggan sudah terverifikasi di kunjungan sebelumnya, sehingga tidak diverifikasi ulang |
+| `payout` | Bank tujuan transfer. Nomor rekening **hanya 4 digit terakhir** (`account_last4`), untuk keamanan. |
+
+### 7.7 Tautan
+
+`nota_url`, `report_url`, dan foto (`*_photo_url`) adalah tautan publik tidak tertebak yang sama dengan yang diterima pelanggan lewat WhatsApp. **Simpan tautannya saja, jangan unduh massal.** Foto KTP **tidak** tersedia lewat API.
+
+---
+
+## 8. Error
+
+Semua error memiliki bentuk yang sama:
+
+```json
+{ "error": { "code": "invalid_parameter", "message": "limit harus bilangan 1–200" } }
+```
+
+| HTTP | `code` | Arti dan tindakan |
+|---|---|---|
+| 400 | `invalid_parameter` | Parameter salah format. Baca `message`. |
+| 400 | `invalid_cursor` | `cursor` rusak. Pakai `next_cursor` apa adanya, atau ulangi dari `updated_since` terakhir. |
+| 401 | `unauthorized` | Kunci tidak dikirim atau salah |
+| 401 | `key_revoked` | Kunci sudah dicabut admin. Minta kunci baru. |
+| 404 | `not_found` | Data atau endpoint tidak ada, atau di luar cabang kunci |
+| 429 | `rate_limited` | Lebih dari **300 permintaan per menit**. Tunggu sesuai header `Retry-After` (detik). |
+| 5xx | `server_error` | Gangguan server. Ulangi dengan jeda bertahap (5 s, 15 s, 60 s, …). |
+
+Setiap respons membawa header `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (epoch detik), dan `X-API-Version`.
+
+---
+
+## 9. Contoh kode
+
+### 9.1 cURL
+
+```bash
+export RAJAEMAS_CRM_KEY='re_crm_…'
+BASE=https://monitor-cs.rajaemas.cloud/api/crm/v1
+
+# Pelanggan yang berubah sejak 1 Nov 2026 (WIB)
+curl -s "$BASE/customers?updated_since=2026-11-01T00:00:00%2B07:00&limit=200" \
+  -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+
+# Satu pelanggan dengan seluruh kunjungannya
+curl -s "$BASE/customers/3171012345678901?include=visits" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+
+# Cari dari nomor WhatsApp
+curl -s "$BASE/customers?phone=%2B6281234567890" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+
+# Transaksi selesai hari ini
+curl -s "$BASE/visits?status=lunas&created_from=2026-11-27T00:00:00%2B07:00" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+```
+
+### 9.2 Node.js (18+): sinkronisasi bertahap
+
+```js
+const BASE = 'https://monitor-cs.rajaemas.cloud/api/crm/v1';
+const KEY = process.env.RAJAEMAS_CRM_KEY;
+
+async function get(path, params) {
+  const url = new URL(BASE + path);
+  for (const [k, v] of Object.entries(params)) if (v != null) url.searchParams.set(k, v);
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${KEY}` } });
+    if (res.status === 429 || res.status >= 500) {
+      const wait = Number(res.headers.get('retry-after')) || Math.min(60, 5 * 2 ** attempt);
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      continue;
+    }
+    const body = await res.json();
+    if (!res.ok) throw new Error(`${body.error.code}: ${body.error.message}`);
+    return body;
+  }
+}
+
+/** Tarik semua yang berubah sejak `since` (null = tarikan awal). Mengembalikan since berikutnya. */
+async function sync(resource, since, upsert) {
+  let cursor = null;
+  for (;;) {
+    const page = await get(`/${resource}`, { updated_since: since, cursor, limit: resource === 'visits' ? 100 : 200 });
+    for (const row of page.data) await upsert(row); // upsert berdasarkan nik / id
+    if (!page.has_more) return page.next_updated_since; // simpan untuk tarikan berikutnya
+    cursor = page.next_cursor;
+  }
+}
+
+// contoh: since disimpan di database CRM
+let since = await db.getSetting('rajaemas_customers_since'); // null pertama kali
+since = await sync('customers', since, (c) => db.customers.upsert({ nik: c.nik }, c));
+await db.setSetting('rajaemas_customers_since', since);
+```
+
+### 9.3 Python 3
+
+```python
+import os, time, requests
+
+BASE = "https://monitor-cs.rajaemas.cloud/api/crm/v1"
+S = requests.Session()
+S.headers["Authorization"] = f"Bearer {os.environ['RAJAEMAS_CRM_KEY']}"
+
+def get(path, **params):
+    for attempt in range(8):
+        r = S.get(BASE + path, params={k: v for k, v in params.items() if v is not None}, timeout=60)
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(int(r.headers.get("Retry-After", 0)) or min(60, 5 * 2 ** attempt))
+            continue
+        body = r.json()
+        if not r.ok:
+            raise RuntimeError(f"{body['error']['code']}: {body['error']['message']}")
+        return body
+    raise RuntimeError("server tidak merespons")
+
+def sync(resource, since, upsert):
+    cursor = None
+    while True:
+        page = get(f"/{resource}", updated_since=since, cursor=cursor, limit=100 if resource == "visits" else 200)
+        for row in page["data"]:
+            upsert(row)                      # upsert by nik / id
+        if not page["has_more"]:
+            return page["next_updated_since"]  # simpan
+        cursor = page["next_cursor"]
+```
+
+---
+
+## 10. Keamanan dan data pribadi (UU PDP)
+
+API ini mengeluarkan **data pribadi**: NIK, nama, tanggal lahir, dan nomor HP. Tim CRM wajib:
+
+1. **Menyimpan kunci API dengan aman** dan memanggil API hanya dari server, lewat HTTPS.
+2. **Membatasi akses** NIK dan tanggal lahir di CRM hanya untuk petugas yang perlu.
+3. **Memperhatikan persetujuan pemasaran.** Aplikasi toko **belum mencatat persetujuan pemasaran** pelanggan. Nomor HP diberikan untuk keperluan transaksi (nota WhatsApp). Sebelum mengirim promosi, CRM harus meminta dan mencatat persetujuan pelanggan sendiri.
+4. **Melapor ke admin Raja Emas** bila kunci bocor, agar kunci segera dicabut.
+
+Server toko mencatat setiap permintaan ke API ini (kunci, endpoint, waktu, IP, jumlah baris) sebagai jejak audit akses data pribadi.
+
+---
+
+## 11. FAQ
+
+**Kenapa pelanggan yang sama muncul lagi padahal datanya tidak berubah?**
+`next_updated_since` sengaja mundur 60 detik agar data yang tersimpan bersamaan dengan tarikan tidak terlewat. Upsert membuat duplikat ini tidak berpengaruh.
+
+**Pelanggan punya NIK tapi `visit_count` = 0?**
+Identitasnya sudah diverifikasi di counter, tetapi transaksinya tidak sempat dibuat. Pelanggan seperti ini tetap tercatat datang ke toko.
+
+**Nama di `customer_snapshot` berbeda dengan `name` pelanggan?**
+`customer_snapshot` adalah data saat kunjungan itu. `name` pelanggan adalah data terkini; untuk pelanggan terverifikasi, nama mengikuti data kependudukan.
+
+**Bagaimana mendapatkan transaksi per hari untuk laporan?**
+`GET /visits?status=menunggu_pembayaran,dibayar,lunas&created_from=…&created_to=…`, lalu jumlahkan `totals.nota_total`.
+
+**Seberapa sering boleh menarik?**
+Setiap 5–15 menit sudah cukup untuk CRM. Batasnya 300 permintaan per menit per kunci.
+
+**Ada webhook (data dikirim otomatis ke CRM)?**
+Belum ada di versi 1.0. Bila dibutuhkan, hubungi tim Raja Emas.
+
+---
+
+## 12. Riwayat versi
+
+| Versi | Tanggal | Perubahan |
+|---|---|---|
+| 1.1.0 | 2026-11-28 | Jenis transaksi (`transaction_type`, filter `type`), ulasan Google (`google_review`, `review`), kepemilikan (`ownership`), dokumen bertanda tangan (`documents`), `stats.visit_count_by_type` |
+| 1.0.0 | 2026-11-28 | Rilis pertama: `/me`, `/branches`, `/customers`, `/customers/{nik}`, `/visits`, `/visits/{id}` |

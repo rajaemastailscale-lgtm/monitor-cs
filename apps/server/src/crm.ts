@@ -1,0 +1,587 @@
+// API CRM (read-only) — tim CRM menarik data pelanggan yang datang ke toko beserta kunjungannya.
+// Dokumentasi: docs/CRM-API.md · spesifikasi: apps/server/crm-api/openapi.yaml (disajikan di /api/crm/v1/openapi.yaml).
+//
+// Prinsip:
+//  - Angka (berat, kadar, nilai) dihitung dengan fungsi yang sama dengan nota & laporan
+//    (@rajaemas/shared), jadi hasil API selalu sama dengan dokumen yang diterima pelanggan.
+//  - Sinkronisasi bertahap: ?updated_since=…, urutan stabil (updated_at, kunci), kursor halaman.
+//  - Kunci API per tim/sistem, bisa dibatasi ke satu cabang, bisa dicabut; setiap akses dicatat.
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import {
+  DOC_TITLE,
+  GOOGLE_REVIEW_LABEL,
+  JENIS_TX_LABEL,
+  STATUS_LABEL,
+  STEPS,
+  beratBersih,
+  finalPhase,
+  hargaPerGram,
+  hasNota,
+  kadar,
+  karat,
+  nilaiPhase,
+  totalTx,
+  waNumber,
+  type Item,
+  type PhaseData,
+  type Transaction,
+} from '@rajaemas/shared';
+import { one, q } from './db.ts';
+import { loadTxMany } from './txview.ts';
+import { randomToken } from './auth.ts';
+import { env } from './env.ts';
+
+export const API_VERSION = '1.1.0';
+
+class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+// ---------- API keys ----------
+const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest('hex');
+
+/** New key: `re_crm_` + 43 random chars. Only the hash is stored. */
+export function newApiKey() {
+  const key = 're_crm_' + randomToken(32);
+  return { key, prefix: key.slice(0, 12), hash: hashKey(key) };
+}
+
+interface ApiKey {
+  id: string;
+  name: string;
+  branch_id: string | null;
+}
+
+const RATE_PER_MIN = 300;
+const buckets = new Map<string, { n: number; reset: number }>();
+function rateLimit(keyId: string, reply: FastifyReply) {
+  const now = Date.now();
+  let b = buckets.get(keyId);
+  if (!b || b.reset <= now) buckets.set(keyId, (b = { n: 0, reset: now + 60_000 }));
+  b.n++;
+  reply.header('x-ratelimit-limit', RATE_PER_MIN);
+  reply.header('x-ratelimit-remaining', Math.max(0, RATE_PER_MIN - b.n));
+  reply.header('x-ratelimit-reset', Math.ceil(b.reset / 1000));
+  if (b.n > RATE_PER_MIN) {
+    reply.header('retry-after', Math.ceil((b.reset - now) / 1000));
+    throw new ApiError(429, 'rate_limited', `Batas ${RATE_PER_MIN} permintaan per menit terlampaui`);
+  }
+}
+
+async function keyOf(req: FastifyRequest): Promise<ApiKey> {
+  const h = req.headers.authorization;
+  const raw = (h?.startsWith('Bearer ') ? h.slice(7) : String(req.headers['x-api-key'] ?? '')).trim();
+  if (!raw) throw new ApiError(401, 'unauthorized', 'Kunci API wajib: header "Authorization: Bearer <kunci>"');
+  const k = await one<ApiKey & { revoked_at: Date | null }>('SELECT id, name, branch_id, revoked_at FROM api_keys WHERE key_hash = $1', [hashKey(raw)]);
+  if (!k) throw new ApiError(401, 'unauthorized', 'Kunci API tidak dikenal');
+  if (k.revoked_at) throw new ApiError(401, 'key_revoked', 'Kunci API sudah dicabut');
+  return k;
+}
+
+// ---------- helpers ----------
+const abs = (u: string | null | undefined) => (u ? (/^https?:/.test(u) ? u : env.publicWebUrl + u) : null);
+const r2 = (n: number | null) => (n == null ? null : Math.round(n * 100) / 100);
+const r3 = (n: number | null) => (n == null ? null : Math.round(n * 1000) / 1000);
+/** DD-MM-YYYY (KTP) → YYYY-MM-DD. */
+function isoDate(dob: string | null | undefined) {
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(dob ?? '');
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
+}
+const e164 = (hp: string | null | undefined) => {
+  const n = waNumber(hp ?? '');
+  return n ? '+' + n : null;
+};
+const iso = (d: Date | string | null | undefined) => (d == null ? null : new Date(d).toISOString());
+
+function parseLimit(v: unknown, def = 100, max = 200) {
+  if (v == null || v === '') return def;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new ApiError(400, 'invalid_parameter', `limit harus bilangan 1–${max}`);
+  return n;
+}
+function parseTime(v: unknown, name: string): string | null {
+  if (v == null || v === '') return null;
+  const d = new Date(String(v));
+  if (isNaN(d.getTime())) throw new ApiError(400, 'invalid_parameter', `${name} harus waktu ISO 8601, mis. 2026-11-01T00:00:00+07:00`);
+  return String(v);
+}
+/** Cursor = position after the last row of the previous page: (updated_at with µs, key). */
+const encCursor = (ts: string, key: string) => Buffer.from(JSON.stringify([ts, key])).toString('base64url');
+function decCursor(v: unknown): [string, string] | null {
+  if (v == null || v === '') return null;
+  try {
+    const [ts, key] = JSON.parse(Buffer.from(String(v), 'base64url').toString());
+    if (typeof ts === 'string' && typeof key === 'string' && !isNaN(new Date(ts).getTime())) return [ts, key];
+  } catch {
+    /* fallthrough */
+  }
+  throw new ApiError(400, 'invalid_cursor', 'cursor tidak valid — pakai nilai next_cursor apa adanya');
+}
+// updated_at with microseconds, UTC — exact for keyset paging (JS Date only keeps ms).
+const TS_US = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+/** Safe point to resume from next time: start of this request minus 60 s (late commits), never before the request's own updated_since. */
+function nextSince(startedAt: number, since: string | null) {
+  const t = new Date(startedAt - 60_000);
+  if (since && new Date(since) > t) return new Date(since).toISOString();
+  return t.toISOString();
+}
+
+// ---------- serializers ----------
+function phaseOut(p: PhaseData, hargaMurni: number) {
+  const k = kadar(p);
+  return {
+    gross_weight_g: p.berat,
+    weight_source: p.beratSumber, // kamera | manual
+    non_gold_weight_g: p.nonEmas ?? 0,
+    net_weight_g: beratBersih(p),
+    purity_au_pct: k,
+    karat: karat(k),
+    fine_gold_g: r3(beratBersih(p) != null && k != null ? (beratBersih(p)! * k) / 100 : null),
+    price_per_gram: hargaPerGram(p, hargaMurni),
+    value: nilaiPhase(p, hargaMurni),
+    xrf_points: p.xrf.map((x) => ({ au_pct: x.au, elements: x.elements, measured_at: x.measuredAt })),
+    tray_photo_url: abs(p.foto),
+    scale_photo_url: abs(p.beratFoto),
+  };
+}
+
+function itemOut(it: Item, hargaMurni: number) {
+  const f = finalPhase(it);
+  return {
+    id: it.id,
+    no: it.no,
+    type: it.jenis,
+    name: it.nama,
+    condition: it.kondisi,
+    report_code: it.reportCode,
+    report_url: abs(it.reportUrl),
+    final_phase: f === it.validasi ? 'validasi' : 'awal',
+    final: phaseOut(f, hargaMurni),
+    initial: phaseOut(it.awal, hargaMurni),
+    validation: phaseOut(it.validasi, hargaMurni),
+  };
+}
+
+type Meta = Map<
+  string,
+  { decline?: Date; cancel?: { at: Date; reason: string | null; by: string }; signedAt?: Date; ownership?: any; docs?: { kind: string; hash: string }[] }
+>;
+async function txMeta(ids: string[]): Promise<Meta> {
+  const m: Meta = new Map();
+  if (!ids.length) return m;
+  const rows = await q(
+    `SELECT tx_id, action, actor, data, at FROM audit_log
+      WHERE tx_id = ANY($1::uuid[]) AND action IN ('tx.decline','tx.cancel','tx.finalize') ORDER BY at, id`,
+    [ids],
+  );
+  const docs = await q(
+    `SELECT tx_id, kind, content_hash, content->'kepemilikan' AS ownership FROM documents WHERE tx_id = ANY($1::uuid[])`,
+    [ids],
+  );
+  for (const d of docs) {
+    const e = m.get(d.tx_id) ?? {};
+    e.docs = [...(e.docs ?? []), { kind: d.kind, hash: d.content_hash }];
+    if (d.kind === 'kepemilikan') e.ownership = d.ownership;
+    m.set(d.tx_id, e);
+  }
+  for (const r of rows) {
+    const e = m.get(r.tx_id) ?? {};
+    if (r.action === 'tx.decline') e.decline = r.at;
+    if (r.action === 'tx.cancel') e.cancel = { at: r.at, reason: r.data?.alasan ?? null, by: r.actor };
+    if (r.action === 'tx.finalize') e.signedAt = r.at;
+    m.set(r.tx_id, e);
+  }
+  return m;
+}
+
+/** sold | cancelled_by_customer | cancelled | in_progress */
+function outcome(tx: Transaction, meta: Meta) {
+  if (hasNota(tx.status)) return 'sold';
+  if (tx.status === 'batal') return meta.get(tx.id)?.decline ? 'cancelled_by_customer' : 'cancelled';
+  return 'in_progress';
+}
+
+function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string }, meta: Meta) {
+  const m = meta.get(tx.id) ?? {};
+  const items = tx.items.map((it) => itemOut(it, tx.hargaMurni));
+  const sum = (f: (i: (typeof items)[number]) => number | null) => r3(items.reduce((a, i) => a + (f(i) ?? 0), 0));
+  const finalValue = totalTx(tx, 'final');
+  return {
+    id: tx.id,
+    number: tx.no,
+    customer_nik: tx.customer.nik,
+    customer_snapshot: {
+      name: tx.customer.nama,
+      phone: tx.customer.hp || null,
+      phone_e164: e164(tx.customer.hp),
+      birth_date: isoDate(tx.customer.tglLahir),
+    },
+    branch: { id: tx.branch.id, code: row.branch_kode, name: tx.branch.nama },
+    counter: { id: tx.counter.id, name: tx.counter.nama },
+    staff: { id: tx.staff.id, name: tx.staff.nama },
+    transaction_type: tx.jenis,
+    transaction_type_label: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
+    status: tx.status,
+    status_label: STATUS_LABEL[tx.status],
+    step: tx.step,
+    step_label: STEPS.find((s) => s.key === tx.step)?.label ?? tx.step,
+    outcome: outcome(tx, meta),
+    cancel_reason: m.cancel?.reason ?? null,
+    gold_price_per_gram: tx.hargaMurni,
+    survey: tx.survey
+      ? { source: tx.survey.sumber ?? null, ownership: tx.survey.kepemilikan ?? null, declared_item_count: tx.survey.jumlah ?? null }
+      : null,
+    identity_check: tx.idv
+      ? {
+          result: tx.idv.result,
+          reference: tx.idv.referenceNumber ?? null,
+          checked_at: iso(tx.idv.checkedAt),
+          reused_from_previous_visit: tx.idv.source === 'pelanggan_terdaftar',
+          override_reason: tx.idv.alasan ?? null,
+        }
+      : null,
+    ownership: m.ownership
+      ? {
+          status: m.ownership.status,
+          owner_name: m.ownership.pemilik ?? null,
+          relationship: m.ownership.hubungan ?? null,
+          acquired_from: m.ownership.asal,
+        }
+      : null,
+    documents: tx.documents.map((d) => ({
+      kind: d.kind,
+      title: DOC_TITLE[d.kind],
+      number: d.no,
+      url: abs(d.url),
+      signed_at: d.signedAt,
+      content_hash: m.docs?.find((x) => x.kind === d.kind)?.hash ?? null,
+    })),
+    items,
+    totals: {
+      item_count: items.length,
+      net_weight_g: sum((i) => i.final.net_weight_g),
+      fine_gold_g: sum((i) => i.final.fine_gold_g),
+      estimate_value: totalTx(tx, 'awal'),
+      final_value: finalValue,
+      // Amount on the nota (fixed when the customer signs the BAST); null before that.
+      nota_total: hasNota(tx.status) ? ((tx as any).total ?? finalValue) : null,
+    },
+    payout: tx.bank ? { bank: tx.bank.bank, account_last4: tx.bank.norek.slice(-4), account_holder: tx.bank.atasNama } : null,
+    rating: tx.rating,
+    rating_comment: tx.ratingComment,
+    google_review: {
+      status: tx.googleReview.status,
+      status_label: GOOGLE_REVIEW_LABEL[tx.googleReview.status],
+      requested_at: tx.googleReview.requestedAt,
+      reviewed_at: tx.googleReview.reviewedAt,
+    },
+    nota_url: abs(tx.notaUrl),
+    created_at: tx.createdAt,
+    approved_at: tx.approvedAt,
+    signed_at: iso(m.signedAt),
+    paid_at: tx.paidAt,
+    received_at: tx.receivedAt,
+    completed_at: tx.completedAt,
+    cancelled_at: tx.status === 'batal' ? iso(m.cancel?.at ?? m.decline ?? tx.completedAt) : null,
+    whatsapp_sent_at: tx.waSentAt,
+    updated_at: iso(row.updated_at),
+  };
+}
+
+type VisitOut = ReturnType<typeof visitOut>;
+
+/** Loads transactions (by id) and serializes them as visits, keeping the given order. */
+async function visits(rows: { id: string; updated_at: Date; branch_kode: string }[]): Promise<VisitOut[]> {
+  const ids = rows.map((r) => r.id);
+  const [txs, meta] = await Promise.all([loadTxMany(ids), txMeta(ids)]);
+  // nota total stored on the row (what the customer was paid) — loadTx does not carry it.
+  const totals = new Map((await q('SELECT id, total FROM transactions WHERE id = ANY($1::uuid[])', [ids])).map((r) => [r.id, r.total]));
+  const byId = new Map(txs.map((t) => [t.id, Object.assign(t, { total: totals.get(t.id) })]));
+  return rows.filter((r) => byId.has(r.id)).map((r) => visitOut(byId.get(r.id)!, r, meta));
+}
+
+function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
+  const sorted = [...vs].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const sold = sorted.filter((v) => v.outcome === 'sold');
+  const paid = sold.filter((v) => v.status === 'dibayar' || v.status === 'lunas');
+  const rated = sorted.filter((v) => v.rating != null);
+  const first = sorted[0];
+  const last = sorted.at(-1);
+  const sumOf = (list: VisitOut[], f: (v: VisitOut) => number | null) => list.reduce((a, v) => a + (f(v) ?? 0), 0);
+  const withSurvey = sorted.find((v) => v.survey?.source);
+  return {
+    nik: c.nik,
+    name: c.nama,
+    birth_date: isoDate(c.tgl_lahir),
+    phone: c.hp || null,
+    phone_e164: e164(c.hp),
+    identity: {
+      verified: !!c.verified_at,
+      verified_at: iso(c.verified_at),
+      reference: c.idv_reference ?? null,
+    },
+    first_visit_at: first?.created_at ?? iso(c.created_at),
+    last_visit_at: last?.created_at ?? null,
+    first_branch: first?.branch ?? null,
+    last_branch: last?.branch ?? null,
+    branches_visited: [...new Map(sorted.map((v) => [v.branch.code, v.branch])).values()],
+    last_staff: last?.staff ?? null,
+    acquisition_source: withSurvey?.survey?.source ?? null,
+    stats: {
+      visit_count: sorted.length,
+      sold_count: sold.length,
+      cancelled_by_customer_count: sorted.filter((v) => v.outcome === 'cancelled_by_customer').length,
+      cancelled_count: sorted.filter((v) => v.outcome === 'cancelled').length,
+      in_progress_count: sorted.filter((v) => v.outcome === 'in_progress').length,
+      sold_item_count: sumOf(sold, (v) => v.totals.item_count),
+      sold_net_weight_g: r3(sumOf(sold, (v) => v.totals.net_weight_g)),
+      sold_fine_gold_g: r3(sumOf(sold, (v) => v.totals.fine_gold_g)),
+      sold_value: sumOf(sold, (v) => v.totals.nota_total),
+      paid_value: sumOf(paid, (v) => v.totals.nota_total),
+      average_rating: rated.length ? r2(sumOf(rated, (v) => v.rating) / rated.length) : null,
+      rating_count: rated.length,
+      last_sold_at: sold.at(-1)?.created_at ?? null,
+      visit_count_by_type: {
+        jual: sorted.filter((v) => v.transaction_type === 'jual').length,
+        beli: sorted.filter((v) => v.transaction_type === 'beli').length,
+        tukar: sorted.filter((v) => v.transaction_type === 'tukar').length,
+      },
+    },
+    review: {
+      rated_on_tablet: rated.length > 0,
+      google_reviewed: sorted.some((v) => v.google_review.status === 'sudah'),
+      google_review_requested: sorted.some((v) => v.google_review.status !== 'belum'),
+      last_google_reviewed_at:
+        sorted
+          .map((v) => v.google_review.reviewed_at)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? null,
+    },
+    created_at: iso(c.created_at),
+    updated_at: iso(updatedAt),
+  };
+}
+
+/** Visits of these customers (respecting the key's branch), grouped by NIK. */
+async function visitsByNik(niks: string[], branchId: string | null) {
+  const rows = await q(
+    `SELECT t.id, t.updated_at, b.kode AS branch_kode, t.customer->>'nik' AS nik
+       FROM transactions t JOIN branches b ON b.id = t.branch_id
+      WHERE t.customer->>'nik' = ANY($1::text[]) AND ($2::uuid IS NULL OR t.branch_id = $2)
+      ORDER BY t.created_at`,
+    [niks, branchId],
+  );
+  const vs = await visits(rows);
+  const out = new Map<string, VisitOut[]>();
+  for (const v of vs) out.set(v.customer_nik, [...(out.get(v.customer_nik) ?? []), v]);
+  return out;
+}
+
+// ---------- routes ----------
+export async function crmRoutes(app: FastifyInstance) {
+  app.setErrorHandler((err: any, _req, reply) => {
+    const status = err instanceof ApiError ? err.status : (err.statusCode ?? 500);
+    if (status >= 500) app.log.error(err);
+    const code = err instanceof ApiError ? err.code : status === 404 ? 'not_found' : status >= 500 ? 'server_error' : 'bad_request';
+    reply.status(status).send({ error: { code, message: status >= 500 ? 'Terjadi kesalahan server' : err.message } });
+  });
+
+  // Every request: key check, rate limit, access log (who pulled personal data, when).
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.url.startsWith('/api/crm/v1/openapi.yaml')) return;
+    const key = await keyOf(req);
+    rateLimit(key.id, reply);
+    (req as any).apiKey = key;
+    reply.header('x-api-version', API_VERSION);
+    reply.header('cache-control', 'no-store');
+  });
+  app.addHook('onResponse', async (req, reply) => {
+    const key = (req as any).apiKey as ApiKey | undefined;
+    if (!key) return;
+    const rows = (reply as any).rowCount ?? null;
+    q('INSERT INTO api_access_log (key_id, method, path, status, rows, ip) VALUES ($1,$2,$3,$4,$5,$6)', [
+      key.id,
+      req.method,
+      req.url.slice(0, 500),
+      reply.statusCode,
+      rows,
+      req.ip,
+    ]).catch(() => {});
+    q('UPDATE api_keys SET last_used_at = now(), request_count = request_count + 1 WHERE id = $1', [key.id]).catch(() => {});
+  });
+  const keyFor = (req: FastifyRequest) => (req as any).apiKey as ApiKey;
+  const count = (reply: FastifyReply, n: number) => ((reply as any).rowCount = n);
+
+  const spec = new URL('../crm-api/openapi.yaml', import.meta.url);
+  app.get('/openapi.yaml', async (_req, reply) => reply.type('application/yaml; charset=utf-8').send(fs.readFileSync(spec)));
+
+  app.get('/me', async (req) => {
+    const k = keyFor(req);
+    const b = k.branch_id ? await one('SELECT id, kode, nama FROM branches WHERE id = $1', [k.branch_id]) : null;
+    return {
+      key: { id: k.id, name: k.name },
+      scope: b ? { branch: { id: b.id, code: b.kode, name: b.nama } } : { branch: null, all_branches: true },
+      api_version: API_VERSION,
+      server_time: new Date().toISOString(),
+      rate_limit_per_minute: RATE_PER_MIN,
+    };
+  });
+
+  app.get('/branches', async (req, reply) => {
+    const k = keyFor(req);
+    const rows = await q(
+      `SELECT b.id, b.kode, b.nama, b.alamat, b.harga_murni, b.harga_updated_at,
+              (SELECT count(*)::int FROM counters c WHERE c.branch_id = b.id) AS counter_count
+         FROM branches b WHERE ($1::uuid IS NULL OR b.id = $1) ORDER BY b.kode`,
+      [k.branch_id],
+    );
+    count(reply, rows.length);
+    return {
+      data: rows.map((b) => ({
+        id: b.id,
+        code: b.kode,
+        name: b.nama,
+        address: b.alamat,
+        gold_price_per_gram: b.harga_murni,
+        gold_price_updated_at: iso(b.harga_updated_at),
+        counter_count: b.counter_count,
+      })),
+    };
+  });
+
+  // ----- customers -----
+  app.get('/customers', async (req, reply) => {
+    const started = Date.now();
+    const k = keyFor(req);
+    const qs = req.query as Record<string, string | undefined>;
+    const limit = parseLimit(qs.limit);
+    const since = parseTime(qs.updated_since, 'updated_since');
+    const cur = decCursor(qs.cursor);
+    const nik = qs.nik ? qs.nik.replace(/\D/g, '') : null;
+    const phone = qs.phone ? waNumber(qs.phone) : null;
+    if (qs.phone && !phone) throw new ApiError(400, 'invalid_parameter', 'phone tidak valid, mis. 081234567890 atau +6281234567890');
+    const rows = await q(
+      `SELECT c.*, ${TS_US.replace('%s', 'c.updated_at')} AS cur_ts
+         FROM customers c
+        WHERE ($1::timestamptz IS NULL OR c.updated_at >= $1)
+          AND ($2::timestamptz IS NULL OR (c.updated_at, c.nik) > ($2::timestamptz, $3::text))
+          AND ($4::text IS NULL OR c.nik = $4)
+          AND ($5::text IS NULL OR regexp_replace(regexp_replace(regexp_replace(COALESCE(c.hp,''), '\\D', '', 'g'), '^0', '62'), '^8', '628') = $5)
+          AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM transactions t WHERE t.customer->>'nik' = c.nik AND t.branch_id = $6))
+        ORDER BY c.updated_at, c.nik
+        LIMIT $7`,
+      [since, cur?.[0] ?? null, cur?.[1] ?? '', nik, phone, k.branch_id, limit + 1],
+    );
+    const page = rows.slice(0, limit);
+    const vs = await visitsByNik(
+      page.map((c) => c.nik),
+      k.branch_id,
+    );
+    const last = page.at(-1);
+    const hasMore = rows.length > limit;
+    count(reply, page.length);
+    return {
+      data: page.map((c) => customerOut(c, vs.get(c.nik) ?? [], c.updated_at)),
+      has_more: hasMore,
+      next_cursor: hasMore && last ? encCursor(last.cur_ts, last.nik) : null,
+      next_updated_since: hasMore ? null : nextSince(started, since),
+    };
+  });
+
+  app.get('/customers/:nik', async (req, reply) => {
+    const k = keyFor(req);
+    const nik = String((req.params as any).nik).replace(/\D/g, '');
+    const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
+    const vs = c ? ((await visitsByNik([nik], k.branch_id)).get(nik) ?? []) : [];
+    if (!c || (k.branch_id && !vs.length)) throw new ApiError(404, 'not_found', 'Pelanggan tidak ditemukan');
+    const include = String((req.query as any).include ?? '').split(',');
+    count(reply, 1);
+    return {
+      data: {
+        ...customerOut(c, vs, c.updated_at),
+        ...(include.includes('visits') ? { visits: vs } : {}),
+      },
+    };
+  });
+
+  // ----- visits (one transaction = one visit to a counter) -----
+  app.get('/visits', async (req, reply) => {
+    const started = Date.now();
+    const k = keyFor(req);
+    const qs = req.query as Record<string, string | undefined>;
+    const limit = parseLimit(qs.limit, 50, 100);
+    const since = parseTime(qs.updated_since, 'updated_since');
+    const from = parseTime(qs.created_from, 'created_from');
+    const to = parseTime(qs.created_to, 'created_to');
+    const cur = decCursor(qs.cursor);
+    const statuses = qs.status ? qs.status.split(',').map((s) => s.trim()) : null;
+    const bad = statuses?.find((s) => !(s in STATUS_LABEL));
+    if (bad) throw new ApiError(400, 'invalid_parameter', `status "${bad}" tidak dikenal (${Object.keys(STATUS_LABEL).join(', ')})`);
+    const type = qs.type || null;
+    if (type && !(type in JENIS_TX_LABEL)) throw new ApiError(400, 'invalid_parameter', `type "${type}" tidak dikenal (${Object.keys(JENIS_TX_LABEL).join(', ')})`);
+    let branch: string | null = k.branch_id;
+    if (qs.branch) {
+      const b = await one('SELECT id FROM branches WHERE upper(kode) = upper($1) OR id::text = $1', [qs.branch]);
+      if (!b || (k.branch_id && b.id !== k.branch_id)) throw new ApiError(404, 'not_found', `Cabang ${qs.branch} tidak ditemukan`);
+      branch = b.id;
+    }
+    const rows = await q(
+      `SELECT t.id, t.updated_at, b.kode AS branch_kode, ${TS_US.replace('%s', 't.updated_at')} AS cur_ts
+         FROM transactions t JOIN branches b ON b.id = t.branch_id
+        WHERE ($1::timestamptz IS NULL OR t.updated_at >= $1)
+          AND ($2::timestamptz IS NULL OR (t.updated_at, t.id) > ($2::timestamptz, $3::uuid))
+          AND ($4::uuid IS NULL OR t.branch_id = $4)
+          AND ($5::text[] IS NULL OR t.status = ANY($5))
+          AND ($6::text IS NULL OR t.customer->>'nik' = $6)
+          AND ($7::timestamptz IS NULL OR t.created_at >= $7)
+          AND ($8::timestamptz IS NULL OR t.created_at < $8)
+          AND ($10::text IS NULL OR t.jenis = $10)
+        ORDER BY t.updated_at, t.id
+        LIMIT $9`,
+      [
+        since,
+        cur?.[0] ?? null,
+        cur?.[1] ?? '00000000-0000-0000-0000-000000000000',
+        branch,
+        statuses,
+        qs.customer_nik ? qs.customer_nik.replace(/\D/g, '') : null,
+        from,
+        to,
+        limit + 1,
+        type,
+      ],
+    );
+    const page = rows.slice(0, limit);
+    const data = await visits(page);
+    const last = page.at(-1);
+    const hasMore = rows.length > limit;
+    count(reply, data.length);
+    return {
+      data,
+      has_more: hasMore,
+      next_cursor: hasMore && last ? encCursor(last.cur_ts, last.id) : null,
+      next_updated_since: hasMore ? null : nextSince(started, since),
+    };
+  });
+
+  // :id = UUID, or the nota number with "/" written as "-" (RE-2026-00012) or URL-encoded.
+  app.get('/visits/:id', async (req, reply) => {
+    const k = keyFor(req);
+    const raw = decodeURIComponent(String((req.params as any).id));
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+    const row = await one(
+      `SELECT t.id, t.updated_at, b.kode AS branch_kode FROM transactions t JOIN branches b ON b.id = t.branch_id
+        WHERE ${isUuid ? 't.id = $1::uuid' : 't.no = $1'} AND ($2::uuid IS NULL OR t.branch_id = $2)`,
+      [isUuid ? raw : raw.toUpperCase().replace(/^RE-(\d{4})-/, 'RE/$1/'), k.branch_id],
+    );
+    if (!row) throw new ApiError(404, 'not_found', 'Kunjungan/transaksi tidak ditemukan');
+    count(reply, 1);
+    return { data: (await visits([row]))[0] };
+  });
+}

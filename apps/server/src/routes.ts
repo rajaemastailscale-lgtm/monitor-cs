@@ -3,6 +3,9 @@ import crypto from 'node:crypto';
 import {
   STEPS,
   XRF_POINTS,
+  GOOGLE_REVIEW_LABEL,
+  JENIS_TX_LABEL,
+  type GoogleReview,
   finalPhase,
   totalTx,
   hasNota,
@@ -40,6 +43,8 @@ import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, ro
 import { readXrfPdf } from './xrfpdf.ts';
 import { startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
+import { newApiKey } from './crm.ts';
+import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, persetujuanContent } from './documents.ts';
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -47,6 +52,8 @@ class HttpError extends Error {
   }
 }
 const bad = (msg: string) => new HttpError(400, msg);
+/** Who signed: kept with the document as audit trail (not shown publicly). */
+const signer = (req: FastifyRequest) => ({ ip: req.ip, agent: String(req.headers['user-agent'] ?? '') });
 
 function staffOf(req: FastifyRequest): StaffSession {
   const h = req.headers.authorization;
@@ -184,7 +191,7 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/api/me', async (req) => {
     const s = staffOf(req);
-    const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at FROM branches WHERE id = $1', [
+    const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url FROM branches WHERE id = $1', [
       s.branchId,
     ]);
     const counters = await q('SELECT id, nama, display_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [
@@ -192,7 +199,7 @@ export async function routes(app: FastifyInstance) {
     ]);
     return {
       staff: { id: s.sid, nama: s.nama, role: s.role },
-      branch: { ...branch, hargaMurni: branch.harga_murni, hargaUpdatedAt: branch.harga_updated_at },
+      branch: { ...branch, hargaMurni: branch.harga_murni, hargaUpdatedAt: branch.harga_updated_at, googleReviewUrl: branch.google_review_url },
       counters: counters.map((c) => ({
         id: c.id,
         nama: c.nama,
@@ -213,6 +220,16 @@ export async function routes(app: FastifyInstance) {
     if (!Number.isInteger(hargaMurni) || hargaMurni < 100_000) throw bad('Harga tidak valid');
     await q('UPDATE branches SET harga_murni = $1, harga_updated_at = now() WHERE id = $2', [hargaMurni, s.branchId]);
     await audit(null, s.nama, 'harga.update', { branchId: s.branchId, hargaMurni });
+    return { ok: true };
+  });
+
+  app.put('/api/branch/google-review-url', async (req) => {
+    const s = staffOf(req);
+    if (s.role !== 'admin') throw new HttpError(403, 'Khusus admin');
+    const url = String((req.body as any)?.url ?? '').trim();
+    if (url && !/^https:\/\/\S+$/.test(url)) throw bad('Link harus diawali https://');
+    await q('UPDATE branches SET google_review_url = $1 WHERE id = $2', [url || null, s.branchId]);
+    await audit(null, s.nama, 'branch.google_review_url', { url });
     return { ok: true };
   });
 
@@ -286,6 +303,43 @@ export async function routes(app: FastifyInstance) {
       role,
     ]);
     await audit(null, s.nama, 'staff.create', { username, role });
+    return { ok: true };
+  });
+
+  // ---------- Admin: API keys for the CRM team (docs/CRM-API.md) ----------
+  app.get('/api/admin/api-keys', async (req) => {
+    adminOf(req);
+    return q(
+      `SELECT k.id, k.name, k.prefix, k.created_by, k.created_at, k.last_used_at, k.request_count, k.revoked_at,
+              b.kode AS branch_kode, b.nama AS branch_nama
+         FROM api_keys k LEFT JOIN branches b ON b.id = k.branch_id ORDER BY k.revoked_at NULLS FIRST, k.created_at DESC`,
+    );
+  });
+
+  app.post('/api/admin/api-keys', async (req) => {
+    const s = adminOf(req);
+    const b = (req.body ?? {}) as { name?: string; branchOnly?: boolean };
+    const name = String(b.name ?? '').trim().slice(0, 80);
+    if (name.length < 3) throw bad('Nama kunci wajib (mis. "CRM — Tim Marketing")');
+    const k = newApiKey();
+    const row = await one('INSERT INTO api_keys (name, prefix, key_hash, branch_id, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id', [
+      name,
+      k.prefix,
+      k.hash,
+      b.branchOnly ? s.branchId : null,
+      s.nama,
+    ]);
+    await audit(null, s.nama, 'apikey.create', { id: row.id, name, prefix: k.prefix, branchOnly: !!b.branchOnly });
+    // The full key is shown once; only its hash is stored.
+    return { id: row.id, key: k.key };
+  });
+
+  app.post('/api/admin/api-keys/:id/revoke', async (req) => {
+    const s = adminOf(req);
+    const { id } = req.params as { id: string };
+    const r = await one('UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING name, prefix', [id]);
+    if (!r) throw new HttpError(404, 'Kunci tidak ditemukan atau sudah dicabut');
+    await audit(null, s.nama, 'apikey.revoke', { id, ...r });
     return { ok: true };
   });
 
@@ -417,7 +471,9 @@ export async function routes(app: FastifyInstance) {
       ktpRef: string;
       idvRef?: string;
       idvOverride?: string;
+      jenis?: string;
     };
+    const jenis = body.jenis && body.jenis in JENIS_TX_LABEL ? body.jenis : 'jual';
     const ktpPath = parseKtpRef(body.ktpRef);
     if (!ktpPath) throw bad('Foto KTP wajib diambil dulu');
     const cust: { nama: string; nik: string; hp: string; tglLahir?: string } = {
@@ -451,9 +507,9 @@ export async function routes(app: FastifyInstance) {
     if (!branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
     const no = await nextTxNo();
     const t = await one(
-      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv)],
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv), jenis],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
@@ -464,7 +520,7 @@ export async function routes(app: FastifyInstance) {
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
       [cust.nik, cust.nama, tglLahir, cust.hp],
     );
-    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni });
+    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
     return { id: t.id };
@@ -494,12 +550,19 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/transactions', async (req) => {
     const s = staffOf(req);
     const rows = await q(
-      `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.total, t.created_at, t.rating, s.nama AS staff
+      `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
+              t.jenis, t.google_review, s.nama AS staff,
+              COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
+                          FROM documents d WHERE d.tx_id = t.id), '[]') AS docs
          FROM transactions t JOIN staff s ON s.id = t.staff_id
         WHERE t.branch_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
       [s.branchId],
     );
-    return rows.map((r) => ({ ...r, notaUrl: `/nota/${notaSlug(r.id)}` }));
+    return rows.map(({ docs, ...r }) => ({
+      ...r,
+      notaUrl: `/nota/${notaSlug(r.id)}`,
+      documents: docs.map((d: any) => ({ kind: d.kind, no: d.no, url: docUrl(d.id) })),
+    }));
   });
 
   app.post('/api/tx/:id/step', async (req) => {
@@ -528,6 +591,38 @@ export async function routes(app: FastifyInstance) {
     await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [id]);
     await audit(id, s.nama, 'tx.cancel', { alasan });
     stopWeighing(t.counter_id);
+    await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
+  // Transaction type label (jual / beli / tukar) — can be corrected by staff at any time, audited.
+  app.post('/api/tx/:id/jenis', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const t = await txForStaff(s, id);
+    const jenis = String((req.body as any)?.jenis ?? '');
+    if (!(jenis in JENIS_TX_LABEL)) throw bad('Jenis transaksi tidak dikenal');
+    await q('UPDATE transactions SET jenis = $1 WHERE id = $2', [jenis, id]);
+    await audit(id, s.nama, 'tx.jenis', { from: t.jenis, to: jenis });
+    await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
+  // Google Maps review: CS marks "diminta" when the link was sent/shown and "sudah" once the customer reviewed.
+  app.post('/api/tx/:id/google-review', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const t = await txForStaff(s, id);
+    const status = String((req.body as any)?.status ?? '') as GoogleReview;
+    if (!(status in GOOGLE_REVIEW_LABEL)) throw bad('Status ulasan tidak dikenal');
+    await q(
+      `UPDATE transactions SET google_review = $1,
+              google_review_requested_at = CASE WHEN $1 = 'belum' THEN NULL ELSE COALESCE(google_review_requested_at, now()) END,
+              google_reviewed_at = CASE WHEN $1 = 'sudah' THEN COALESCE(google_reviewed_at, now()) ELSE NULL END
+        WHERE id = $2`,
+      [status, id],
+    );
+    await audit(id, s.nama, 'review.google', { from: t.google_review, to: status });
     await publishTx(t.counter_id);
     return { ok: true };
   });
@@ -887,10 +982,24 @@ export async function routes(app: FastifyInstance) {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token);
     if (tx.step !== 'persetujuan') throw bad('Bukan tahap persetujuan');
-    const { setuju } = req.body as { setuju: boolean };
+    const { setuju, kepemilikan, signature, pernyataan } = req.body as { setuju: boolean; kepemilikan?: unknown; signature?: string; pernyataan?: boolean };
     if (setuju) {
+      if (tx.approvedAt) throw bad('Estimasi sudah disetujui');
+      // Agreeing to sell = signing the Surat Keterangan Kepemilikan Emas.
+      let own;
+      try {
+        own = cleanOwnership(kepemilikan);
+      } catch (e: any) {
+        throw bad(e.message);
+      }
+      if (!pernyataan) throw bad('Centang pernyataan kepemilikan');
+      const m = /^data:image\/png;base64,(.+)$/.exec(signature ?? '');
+      if (!m) throw bad('Tanda tangan wajib');
+      const doc = await createDocument(tx.id, kepemilikanContent(tx, own), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
+        throw bad(e.message);
+      });
       await q('UPDATE transactions SET approved_at = now() WHERE id = $1', [tx.id]);
-      await audit(tx.id, 'pelanggan', 'tx.approve', { estimasi: totalTx(tx, 'awal') });
+      await audit(tx.id, 'pelanggan', 'tx.approve', { estimasi: totalTx(tx, 'awal'), skk: doc.no, kepemilikan: own });
     } else {
       await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [tx.id]);
       await audit(tx.id, 'pelanggan', 'tx.decline', { estimasi: totalTx(tx, 'awal') });
@@ -910,15 +1019,21 @@ export async function routes(app: FastifyInstance) {
     if (norek.length < 6 || norek.length > 20) throw bad('Nomor rekening tidak valid');
     const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');
     if (!m) throw bad('Tanda tangan wajib');
-    const sig = await saveFile('ttd', Buffer.from(m[1], 'base64'), 'png');
     const total = totalTx(tx, 'final');
+    const bankData = { bank: b.bank, norek, atasNama: tx.customer.nama };
+    // The BAST signature signs the Surat Persetujuan Transaksi (frozen copy + hash).
+    const skk = tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null;
+    const doc = await createDocument(tx.id, persetujuanContent(tx, bankData, skk), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
+      throw bad(e.message);
+    });
+    const sig = doc.signaturePath;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query(
         `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'pembayaran',
                 status = 'menunggu_pembayaran' WHERE id = $4 AND status = 'aktif'`,
-        [JSON.stringify({ bank: b.bank, norek, atasNama: tx.customer.nama }), sig, total, tx.id],
+        [JSON.stringify(bankData), sig, total, tx.id],
       );
       await client.query('COMMIT');
     } catch (e) {
@@ -929,6 +1044,7 @@ export async function routes(app: FastifyInstance) {
     }
     await audit(tx.id, 'pelanggan', 'tx.finalize', {
       total,
+      spt: doc.no,
       items: tx.items.map((it) => ({ no: it.no, ...finalPhase(it), xrf: undefined })),
     });
     await publishTx(counter.id);
@@ -981,6 +1097,13 @@ export async function routes(app: FastifyInstance) {
       item,
       tx: { no: tx.no, branch: tx.branch, staff: tx.staff, status: tx.status, createdAt: tx.createdAt },
     };
+  });
+
+  app.get('/api/public/dokumen/:slug', async (req) => {
+    const id = parseDocSlug((req.params as { slug: string }).slug);
+    const d = id ? await loadDocument(id) : null;
+    if (!d) throw new HttpError(404, 'Dokumen tidak ditemukan');
+    return d;
   });
 
   app.get('/api/public/nota/:slug', async (req) => {

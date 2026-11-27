@@ -10,8 +10,20 @@ interface Overview {
   counters: { id: string; nama: string; displayToken: string; agentToken: string; busy: boolean; agentOnline: boolean }[];
   staff: { id: string; nama: string; username: string; role: string; rating_avg: number | null; rating_n: number }[];
 }
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  prefix: string;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  request_count: number;
+  revoked_at: string | null;
+  branch_kode: string | null;
+  branch_nama: string | null;
+}
 interface Me {
-  branch: { nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
+  branch: { nama: string; hargaMurni: number; hargaUpdatedAt: string | null; googleReviewUrl: string | null };
   staff: { role: string };
 }
 
@@ -38,18 +50,27 @@ export default function Pengaturan() {
   const [ov, setOv] = useState<Overview | null>(null);
   const [toast, showToast] = useToast();
   const [harga, setHarga] = useState('');
+  const [reviewUrl, setReviewUrl] = useState('');
   const [counterNama, setCounterNama] = useState('');
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
   const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '' });
   const [edgeXrf, setEdgeXrf] = useState('usb');
+  const [keys, setKeys] = useState<ApiKeyRow[]>([]);
+  const [keyName, setKeyName] = useState('');
+  const [keyBranchOnly, setKeyBranchOnly] = useState(false);
+  const [newKey, setNewKey] = useState<string | null>(null);
 
   const load = async () => {
     const m = await api<Me>('/api/me');
     setMe(m);
     setHarga(String(m.branch.hargaMurni));
-    if (m.staff.role === 'admin') setOv(await api<Overview>('/api/admin/overview'));
+    setReviewUrl(m.branch.googleReviewUrl ?? '');
+    if (m.staff.role === 'admin') {
+      setOv(await api<Overview>('/api/admin/overview'));
+      setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
+    }
   };
   useEffect(() => {
     if (!getToken()) {
@@ -137,6 +158,25 @@ export default function Pengaturan() {
                 Saat ini {rupiah(me.branch.hargaMurni)}/g
                 {me.branch.hargaUpdatedAt && ` · diubah ${new Date(me.branch.hargaUpdatedAt).toLocaleString('id-ID')}`}. Transaksi yang sudah berjalan
                 tetap memakai harga saat transaksi dibuat.
+              </p>
+            </div>
+          </div>
+
+          <div className="card">
+            <header>Link ulasan Google Maps</header>
+            <div className="body">
+              <div className="row" style={{ alignItems: 'center' }}>
+                <input className="in" placeholder="https://g.page/r/…/review" value={reviewUrl} onChange={(e) => setReviewUrl(e.target.value)} />
+                <button
+                  className="btn"
+                  onClick={() => run(() => api('/api/branch/google-review-url', { method: 'PUT', body: { url: reviewUrl } }), 'Link ulasan disimpan')}
+                >
+                  Simpan
+                </button>
+              </div>
+              <p className="muted" style={{ fontSize: 13 }}>
+                Dari Google Business Profile → <i>Minta ulasan</i>. Ditampilkan sebagai QR di tablet setelah transaksi selesai, dan dikirim lewat tombol
+                “Minta ulasan (WA)” di konsol.
               </p>
             </div>
           </div>
@@ -283,6 +323,90 @@ export default function Pengaturan() {
               + Tambah counter
             </button>
           </div>
+        </div>
+
+        <div className="card" style={{ marginTop: 16 }}>
+          <header>
+            Integrasi CRM · kunci API <small>untuk tim CRM menarik data pelanggan (read-only)</small>
+          </header>
+          <div className="body">
+            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+              Alamat API: <code>{location.origin}/api/crm/v1</code> · spesifikasi: <a href="/api/crm/v1/openapi.yaml" target="_blank" rel="noreferrer">openapi.yaml</a>. Kunci memberi akses ke
+              NIK, tanggal lahir, dan nomor HP pelanggan — berikan hanya ke sistem CRM resmi, dan cabut bila tidak dipakai.
+            </p>
+            {newKey && (
+              <div className="notice" style={{ background: 'var(--gold-soft, #fff6db)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
+                <b>Salin kunci ini sekarang — tidak akan ditampilkan lagi.</b>
+                <div className="row" style={{ alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                  <code style={{ overflowWrap: 'anywhere', flex: 1 }}>{newKey}</code>
+                  <button
+                    className="btn"
+                    onClick={() => navigator.clipboard.writeText(newKey).then(() => showToast('Kunci disalin'))}
+                  >
+                    Salin
+                  </button>
+                  <button className="btn ghost" onClick={() => setNewKey(null)}>
+                    Selesai
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <input className="in" style={{ maxWidth: 320 }} placeholder='Nama, mis. "CRM — Tim Marketing"' value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+              <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+                <input type="checkbox" checked={keyBranchOnly} onChange={(e) => setKeyBranchOnly(e.target.checked)} /> Hanya cabang ini
+              </label>
+              <button
+                className="btn"
+                onClick={() =>
+                  run(async () => {
+                    const r = await api<{ key: string }>('/api/admin/api-keys', { body: { name: keyName, branchOnly: keyBranchOnly } });
+                    setNewKey(r.key);
+                    setKeyName('');
+                  }, 'Kunci API dibuat')
+                }
+              >
+                Buat kunci
+              </button>
+            </div>
+          </div>
+          {keys.length > 0 && (
+            <table className="items">
+              <tbody>
+                {keys.map((k) => (
+                  <tr key={k.id} style={k.revoked_at ? { opacity: 0.55 } : undefined}>
+                    <td data-label="Nama">
+                      <b>{k.name}</b>
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        <code>{k.prefix}…</code> · {k.branch_kode ? `cabang ${k.branch_kode}` : 'semua cabang'}
+                      </div>
+                    </td>
+                    <td data-label="Dibuat" className="muted" style={{ fontSize: 13 }}>
+                      {new Date(k.created_at).toLocaleDateString('id-ID')} · {k.created_by}
+                    </td>
+                    <td data-label="Dipakai" className="muted" style={{ fontSize: 13 }}>
+                      {k.last_used_at ? `terakhir ${new Date(k.last_used_at).toLocaleString('id-ID')} · ${Number(k.request_count).toLocaleString('id-ID')} permintaan` : 'belum dipakai'}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {k.revoked_at ? (
+                        <span className="muted">dicabut</span>
+                      ) : (
+                        <button
+                          className="btn danger sm"
+                          onClick={() => {
+                            if (confirm(`Cabut kunci "${k.name}"? Sistem yang memakainya langsung berhenti bisa menarik data.`))
+                              run(() => api(`/api/admin/api-keys/${k.id}/revoke`, { method: 'POST' }), 'Kunci dicabut');
+                          }}
+                        >
+                          Cabut
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
 
         <div className="card" style={{ marginTop: 16 }}>

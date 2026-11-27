@@ -566,6 +566,23 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 
 File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
 
+**API CRM (untuk tim lain, read-only, kunci API)**
+
+Tim CRM menarik data pelanggan & kunjungan lewat `/api/crm/v1/*` dengan `Authorization: Bearer re_crm_…`.
+Kunci dibuat/dicabut admin di **Pengaturan → Integrasi CRM · kunci API** (disimpan sebagai hash; setiap akses
+dicatat di `api_access_log`). Panduan lengkap untuk tim CRM: **[docs/CRM-API.md](docs/CRM-API.md)** ·
+spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/openapi.yaml`).
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/crm/v1/me` | Info kunci + jam server |
+| GET | `/api/crm/v1/branches` | Daftar cabang |
+| GET | `/api/crm/v1/customers` | Pelanggan + statistik; `updated_since`, `cursor`, `limit`, `nik`, `phone` |
+| GET | `/api/crm/v1/customers/:nik` | Satu pelanggan; `?include=visits` |
+| GET | `/api/crm/v1/visits` | Kunjungan/transaksi lengkap; `updated_since`, `cursor`, `status`, `branch`, `customer_nik`, `created_from/to` |
+| GET | `/api/crm/v1/visits/:id` | UUID atau nomor nota (`RE-2026-00012`) |
+| GET/POST | `/api/admin/api-keys`, `/api/admin/api-keys/:id/revoke` | Kelola kunci (admin) |
+
 ## 13. Protokol WebSocket
 
 | Endpoint | Klien | Autentikasi |

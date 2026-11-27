@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
-import { STATUS_LABEL, hasNota, rupiah, type TxStatus } from '@rajaemas/shared';
+import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import { TopBar } from '../../components/ui';
 
@@ -16,6 +16,9 @@ interface Row {
   created_at: string;
   staff: string;
   notaUrl: string;
+  jenis: TxJenis;
+  google_review: GoogleReview;
+  documents: { kind: string; no: string; url: string }[];
 }
 
 
@@ -27,8 +30,10 @@ export default function Riwayat() {
       nav('/admin/login');
       return;
     }
-    api<Row[]>('/api/transactions').then(setRows);
+    load();
   }, []);
+  const load = () => api<Row[]>('/api/transactions').then(setRows);
+  const setReview = (id: string, status: GoogleReview) => api(`/api/tx/${id}/google-review`, { body: { status } }).then(load);
   return (
     <>
       <TopBar right={<AdminLinks />} />
@@ -48,14 +53,18 @@ export default function Riwayat() {
                 <th>Status</th>
                 <th className="num">Total</th>
                 <th>Rating</th>
-                <th />
+                <th>Ulasan Google</th>
+                <th>Dokumen</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td data-label="Waktu">{new Date(r.created_at).toLocaleString('id-ID')}</td>
-                  <td data-label="No">{r.no}</td>
+                  <td data-label="No">
+                    {r.no}
+                    <div className="muted" style={{ fontSize: 12 }}>{JENIS_TX_LABEL[r.jenis] ?? r.jenis}</div>
+                  </td>
                   <td data-label="Pelanggan" className="m-title"><b>{r.nama}</b></td>
                   <td data-label="Petugas">{r.staff}</td>
                   <td data-label="Status">
@@ -63,12 +72,37 @@ export default function Riwayat() {
                   </td>
                   <td className="num" data-label="Total">{rupiah(r.total)}</td>
                   <td data-label="Rating" style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
-                  <td data-label="Nota">
-                    {hasNota(r.status) && (
-                      <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={r.notaUrl} target="_blank">
-                        Nota
-                      </a>
+                  <td data-label="Ulasan Google">
+                    {hasNota(r.status) ? (
+                      <select
+                        className="in"
+                        style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
+                        value={r.google_review}
+                        onChange={(e) => setReview(r.id, e.target.value as GoogleReview)}
+                      >
+                        {(Object.keys(GOOGLE_REVIEW_LABEL) as GoogleReview[]).map((g) => (
+                          <option key={g} value={g}>
+                            {GOOGLE_REVIEW_LABEL[g]}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="muted">–</span>
                     )}
+                  </td>
+                  <td data-label="Dokumen">
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {hasNota(r.status) && (
+                        <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={r.notaUrl} target="_blank">
+                          Nota
+                        </a>
+                      )}
+                      {r.documents.map((d) => (
+                        <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" title={d.no}>
+                          {d.kind === 'kepemilikan' ? 'Kepemilikan' : 'Persetujuan'}
+                        </a>
+                      ))}
+                    </div>
                   </td>
                 </tr>
               ))}

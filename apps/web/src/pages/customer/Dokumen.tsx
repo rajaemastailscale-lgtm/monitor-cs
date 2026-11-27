@@ -1,0 +1,219 @@
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { gram, persen, rupiah } from '@rajaemas/shared';
+import { api } from '../../api';
+import { Brand, Qr } from '../../components/ui';
+import { COMPANY } from '../../config';
+
+/** Frozen copy of a signed document (server: documents.ts). Rendered as stored — never recomputed. */
+interface Doc {
+  id: string;
+  kind: 'kepemilikan' | 'persetujuan';
+  no: string;
+  signatureUrl: string;
+  signedAt: string;
+  contentHash: string;
+  verified: boolean;
+  content: {
+    title: string;
+    no: string;
+    tx_no: string;
+    jenis_transaksi?: string;
+    gerai: { nama: string; alamat: string };
+    petugas: string;
+    pihak: { nama: string; nik: string; tgl_lahir: string | null; hp: string | null };
+    kepemilikan?: { status: string; pemilik?: string; hubungan?: string; asal: string };
+    items: {
+      no: number;
+      jenis: string;
+      nama: string;
+      kondisi: string;
+      berat_kotor: number | null;
+      non_emas: number;
+      berat_bersih: number | null;
+      kadar: number | null;
+      karat?: number | null;
+      harga_per_gram?: number | null;
+      nilai?: number | null;
+    }[];
+    harga_murni?: number;
+    total?: number;
+    terbilang?: string;
+    rekening?: { bank: string; norek: string; atas_nama: string };
+    kepemilikan_no?: string | null;
+    pernyataan: string[];
+  };
+}
+
+const waktu = (iso: string) =>
+  new Date(iso).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB';
+
+export default function Dokumen() {
+  const { slug = '' } = useParams();
+  const [d, setD] = useState<Doc | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api<Doc>(`/api/public/dokumen/${slug}`, { auth: false }).then(setD, (e) => setErr(e.message));
+  }, [slug]);
+  if (err) return <div className="doc">{err}</div>;
+  if (!d) return <div className="doc muted">Memuat…</div>;
+  const c = d.content;
+  const sale = d.kind === 'persetujuan';
+
+  return (
+    <>
+      <div className="doc">
+        <div className="head">
+          <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>
+            <Brand />
+          </div>
+          <div style={{ textAlign: 'right', fontSize: 12 }}>
+            <b style={{ fontSize: 14 }}>{COMPANY.nama}</b>
+            <div className="muted" style={{ maxWidth: 320 }}>
+              {c.gerai.nama} · {c.gerai.alamat}
+            </div>
+          </div>
+        </div>
+        <div style={{ textAlign: 'center', margin: '8px 0 20px' }}>
+          <h2 style={{ letterSpacing: '.08em', margin: 0, textTransform: 'uppercase' }}>{c.title}</h2>
+          <div>
+            No. <b>{c.no}</b> · Transaksi {c.tx_no}
+            {c.jenis_transaksi && <> · {c.jenis_transaksi}</>}
+          </div>
+        </div>
+
+        <p style={{ fontSize: 14 }}>Yang bertanda tangan di bawah ini:</p>
+        <dl className="kv" style={{ fontSize: 14 }}>
+          <dt>Nama</dt>
+          <dd>
+            <b>{c.pihak.nama}</b>
+          </dd>
+          <dt>NIK</dt>
+          <dd>{c.pihak.nik}</dd>
+          {c.pihak.tgl_lahir && (
+            <>
+              <dt>Tanggal lahir</dt>
+              <dd>{c.pihak.tgl_lahir}</dd>
+            </>
+          )}
+          {c.pihak.hp && (
+            <>
+              <dt>No. HP</dt>
+              <dd>{c.pihak.hp}</dd>
+            </>
+          )}
+          {c.kepemilikan && (
+            <>
+              <dt>Status emas</dt>
+              <dd>
+                {c.kepemilikan.status}
+                {c.kepemilikan.pemilik && ` — pemilik ${c.kepemilikan.pemilik} (${c.kepemilikan.hubungan})`}
+              </dd>
+              <dt>Asal perolehan</dt>
+              <dd>{c.kepemilikan.asal}</dd>
+            </>
+          )}
+        </dl>
+
+        <p style={{ fontSize: 14 }}>{sale ? 'menjual dan menyerahkan kepada Raja Emas barang berikut:' : 'atas barang berikut:'}</p>
+        <table>
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Uraian barang</th>
+              <th style={{ textAlign: 'right' }}>Berat bersih</th>
+              <th style={{ textAlign: 'right' }}>Kadar</th>
+              {sale && <th style={{ textAlign: 'right' }}>Nilai</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {c.items.map((it) => (
+              <tr key={it.no}>
+                <td>{it.no}</td>
+                <td>
+                  {it.jenis}, {it.nama}
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {it.kondisi} · berat kotor {gram(it.berat_kotor)}
+                    {it.non_emas ? ` · non-emas ${gram(it.non_emas)}` : ''}
+                    {it.karat != null ? ` · ${it.karat}K` : ''}
+                  </div>
+                </td>
+                <td style={{ textAlign: 'right' }}>{gram(it.berat_bersih)}</td>
+                <td style={{ textAlign: 'right' }}>{persen(it.kadar)}</td>
+                {sale && <td style={{ textAlign: 'right' }}>{rupiah(it.nilai)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {sale && (
+          <>
+            <div className="row" style={{ justifyContent: 'space-between', borderTop: '2px solid var(--ink)', marginTop: 16, paddingTop: 10 }}>
+              <b>Harga total</b>
+              <b style={{ fontSize: 20 }}>{rupiah(c.total)}</b>
+            </div>
+            <div className="muted" style={{ textAlign: 'right', fontStyle: 'italic', fontSize: 13 }}>
+              {c.terbilang}
+            </div>
+            <p style={{ fontSize: 14 }}>
+              Harga emas murni {rupiah(c.harga_murni)}/g. Dibayar melalui transfer ke {c.rekening?.bank} {c.rekening?.norek} a.n.{' '}
+              {c.rekening?.atas_nama}.
+            </p>
+          </>
+        )}
+
+        <p style={{ fontSize: 14, marginBottom: 4 }}>dengan ini menyatakan:</p>
+        <ol style={{ fontSize: 14, lineHeight: 1.6, paddingLeft: 20 }}>
+          {c.pernyataan.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ol>
+
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 28 }}>
+          <div style={{ fontSize: 12 }}>
+            <Qr value={location.href} size={90} />
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div>
+              {c.gerai.nama}, {waktu(d.signedAt)}
+            </div>
+            <div>Yang menyatakan,</div>
+            <img src={d.signatureUrl} style={{ height: 80 }} alt="Tanda tangan elektronik" />
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 220 }}>
+              <b>{c.pihak.nama}</b>
+            </div>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div>Disaksikan petugas,</div>
+            <div style={{ height: 80 }} />
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
+              <b>{c.petugas}</b>
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 28,
+            padding: '10px 14px',
+            borderRadius: 10,
+            fontSize: 12,
+            background: d.verified ? '#e5f4e4' : '#fbebeb',
+            color: d.verified ? '#1d5b2a' : '#8a1f1f',
+          }}
+        >
+          <b>{d.verified ? '✓ Dokumen asli' : '✗ Dokumen tidak cocok dengan catatan'}</b> — ditandatangani secara elektronik di tablet gerai pada{' '}
+          {waktu(d.signedAt)}.{' '}
+          {d.verified
+            ? 'Isi dan tanda tangan sama persis dengan saat ditandatangani.'
+            : 'Isi atau tanda tangan berbeda dari saat ditandatangani. Hubungi Raja Emas.'}
+          <div style={{ fontFamily: 'monospace', marginTop: 4, overflowWrap: 'anywhere' }}>Kode verifikasi: {d.contentHash}</div>
+        </div>
+      </div>
+      <div className="noprint" style={{ textAlign: 'center', marginBottom: 30 }}>
+        <button className="btn" onClick={() => print()}>
+          Simpan / cetak PDF
+        </button>
+      </div>
+    </>
+  );
+}

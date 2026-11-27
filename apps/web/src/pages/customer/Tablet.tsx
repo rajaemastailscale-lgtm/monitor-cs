@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
+  ASAL_EMAS_OPTIONS,
   BANK_OPTIONS,
+  DOC_TITLE,
+  HUBUNGAN_OPTIONS,
   KEPEMILIKAN_OPTIONS,
   SUMBER_OPTIONS,
   XRF_POINTS,
@@ -12,7 +15,10 @@ import {
   terbilang,
   totalBersih,
   totalTx,
+  pernyataanKepemilikan,
+  pernyataanPersetujuan,
   type Item,
+  type Ownership,
   type Phase,
   type Transaction,
 } from '@rajaemas/shared';
@@ -231,8 +237,10 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
   );
 }
 
-function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => void }) {
+function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   const total = totalTx(tx, 'awal');
+  const [signing, setSigning] = useState(false);
+  if (signing && !tx.approvedAt) return <OwnershipSign tx={tx} post={post} onBack={() => setSigning(false)} />;
   return (
     <>
       <h1>Hasil pemeriksaan & penawaran</h1>
@@ -258,11 +266,12 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
             ) : (
               <>
                 <h2>Apakah Anda setuju menjual dengan estimasi ini?</h2>
+                <p className="muted" style={{ marginTop: 0 }}>Berikutnya Anda menandatangani surat keterangan kepemilikan emas.</p>
                 <div className="row" style={{ justifyContent: 'center' }}>
                   <button className="btn ghost lg" onClick={() => confirm('Batalkan penjualan? Emas akan dikembalikan.') && post('approve', { setuju: false })}>
                     Tidak jadi
                   </button>
-                  <button className="btn gold lg" onClick={() => post('approve', { setuju: true })}>
+                  <button className="btn gold lg" onClick={() => setSigning(true)}>
                     Setuju, lanjutkan
                   </button>
                 </div>
@@ -275,6 +284,129 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
         <Timeline entries={tx.timeline} />
       </div>
     </>
+  );
+}
+
+/** Surat Keterangan Kepemilikan Emas: the customer states who owns the gold and signs, then the sale goes ahead. */
+function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void; onBack: () => void }) {
+  const [own, setOwn] = useState<Ownership>({
+    status: tx.survey?.kepemilikan === 'Milik keluarga' ? 'Milik keluarga' : 'Milik sendiri',
+    asal: '',
+  });
+  const [ok, setOk] = useState(false);
+  const [sig, setSig] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const keluarga = own.status === 'Milik keluarga';
+  const filled = !!own.asal && (!keluarga || ((own.pemilik ?? '').trim().length >= 3 && !!own.hubungan));
+  return (
+    <div className="row" style={{ gap: 20, alignItems: 'flex-start' }}>
+      <div className="card grow" style={{ flex: 1.1 }}>
+        <header>{DOC_TITLE.kepemilikan}</header>
+        <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
+          <p style={{ marginTop: 0 }}>Yang bertanda tangan di bawah ini:</p>
+          <dl className="kv">
+            <dt>Nama</dt>
+            <dd>{tx.customer.nama}</dd>
+            <dt>NIK</dt>
+            <dd>{tx.customer.nik}</dd>
+            {tx.customer.tglLahir && (
+              <>
+                <dt>Tanggal lahir</dt>
+                <dd>{tx.customer.tglLahir}</dd>
+              </>
+            )}
+            <dt>No. transaksi</dt>
+            <dd>{tx.no}</dd>
+          </dl>
+          <table className="items" style={{ margin: '12px 0' }}>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Barang</th>
+                <th className="num">Berat bersih</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tx.items.map((it) => (
+                <tr key={it.id}>
+                  <td>{it.no}</td>
+                  <td>
+                    {it.jenis}, {it.nama} <span className="muted">({it.kondisi})</span>
+                  </td>
+                  <td className="num">{gram(beratBersih(it.awal))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>dengan ini menyatakan:</p>
+          <ol style={{ paddingLeft: 18 }}>
+            {pernyataanKepemilikan({ ...own, asal: own.asal || '(asal perolehan)' }).map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      <div className="card grow">
+        <header>
+          Lengkapi & tanda tangani <small>ketuk pilihan Anda</small>
+        </header>
+        <div className="body">
+          <label className="f">Emas ini milik</label>
+          <div className="chips">
+            {(['Milik sendiri', 'Milik keluarga'] as const).map((o) => (
+              <button key={o} className={`chip ${own.status === o ? 'on' : ''}`} onClick={() => setOwn({ ...own, status: o })}>
+                {o}
+              </button>
+            ))}
+          </div>
+          {keluarga && (
+            <>
+              <label className="f">Nama pemilik emas</label>
+              <input className="in" value={own.pemilik ?? ''} onChange={(e) => setOwn({ ...own, pemilik: e.target.value })} placeholder="Sesuai KTP pemilik" />
+              <label className="f">Hubungan Anda dengan pemilik</label>
+              <div className="chips">
+                {HUBUNGAN_OPTIONS.map((o) => (
+                  <button key={o} className={`chip ${own.hubungan === o ? 'on' : ''}`} onClick={() => setOwn({ ...own, hubungan: o })}>
+                    {o}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <label className="f">Emas diperoleh dari</label>
+          <div className="chips">
+            {ASAL_EMAS_OPTIONS.map((o) => (
+              <button key={o} className={`chip ${own.asal === o ? 'on' : ''}`} onClick={() => setOwn({ ...own, asal: o })}>
+                {o}
+              </button>
+            ))}
+          </div>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '14px 0', fontSize: 15 }}>
+            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ width: 22, height: 22 }} />
+            Saya telah membaca dan menyatakan isi surat di samping benar.
+          </label>
+          <label className="f">Tanda tangan Anda</label>
+          <SignaturePad onChange={setSig} />
+          <div className="row" style={{ marginTop: 12 }}>
+            <button className="btn ghost lg" onClick={onBack} disabled={busy}>
+              Kembali
+            </button>
+            <button
+              className="btn gold lg grow"
+              disabled={busy || !filled || !ok || !sig}
+              onClick={async () => {
+                setBusy(true);
+                const own2 = keluarga ? own : { status: own.status, asal: own.asal };
+                await post('approve', { setuju: true, kepemilikan: own2, pernyataan: ok, signature: sig });
+                setBusy(false);
+              }}
+            >
+              Tanda tangani & setuju menjual
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -346,7 +478,7 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
   return (
     <div className="row" style={{ gap: 20 }}>
       <div className="card grow" style={{ flex: 1.1 }}>
-        <header>Berita Acara Serah Terima & Jual Beli Emas (BAST)</header>
+        <header>{DOC_TITLE.persetujuan}</header>
         <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
           <dl className="kv">
             <dt>No. transaksi</dt>
@@ -383,10 +515,9 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             </tbody>
           </table>
           <ol style={{ paddingLeft: 18, color: 'var(--muted)' }}>
-            <li>Penjual menyatakan emas di atas adalah milik sah penjual, bukan hasil kejahatan, dan tidak sedang dalam sengketa atau jaminan.</li>
-            <li>Penjual telah menyaksikan penimbangan dan uji kadar, dan menyetujui hasil serta harganya.</li>
-            <li>Pembayaran hanya ditransfer ke rekening atas nama penjual sendiri.</li>
-            <li>Penjual menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.</li>
+            {pernyataanPersetujuan(tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null).map((t) => (
+              <li key={t}>{t}</li>
+            ))}
           </ol>
         </div>
       </div>
@@ -424,7 +555,7 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             <SignaturePad onChange={setSig} />
             <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
               <input type="checkbox" checked={setuju} onChange={(e) => setSetuju(e.target.checked)} />
-              Saya telah membaca dan menyetujui BAST di samping.
+              Saya telah membaca dan menyetujui surat persetujuan transaksi di samping.
             </label>
             <button
               className="btn gold lg"
@@ -603,6 +734,16 @@ function Finished({ tx }: { tx: Transaction }) {
             </div>
           </div>
         )}
+        {tx.documents.map((d) => (
+          <div className="card" key={d.no}>
+            <div className="body">
+              <Qr value={location.origin + d.url} />
+              <div>
+                <b>{d.kind === 'kepemilikan' ? 'Surat kepemilikan' : 'Surat persetujuan'}</b>
+              </div>
+            </div>
+          </div>
+        ))}
         {tx.items.map((it) => (
           <div className="card" key={it.id}>
             <div className="body">
@@ -614,7 +755,18 @@ function Finished({ tx }: { tx: Transaction }) {
           </div>
         ))}
       </div>
-      <p className="muted">Pindai QR dengan HP Anda untuk menyimpan nota dan laporan uji kadar.</p>
+      <p className="muted">Pindai QR dengan HP Anda untuk menyimpan nota, surat, dan laporan uji kadar.</p>
+      {tx.branch.googleReviewUrl && (
+        <div className="card" style={{ display: 'inline-block', marginTop: 12 }}>
+          <div className="body" style={{ display: 'flex', gap: 16, alignItems: 'center', textAlign: 'left' }}>
+            <Qr value={tx.branch.googleReviewUrl} size={110} />
+            <div>
+              <b>Puas dengan pelayanan kami?</b>
+              <div className="muted">Pindai untuk memberi ulasan di Google Maps.</div>
+            </div>
+          </div>
+        </div>
+      )}
       <div style={{ maxWidth: 720, margin: '20px auto', textAlign: 'left' }}>
         <Timeline entries={tx.timeline} limit={30} />
       </div>

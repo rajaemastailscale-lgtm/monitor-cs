@@ -1,0 +1,457 @@
+openapi: 3.0.3
+info:
+  title: Raja Emas — API CRM
+  version: 1.1.0
+  description: |
+    API read-only untuk menarik data pelanggan yang datang ke toko Raja Emas Indonesia
+    beserta setiap kunjungannya (transaksi jual emas di counter).
+
+    - Autentikasi: `Authorization: Bearer <kunci API>`. Kunci dibuat admin di
+      **Pengaturan → Integrasi CRM · kunci API**.
+    - Semua waktu ISO 8601 UTC (`Z`). Tampilkan dalam WIB (UTC+7) di CRM.
+    - Uang dalam Rupiah utuh (integer). Berat dalam gram, kadar dalam persen.
+    - Sinkronisasi bertahap: simpan `next_updated_since` lalu kirim sebagai `updated_since`
+      pada tarikan berikutnya. Data bisa muncul dua kali → upsert berdasarkan `nik` / `id`.
+    - Data tidak pernah dihapus; transaksi batal tetap ada dengan `status: batal`.
+
+    Panduan lengkap: docs/CRM-API.md di repositori.
+servers:
+  - url: https://monitor-cs.rajaemas.cloud/api/crm/v1
+    description: Produksi
+security:
+  - bearerAuth: []
+tags:
+  - name: Umum
+  - name: Pelanggan
+  - name: Kunjungan
+paths:
+  /me:
+    get:
+      tags: [Umum]
+      summary: Info kunci API yang dipakai (cek koneksi)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
+                  scope:
+                    type: object
+                    properties:
+                      branch: { nullable: true, allOf: [{ $ref: '#/components/schemas/BranchRef' }] }
+                      all_branches: { type: boolean }
+                  api_version: { type: string, example: 1.0.0 }
+                  server_time: { type: string, format: date-time }
+                  rate_limit_per_minute: { type: integer, example: 300 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /branches:
+    get:
+      tags: [Umum]
+      summary: Daftar cabang
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Branch' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /customers:
+    get:
+      tags: [Pelanggan]
+      summary: Daftar pelanggan (sinkronisasi bertahap)
+      description: |
+        Urut `updated_at` naik lalu `nik`. Pelanggan "berubah" bila datanya berubah ATAU salah satu
+        kunjungannya berubah (status, pembayaran, rating, dll.), jadi statistik di CRM selalu terbaru.
+      parameters:
+        - { $ref: '#/components/parameters/UpdatedSince' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+        - name: nik
+          in: query
+          description: Cari satu NIK (16 digit)
+          schema: { type: string, example: '3171012345678901' }
+        - name: phone
+          in: query
+          description: Cari nomor HP (format apa pun, mis. 0812…, +62812…)
+          schema: { type: string, example: '081234567890' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Customer' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /customers/{nik}:
+    get:
+      tags: [Pelanggan]
+      summary: Detail satu pelanggan
+      parameters:
+        - name: nik
+          in: path
+          required: true
+          schema: { type: string, example: '3171012345678901' }
+        - name: include
+          in: query
+          description: '`visits` = sertakan semua kunjungan lengkap'
+          schema: { type: string, enum: [visits] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: '#/components/schemas/Customer'
+                      - type: object
+                        properties:
+                          visits: { type: array, items: { $ref: '#/components/schemas/Visit' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /visits:
+    get:
+      tags: [Kunjungan]
+      summary: Daftar kunjungan / transaksi (sinkronisasi bertahap)
+      description: Urut `updated_at` naik lalu `id`.
+      parameters:
+        - { $ref: '#/components/parameters/UpdatedSince' }
+        - { $ref: '#/components/parameters/Cursor' }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: status
+          in: query
+          description: Satu atau beberapa status dipisah koma
+          schema: { type: string, example: 'lunas,dibayar' }
+        - name: branch
+          in: query
+          description: Kode cabang (mis. PST) atau id cabang
+          schema: { type: string }
+        - name: customer_nik
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          description: Jenis transaksi
+          schema: { type: string, enum: [jual, beli, tukar] }
+        - name: created_from
+          in: query
+          description: Kunjungan dibuat pada/sesudah waktu ini
+          schema: { type: string, format: date-time }
+        - name: created_to
+          in: query
+          description: Kunjungan dibuat sebelum waktu ini
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Visit' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /visits/{id}:
+    get:
+      tags: [Kunjungan]
+      summary: Detail satu kunjungan
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: UUID kunjungan, atau nomor nota dengan "/" diganti "-" (RE-2026-00012)
+          schema: { type: string }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Visit' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Kunci API berawalan `re_crm_`. Alternatif: header `X-API-Key`.'
+  parameters:
+    UpdatedSince:
+      name: updated_since
+      in: query
+      description: Hanya data yang berubah pada/sesudah waktu ini (inklusif). Isi dengan `next_updated_since` tarikan sebelumnya.
+      schema: { type: string, format: date-time, example: '2026-11-01T00:00:00Z' }
+    Cursor:
+      name: cursor
+      in: query
+      description: Nilai `next_cursor` dari halaman sebelumnya. Kirim bersama parameter lain yang SAMA.
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: Parameter salah
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Kunci tidak ada, salah, atau dicabut
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Tidak ditemukan
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RateLimited:
+      description: Lebih dari 300 permintaan/menit. Tunggu sesuai header Retry-After.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, enum: [unauthorized, key_revoked, invalid_parameter, invalid_cursor, not_found, rate_limited, bad_request, server_error] }
+            message: { type: string }
+    Page:
+      type: object
+      properties:
+        has_more: { type: boolean, description: true = masih ada halaman berikutnya }
+        next_cursor: { type: string, nullable: true, description: Kirim sebagai `cursor` untuk halaman berikutnya }
+        next_updated_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Hanya di halaman terakhir. Simpan, lalu kirim sebagai `updated_since` pada tarikan berikutnya.
+    BranchRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, example: PST }
+        name: { type: string, example: RAJA EMAS - PUSAT }
+    Branch:
+      allOf:
+        - $ref: '#/components/schemas/BranchRef'
+        - type: object
+          properties:
+            address: { type: string }
+            gold_price_per_gram: { type: integer, description: Harga emas murni (24K) per gram saat ini, Rupiah }
+            gold_price_updated_at: { type: string, format: date-time, nullable: true }
+            counter_count: { type: integer }
+    Customer:
+      type: object
+      properties:
+        nik: { type: string, description: NIK KTP 16 digit — kunci unik pelanggan, example: '3171012345678901' }
+        name: { type: string, description: Nama sesuai KTP (huruf besar). Bila identitas terverifikasi, nama dari Dukcapil. }
+        birth_date: { type: string, format: date, nullable: true, example: '1990-05-17' }
+        phone: { type: string, nullable: true, description: Nomor HP seperti diisi petugas, example: '081234567890' }
+        phone_e164: { type: string, nullable: true, example: '+6281234567890' }
+        identity:
+          type: object
+          properties:
+            verified: { type: boolean, description: Identitas sudah dicocokkan ke data kependudukan (Dukcapil) }
+            verified_at: { type: string, format: date-time, nullable: true }
+            reference: { type: string, nullable: true, description: Nomor referensi verifikasi }
+        first_visit_at: { type: string, format: date-time, nullable: true }
+        last_visit_at: { type: string, format: date-time, nullable: true }
+        first_branch: { nullable: true, allOf: [{ $ref: '#/components/schemas/BranchRef' }] }
+        last_branch: { nullable: true, allOf: [{ $ref: '#/components/schemas/BranchRef' }] }
+        branches_visited: { type: array, items: { $ref: '#/components/schemas/BranchRef' } }
+        last_staff: { nullable: true, allOf: [{ $ref: '#/components/schemas/StaffRef' }] }
+        acquisition_source: { type: string, nullable: true, description: 'Jawaban survei "tahu Raja Emas dari mana" pada kunjungan pertama yang mengisi', example: Instagram }
+        stats:
+          type: object
+          properties:
+            visit_count: { type: integer, description: Semua kunjungan (termasuk batal) }
+            sold_count: { type: integer, description: Kunjungan yang berakhir jual (nota terbit) }
+            cancelled_by_customer_count: { type: integer, description: Pelanggan menolak estimasi harga }
+            cancelled_count: { type: integer, description: Dibatalkan petugas }
+            in_progress_count: { type: integer }
+            sold_item_count: { type: integer }
+            sold_net_weight_g: { type: number, description: Total berat bersih emas yang dijual }
+            sold_fine_gold_g: { type: number, description: Total emas murni (berat bersih × kadar) yang dijual }
+            sold_value: { type: integer, description: Total nilai nota (Rupiah), termasuk yang belum ditransfer }
+            paid_value: { type: integer, description: Total yang sudah ditransfer ke pelanggan (Rupiah) }
+            average_rating: { type: number, nullable: true, description: 1–5 }
+            rating_count: { type: integer }
+            last_sold_at: { type: string, format: date-time, nullable: true }
+            visit_count_by_type:
+              type: object
+              properties:
+                jual: { type: integer }
+                beli: { type: integer }
+                tukar: { type: integer }
+        review:
+          type: object
+          properties:
+            rated_on_tablet: { type: boolean, description: Pernah memberi bintang di tablet }
+            google_reviewed: { type: boolean, description: Petugas mengonfirmasi pelanggan sudah mengulas di Google Maps }
+            google_review_requested: { type: boolean }
+            last_google_reviewed_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    StaffRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    Phase:
+      type: object
+      description: Hasil satu tahap pengukuran
+      properties:
+        gross_weight_g: { type: number, nullable: true, description: Berat kotor dari timbangan }
+        weight_source: { type: string, nullable: true, enum: [kamera, manual] }
+        non_gold_weight_g: { type: number, description: Batu / pengait / bagian bukan emas }
+        net_weight_g: { type: number, nullable: true, description: gross − non_gold }
+        purity_au_pct: { type: number, nullable: true, description: Kadar emas (rata-rata titik XRF), 2 desimal }
+        karat: { type: integer, nullable: true, description: Kelas karat dari kadar (0–24) }
+        fine_gold_g: { type: number, nullable: true, description: net × kadar ÷ 100 }
+        price_per_gram: { type: integer, nullable: true, description: Harga per gram emas ini (kadar × harga murni) }
+        value: { type: integer, nullable: true, description: Nilai item tahap ini (Rupiah) }
+        xrf_points:
+          type: array
+          items:
+            type: object
+            properties:
+              au_pct: { type: number }
+              elements: { type: object, additionalProperties: { type: number }, example: { Au: 75.12, Ag: 12.3, Cu: 12.1 } }
+              measured_at: { type: string, format: date-time }
+        tray_photo_url: { type: string, nullable: true }
+        scale_photo_url: { type: string, nullable: true }
+    Item:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: integer }
+        type: { type: string, example: Perhiasan, description: 'Perhiasan | Logam mulia | Koin | Lainnya' }
+        name: { type: string, example: Cincin }
+        condition: { type: string, example: Baik }
+        report_code: { type: string, description: Kode laporan uji item }
+        report_url: { type: string, description: Laporan uji publik (dapat dibuka pelanggan) }
+        final_phase: { type: string, enum: [awal, validasi], description: Tahap yang dipakai untuk harga akhir }
+        final: { $ref: '#/components/schemas/Phase' }
+        initial: { $ref: '#/components/schemas/Phase' }
+        validation: { $ref: '#/components/schemas/Phase' }
+    Visit:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string, example: RE/2026/00012, description: Nomor nota/transaksi }
+        customer_nik: { type: string }
+        customer_snapshot:
+          type: object
+          description: Data pelanggan seperti dicatat saat kunjungan ini
+          properties:
+            name: { type: string }
+            phone: { type: string, nullable: true }
+            phone_e164: { type: string, nullable: true }
+            birth_date: { type: string, format: date, nullable: true }
+        branch: { $ref: '#/components/schemas/BranchRef' }
+        counter: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        staff: { $ref: '#/components/schemas/StaffRef' }
+        transaction_type: { type: string, enum: [jual, beli, tukar], description: 'Dari sisi pelanggan. jual = pelanggan menjual emas ke toko (buyback).' }
+        transaction_type_label: { type: string, example: Jual (buyback) }
+        status:
+          type: string
+          enum: [aktif, batal, menunggu_pembayaran, dibayar, lunas]
+          description: |
+            aktif = sedang dilayani · menunggu_pembayaran = BAST ditandatangani, menunggu transfer ·
+            dibayar = sudah ditransfer, menunggu tanda terima · lunas = selesai · batal
+        status_label: { type: string, example: Selesai }
+        step: { type: string, enum: [welcome, cek, persetujuan, validasi, tinjau, pembayaran, tanda_terima, selesai] }
+        step_label: { type: string }
+        outcome: { type: string, enum: [sold, cancelled_by_customer, cancelled, in_progress] }
+        cancel_reason: { type: string, nullable: true }
+        gold_price_per_gram: { type: integer, description: Harga emas murni yang dipakai transaksi ini }
+        survey:
+          type: object
+          nullable: true
+          properties:
+            source: { type: string, nullable: true, example: Instagram }
+            ownership: { type: string, nullable: true, example: Milik sendiri }
+            declared_item_count: { type: integer, nullable: true }
+        identity_check:
+          type: object
+          nullable: true
+          properties:
+            result: { type: string, enum: [verified, override] }
+            reference: { type: string, nullable: true }
+            checked_at: { type: string, format: date-time, nullable: true }
+            reused_from_previous_visit: { type: boolean }
+            override_reason: { type: string, nullable: true }
+        ownership:
+          type: object
+          nullable: true
+          description: Dari Surat Keterangan Kepemilikan Emas. Null sebelum pelanggan menandatanganinya.
+          properties:
+            status: { type: string, enum: [Milik sendiri, Milik keluarga] }
+            owner_name: { type: string, nullable: true }
+            relationship: { type: string, nullable: true }
+            acquired_from: { type: string, example: Warisan }
+        documents:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [kepemilikan, persetujuan] }
+              title: { type: string }
+              number: { type: string, example: SKK/2026/00012 }
+              url: { type: string, description: Halaman dokumen publik (bisa dicetak ke PDF) }
+              signed_at: { type: string, format: date-time }
+              content_hash: { type: string, description: SHA-256 isi + tanda tangan saat ditandatangani }
+        items: { type: array, items: { $ref: '#/components/schemas/Item' } }
+        totals:
+          type: object
+          properties:
+            item_count: { type: integer }
+            net_weight_g: { type: number }
+            fine_gold_g: { type: number }
+            estimate_value: { type: integer, description: Estimasi awal yang disetujui pelanggan }
+            final_value: { type: integer, description: Nilai akhir dihitung dari item }
+            nota_total: { type: integer, nullable: true, description: Jumlah di nota (yang dibayarkan). Null bila belum ada nota. }
+        payout:
+          type: object
+          nullable: true
+          properties:
+            bank: { type: string, example: BCA }
+            account_last4: { type: string, example: '7890' }
+            account_holder: { type: string }
+        rating: { type: integer, nullable: true, minimum: 1, maximum: 5 }
+        rating_comment: { type: string, nullable: true }
+        google_review:
+          type: object
+          properties:
+            status: { type: string, enum: [belum, diminta, sudah] }
+            status_label: { type: string }
+            requested_at: { type: string, format: date-time, nullable: true }
+            reviewed_at: { type: string, format: date-time, nullable: true }
+        nota_url: { type: string, nullable: true }
+        created_at: { type: string, format: date-time, description: Pelanggan mulai dilayani }
+        approved_at: { type: string, format: date-time, nullable: true, description: Pelanggan setuju estimasi }
+        signed_at: { type: string, format: date-time, nullable: true, description: BAST ditandatangani }
+        paid_at: { type: string, format: date-time, nullable: true, description: Dana ditransfer }
+        received_at: { type: string, format: date-time, nullable: true, description: Pelanggan tanda tangan terima dana }
+        completed_at: { type: string, format: date-time, nullable: true }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+        whatsapp_sent_at: { type: string, format: date-time, nullable: true }
+        updated_at: { type: string, format: date-time }

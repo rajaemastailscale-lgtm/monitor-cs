@@ -33,6 +33,15 @@ export const XRF_POINTS: Record<Phase, number> = { awal: 3, validasi: 2 };
 export const SUMBER_OPTIONS = ['Kebetulan lewat', 'Dari keluarga/teman', 'Instagram', 'TikTok', 'Google Maps', 'Lainnya'];
 export const KEPEMILIKAN_OPTIONS = ['Milik sendiri', 'Milik keluarga'];
 export const JENIS_OPTIONS = ['Perhiasan', 'Logam mulia', 'Koin', 'Lainnya'];
+/** Jenis transaksi dari sisi pelanggan. Alur counter = jual; beli & tukar hanya label (dicatat di kasir lain). */
+export type TxJenis = 'jual' | 'beli' | 'tukar';
+export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', beli: 'Beli', tukar: 'Tukar tambah' };
+/** Ulasan Google Maps: belum diminta → link diminta/dikirim → sudah mengulas (dikonfirmasi petugas). */
+export type GoogleReview = 'belum' | 'diminta' | 'sudah';
+export const GOOGLE_REVIEW_LABEL: Record<GoogleReview, string> = { belum: 'Belum diminta', diminta: 'Sudah diminta', sudah: 'Sudah mengulas' };
+export const ASAL_EMAS_OPTIONS = ['Beli di toko emas', 'Warisan', 'Hadiah / pemberian', 'Mas kawin', 'Lainnya'];
+export const HUBUNGAN_OPTIONS = ['Suami / istri', 'Orang tua', 'Anak', 'Saudara kandung', 'Lainnya'];
+
 export const BANK_OPTIONS = ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'Jago', 'SeaBank', 'Lainnya'];
 
 export interface XrfPoint {
@@ -74,12 +83,31 @@ export interface TimelineEntry {
   foto?: string | null;
 }
 
+/** Ownership statement the customer fills on the tablet before agreeing to sell. */
+export interface Ownership {
+  status: 'Milik sendiri' | 'Milik keluarga';
+  pemilik?: string; // owner's name when Milik keluarga
+  hubungan?: string; // relationship to the seller
+  asal: string; // how the gold was obtained
+}
+export type DocKind = 'kepemilikan' | 'persetujuan';
+export const DOC_TITLE: Record<DocKind, string> = {
+  kepemilikan: 'Surat Keterangan Kepemilikan Emas',
+  persetujuan: 'Surat Persetujuan Transaksi Jual Beli Emas',
+};
+export interface DocRef {
+  kind: DocKind;
+  no: string;
+  url: string; // public, unguessable page (/dokumen/<slug>)
+  signedAt: string;
+}
+
 export interface Transaction {
   id: string;
   no: string;
   step: StepKey;
   status: TxStatus;
-  branch: { id: string; nama: string; alamat: string };
+  branch: { id: string; nama: string; alamat: string; googleReviewUrl?: string | null };
   counter: { id: string; nama: string };
   staff: { id: string; nama: string };
   customer: { nama: string; nik: string; hp: string; tglLahir?: string };
@@ -98,6 +126,9 @@ export interface Transaction {
   receiptSignatureUrl: string | null;   // TTD tanda terima dana (tahap akhir)
   receivedAt: string | null;
   waSentAt: string | null;
+  jenis: TxJenis;
+  googleReview: { status: GoogleReview; requestedAt: string | null; reviewedAt: string | null };
+  documents: DocRef[];
   items: Item[];
   timeline: TimelineEntry[];
   createdAt: string;
@@ -198,6 +229,33 @@ export function terbilang(n: number): string {
   if (n < 1e9) return (terbilang(Math.floor(n / 1e6)) + ' juta ' + terbilang(n % 1e6)).trim();
   if (n < 1e12) return (terbilang(Math.floor(n / 1e9)) + ' miliar ' + terbilang(n % 1e9)).trim();
   return (terbilang(Math.floor(n / 1e12)) + ' triliun ' + terbilang(n % 1e12)).trim();
+}
+
+// ---- Signed documents: the statements the customer signs (same text on tablet, server, and document page) ----
+
+export function pernyataanKepemilikan(o: Ownership): string[] {
+  const milik =
+    o.status === 'Milik keluarga'
+      ? `adalah milik ${o.pemilik || '(nama pemilik)'}${o.hubungan ? ` (${o.hubungan.toLowerCase()} saya)` : ''}, diperoleh dari ${o.asal.toLowerCase()}, dan saya telah mendapat izin dari pemiliknya untuk menjualnya`
+      : `adalah milik saya sendiri yang sah, diperoleh dari ${o.asal.toLowerCase()}`;
+  return [
+    `Emas yang saya serahkan kepada Raja Emas sebagaimana tercantum dalam surat ini ${milik}.`,
+    'Emas tersebut bukan hasil tindak pidana, tidak sedang dalam sengketa, dan tidak sedang dijaminkan atau digadaikan kepada pihak mana pun.',
+    'Saya berhak menjual emas tersebut dan bertanggung jawab penuh secara hukum bila pernyataan ini tidak benar, serta membebaskan Raja Emas dari tuntutan pihak lain atas emas tersebut.',
+    'Surat ini saya tandatangani secara elektronik atas kehendak sendiri, dalam keadaan sadar dan tanpa paksaan.',
+  ];
+}
+
+export function pernyataanPersetujuan(kepemilikanNo: string | null): string[] {
+  return [
+    'Saya telah menyaksikan sendiri penimbangan dan uji kadar emas, serta menyetujui hasil dan harganya sebagaimana tercantum dalam surat ini.',
+    'Saya menjual dan menyerahkan emas tersebut kepada Raja Emas dengan harga total di atas, yang dibayarkan melalui transfer ke rekening atas nama saya sendiri.',
+    kepemilikanNo
+      ? `Emas yang dijual sesuai dengan Surat Keterangan Kepemilikan Emas No. ${kepemilikanNo} yang telah saya tandatangani.`
+      : 'Emas yang dijual adalah milik sah saya, bukan hasil kejahatan, dan tidak dalam sengketa atau jaminan.',
+    'Saya menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.',
+    'Surat ini saya tandatangani secara elektronik atas kehendak sendiri, dalam keadaan sadar dan tanpa paksaan.',
+  ];
 }
 
 export const maskNik = (nik: string) => (nik.length > 8 ? nik.slice(0, 4) + '••••••••' + nik.slice(-4) : nik);
