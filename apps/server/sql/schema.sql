@@ -152,3 +152,32 @@ SELECT DISTINCT ON (nik) nik, name, dob, created_at, reference_number, id
   FROM idv_checks WHERE result = 'verified' AND reference_number NOT LIKE 'IDV-UJI-%'
  ORDER BY nik, created_at DESC
 ON CONFLICT (nik) DO NOTHING;
+
+-- v5: feed hasil ukur langsung dari alat XRF TrueX (LANScientific) handheld.
+-- Aliran mentah per pembacaan, belum tertaut ke transaksi/item. CS menautkan
+-- (menempelkan) pembacaan ke sebuah item pada tahap lanjutan. Idempoten:
+-- satu baris per (serial_number, reading_no) dari alat.
+CREATE TABLE IF NOT EXISTS xrf_device_readings (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  serial_number text NOT NULL,            -- SN alat (TrueX: "1537369")
+  reading_no int NOT NULL,                -- nomor pembacaan di alat (cocok dgn foto pic/#N.png)
+  name text,                              -- label alat (mis. "#1")
+  mode text,                              -- mode uji (mis. 贵金属 = logam mulia)
+  method text,                            -- metode (mis. "Factory_Default")
+  best_match text,                        -- grade terbaik (mis. "23.61K")
+  au numeric(7,3),                        -- kadar Au (%), null bila Au tak terdeteksi
+  elements jsonb NOT NULL,                -- {Au:98.42, Ag:0.96, ...} simbol->nilai (%)
+  unit text,                              -- satuan nilai (biasanya "%")
+  measured_at timestamptz NOT NULL,       -- dari timestamp epoch-ms alat
+  device_time text,                       -- string waktu lokal alat (mis. "2026-11-24 18:02:22")
+  photo_path text,                        -- foto pembacaan bila sudah ditarik (pic/#N.png)
+  item_id uuid REFERENCES items(id) ON DELETE SET NULL,  -- terisi saat CS menautkan ke item
+  phase text,                             -- awal | validasi, terisi saat ditautkan
+  attached_at timestamptz,                -- kapan ditautkan ke item
+  raw jsonb NOT NULL,                     -- record JSON utuh dari ekstraksi (± dan LOD per unsur)
+  source_file text,                       -- nama file sumber ekstraksi
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (serial_number, reading_no)
+);
+CREATE INDEX IF NOT EXISTS xrf_device_measured_idx ON xrf_device_readings(serial_number, measured_at DESC);
+CREATE INDEX IF NOT EXISTS xrf_device_item_idx ON xrf_device_readings(item_id, phase);

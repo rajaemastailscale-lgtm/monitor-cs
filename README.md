@@ -238,6 +238,38 @@ sequenceDiagram
 5. Titik yang salah bisa dihapus CS **dengan alasan wajib**; datanya tetap disimpan (ditandai
    `excluded`) dan alasannya muncul di linimasa pelanggan.
 
+### 5.5a Feed alat XRF TrueX (LANScientific) handheld → `xrf_device_readings`
+
+Selain PEDX, hasil ukur bisa ditarik **langsung dari alat XRF genggam TrueX** (model
+LANSCIENTIFIC) lewat ADB, lalu dimasukkan ke aplikasi sebagai aliran feed yang terpisah dari
+alur PEDX di atas.
+
+1. **Ekstraksi** (di luar repo ini, folder alat bantu `~/Downloads/xrf/TrueX`): basis data alat
+   adalah SQLite **SQLCipher v3**. `truex_pull.sh` menarik DB live dari alat lewat ADB lalu
+   mendekripsi menjadi `sample_live.json` (satu record per pembacaan, unsur sudah diparse). Tanpa
+   alat, `truex_extract.sh <file.dat>` mendekripsi file `.dat` yang sudah diekspor.
+2. **Ingest** ke penyimpanan aplikasi:
+
+   ```bash
+   # file JSON langsung …
+   npm -w apps/server run ingest:truex -- /path/ke/sample_live.json
+   # … atau folder export (ambil *.json terbaru) …
+   npm -w apps/server run ingest:truex -- ~/Downloads/xrf/TrueX/live/export
+   # … atau lewat env
+   TRUEX_JSON=/path/sample_live.json npm -w apps/server run ingest:truex
+   ```
+
+   Pakai `DATABASE_URL` dari `.env` (sama seperti `db:seed`). Tiap pembacaan jadi satu baris di
+   tabel **`xrf_device_readings`** — pemetaan: Au → `au`, seluruh unsur → `elements`
+   `{Au:…, Ag:…}` (%), `timestamp` epoch-ms → `measured_at`, plus `best_match` ("23.61K"),
+   `mode`, `method`, `name`, `unit`, `device_time`, dan record utuh (± & LOD per unsur) di `raw`.
+3. **Idempoten**: kunci unik `(serial_number, reading_no)` dengan `ON CONFLICT DO NOTHING` —
+   menjalankan ulang hanya memasukkan pembacaan baru, tidak pernah menduplikasi. Aman dijadwalkan
+   (cron) untuk monitoring berkelanjutan.
+4. Baris feed ini **belum tertaut** ke transaksi/item (`item_id`/`phase` kosong). Menautkan sebuah
+   pembacaan ke item — sehingga ikut perhitungan kadar/harga seperti titik `xrf_measurements` —
+   adalah aksi CS tersendiri (fitur lanjutan, belum dibuat).
+
 ### 5.6 Persetujuan, validasi, BAST
 
 1. **Persetujuan**: tablet menampilkan estimasi per item dan total; pelanggan menekan
