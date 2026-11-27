@@ -8,6 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +69,8 @@ fun EdgeScreen(activity: MainActivity) {
         BackHandler(enabled = true) {
             if (activity.showSettings && activity.config.isPaired) activity.showSettings = false
         }
-        Box(Modifier.fillMaxSize().background(Purple)) {
+        // safeDrawingPadding: keep content clear of the status bar / camera cut-out in every rotation.
+        Box(Modifier.fillMaxSize().background(Purple).safeDrawingPadding()) {
             if (activity.showSettings) {
                 SettingsScreen(activity)
             } else {
@@ -75,7 +80,7 @@ fun EdgeScreen(activity: MainActivity) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun StatusScreen(a: MainActivity) {
     // Tick every second so "x detik lalu" stays fresh.
@@ -86,62 +91,75 @@ private fun StatusScreen(a: MainActivity) {
             delay(1000)
         }
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "RAJA EMAS · EDGE",
-                color = Gold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                // Long-press to open settings, so staff do not change it by accident.
-                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { a.showSettings = true }),
-            )
-            Spacer(Modifier.weight(1f))
-            Chip(if (a.connected) "Server terhubung" else "Server terputus", if (a.connected) Ok else Bad)
-            Spacer(Modifier.width(8.dp))
-            Chip(
-                when {
-                    a.active -> "Melayani pelanggan"
-                    a.testing -> "Uji kamera · ${formatLeft(a.testUntil - now)}"
-                    else -> "Standby"
-                },
-                if (a.active || a.testing) Gold else Muted,
-            )
-            if (!a.active && a.sources.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                if (a.testing) {
-                    TextButton(onClick = { a.stopTest() }) { Text("■ Hentikan uji", color = Muted) }
-                } else {
-                    TextButton(onClick = { a.startTest() }) { Text("▶ Uji kamera", color = Gold) }
+    // Follows the tablet's rotation: landscape = cameras side by side, portrait = stacked.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val portrait = maxHeight > maxWidth
+        Column(Modifier.fillMaxSize().padding(if (portrait) 12.dp else 16.dp)) {
+            // Status chips wrap onto a second line when the screen is narrow (portrait).
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    "RAJA EMAS · EDGE",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 20.sp,
+                    // Long-press to open settings, so staff do not change it by accident.
+                    modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { a.showSettings = true }),
+                )
+                if (!portrait) Spacer(Modifier.weight(1f))
+                Chip(if (a.connected) "Server terhubung" else "Server terputus", if (a.connected) Ok else Bad)
+                Chip(
+                    when {
+                        a.active -> "Melayani pelanggan"
+                        a.testing -> "Uji kamera · ${formatLeft(a.testUntil - now)}"
+                        else -> "Standby"
+                    },
+                    if (a.active || a.testing) Gold else Muted,
+                )
+                val b = a.battery
+                Chip(
+                    if (b.percent < 0) "Baterai ?" else "Baterai ${b.percent}%${if (b.charging) " ⚡" else ""}",
+                    if (b.percent in 0..20 && !b.charging) Bad else Muted,
+                )
+                if (!a.active && a.sources.isNotEmpty()) {
+                    if (a.testing) {
+                        TextButton(onClick = { a.stopTest() }) { Text("■ Hentikan uji", color = Muted) }
+                    } else {
+                        TextButton(onClick = { a.startTest() }) { Text("▶ Uji kamera", color = Gold) }
+                    }
+                }
+                TextButton(onClick = { a.showSettings = true }) { Text("⚙ Pengaturan", color = Gold) }
+            }
+            if (a.battery.charging && a.battery.percent >= 95) {
+                Text(
+                    "Tablet dicas terus di 100%. Aktifkan batas pengisian (mis. \"Lindungi baterai 85%\") agar baterai tidak menggembung.",
+                    color = Gold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            if (a.sources.isEmpty()) {
+                Text("Belum ada kamera diatur. Tekan lama tulisan RAJA EMAS · EDGE untuk membuka pengaturan.", color = Muted)
+            }
+            val tiles: @Composable (Modifier) -> Unit = { m ->
+                for (s in a.sources) {
+                    // key: a new source object (after re-configuring) needs its own camera view,
+                    // otherwise the old view stays attached to the stopped source.
+                    key(s) { CameraTile(s, now, m) }
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            val b = a.battery
-            Chip(
-                if (b.percent < 0) "Baterai ?" else "Baterai ${b.percent}%${if (b.charging) " ⚡" else ""}",
-                if (b.percent in 0..20 && !b.charging) Bad else Muted,
-            )
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = { a.showSettings = true }) { Text("⚙ Pengaturan", color = Gold) }
-        }
-        if (a.battery.charging && a.battery.percent >= 95) {
-            Text(
-                "Tablet dicas terus di 100%. Aktifkan batas pengisian (mis. \"Lindungi baterai 85%\") agar baterai tidak menggembung.",
-                color = Gold,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        if (a.sources.isEmpty()) {
-            Text("Belum ada kamera diatur. Tekan lama tulisan RAJA EMAS · EDGE untuk membuka pengaturan.", color = Muted)
-        }
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (s in a.sources) {
-                // key: a new source object (after re-configuring) needs its own camera view,
-                // otherwise the old view stays attached to the stopped source.
-                key(s) {
-                    CameraTile(s, now, Modifier.weight(1f).fillMaxSize())
+            if (portrait) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    tiles(Modifier.weight(1f).fillMaxWidth())
+                }
+            } else {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    tiles(Modifier.weight(1f).fillMaxSize())
                 }
             }
         }
@@ -198,6 +216,15 @@ private fun Chip(text: String, color: Color) {
 }
 
 @Composable
+private fun RadioOption(selected: Boolean, label: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
+        RadioButton(selected, onClick)
+        Text(label, color = Muted)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SettingsScreen(a: MainActivity) {
     val c = a.config
     var server by remember { mutableStateOf(c.serverUrl) }
@@ -212,10 +239,10 @@ private fun SettingsScreen(a: MainActivity) {
                 TextButton(onClick = { a.showSettings = false }) { Text("← Kembali", color = Gold, fontSize = 16.sp) }
                 Spacer(Modifier.width(8.dp))
             }
-            Text("Pengaturan tablet edge", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { a.openWifiSettings() }) { Text("Wi-Fi", color = Muted) }
         }
+        Text("Pengaturan tablet edge", color = Gold, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(
             "Cara tercepat: admin membuka /admin/pengaturan, lalu pindai QR \"Pasang tablet edge\" dengan kamera tablet ini.",
             color = Muted,
@@ -247,12 +274,10 @@ private fun SettingsScreen(a: MainActivity) {
                 else -> "rtsp"
             }
             Text(role.label, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(mode == "off", { state.value = "" }); Text("Tidak dipakai", color = Muted)
-                Spacer(Modifier.width(12.dp))
-                RadioButton(mode == "rtsp", { if (mode != "rtsp") state.value = "rtsp://" }); Text("Kamera Tapo (RTSP)", color = Muted)
-                Spacer(Modifier.width(12.dp))
-                RadioButton(mode == "tablet", { state.value = SOURCE_TABLET }); Text("Kamera tablet ini", color = Muted)
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                RadioOption(mode == "off", "Tidak dipakai") { state.value = "" }
+                RadioOption(mode == "rtsp", "Kamera Tapo (RTSP)") { if (mode != "rtsp") state.value = "rtsp://" }
+                RadioOption(mode == "tablet", "Kamera tablet ini") { state.value = SOURCE_TABLET }
             }
             if (mode == "rtsp") {
                 OutlinedTextField(

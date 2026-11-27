@@ -3,6 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import './styles.css';
 
+// Installable on Android ("Instal aplikasi"): staff app starts at /admin, a customer tablet at its own link.
+{
+  const link = document.createElement('link');
+  link.rel = 'manifest';
+  const start = location.pathname.startsWith('/tablet/') ? location.pathname : '/admin';
+  link.href = `/api/manifest.webmanifest?start=${encodeURIComponent(start)}`;
+  document.head.appendChild(link);
+}
+
 // Two sides, loaded separately so the customer tablet never downloads staff code.
 // Admin / petugas
 const Login = lazy(() => import('./pages/admin/Login'));

@@ -2,6 +2,9 @@ package id.rajaemas.edge
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -126,9 +129,24 @@ class TabletCameraSource(private val context: Context, private val owner: Lifecy
     private var provider: ProcessCameraProvider? = null
     private var preview: Preview? = null
 
+    // The app follows the tablet's rotation without recreating the activity, so the camera
+    // has to be told the new display rotation, otherwise the picture stays sideways.
+    private val displays = context.getSystemService(DisplayManager::class.java)
+    private val rotationListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayChanged(displayId: Int) = syncRotation()
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+    }
+
+    private fun syncRotation() {
+        val r = previewView?.display?.rotation ?: return
+        preview?.let { if (it.targetRotation != r) it.targetRotation = r }
+    }
+
     fun attach(view: PreviewView) {
         previewView = view
         preview?.surfaceProvider = view.surfaceProvider
+        view.post { syncRotation() }
     }
 
     override fun start() {
@@ -138,11 +156,15 @@ class TabletCameraSource(private val context: Context, private val owner: Lifecy
         future.addListener({
             try {
                 val prov = future.get()
-                val pv = Preview.Builder().build()
+                val builder = Preview.Builder()
+                previewView?.display?.rotation?.let { builder.setTargetRotation(it) }
+                val pv = builder.build()
                 previewView?.let { pv.surfaceProvider = it.surfaceProvider }
                 prov.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, pv)
                 provider = prov
                 preview = pv
+                displays.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
+                syncRotation()
                 status = "Live"
             } catch (e: Exception) {
                 status = "Kamera tablet gagal: ${e.message}"
@@ -151,6 +173,7 @@ class TabletCameraSource(private val context: Context, private val owner: Lifecy
     }
 
     override fun stop() {
+        displays.unregisterDisplayListener(rotationListener)
         preview?.let { provider?.unbind(it) }
         preview = null
         status = "Standby"

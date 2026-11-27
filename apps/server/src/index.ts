@@ -31,6 +31,44 @@ await app.register(routes);
 
 app.get('/api/health', async () => ({ ok: true }));
 
+// Web app manifest, so Chrome on Android can install the app full screen like a native app.
+// The start page differs: staff open /admin; a customer tablet opens its own /tablet/<token>.
+app.get('/api/manifest.webmanifest', async (req, reply) => {
+  const start = String((req.query as { start?: string }).start ?? '');
+  const tablet = /^\/tablet\/[A-Za-z0-9_-]{8,64}$/.test(start);
+  const icons = [
+    { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+    { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+  ];
+  reply.type('application/manifest+json').header('cache-control', 'no-cache');
+  return tablet
+    ? {
+        id: start,
+        name: 'Raja Emas — Tablet Pelanggan',
+        short_name: 'Tablet Pelanggan',
+        start_url: start,
+        scope: '/tablet/',
+        display: 'fullscreen',
+        orientation: 'any',
+        background_color: '#2a1338',
+        theme_color: '#3a1b47',
+        icons,
+      }
+    : {
+        id: '/admin',
+        name: 'Raja Emas — Petugas',
+        short_name: 'Raja Emas CS',
+        start_url: '/admin',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#fff7fb',
+        theme_color: '#3a1b47',
+        icons,
+      };
+});
+
 // Production: the same process serves the built web app (apps/web/dist), so one domain
 // covers the pages, /api, /ws and /files. Page routes such as /admin or /tablet do not exist
 // as files — they fall back to index.html and React Router picks the page.

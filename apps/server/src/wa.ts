@@ -83,7 +83,7 @@ async function sendApiCoId(to: string, c: WaContent): Promise<{ ok: boolean; err
     const body = (await res.json().catch(() => ({}))) as any;
     if (!res.ok || body?.success === false) {
       const raw = String(body?.error?.message ?? body?.error ?? body?.message ?? `HTTP ${res.status}`);
-      const hint = !useTemplate && /24|window|template|re-?engage/i.test(raw)
+      const hint = !useTemplate && /24|window|template|re-?engage|customer not found/i.test(raw)
         ? env.waTemplate
           ? ` — template ${env.waTemplate} belum disetujui Meta dan pelanggan belum chat ke nomor bisnis`
           : ' — pelanggan belum chat ke nomor bisnis; atur WA_TEMPLATE'

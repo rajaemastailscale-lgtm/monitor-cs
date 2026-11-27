@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { LOGO_URL } from '../config';
 import {
@@ -29,8 +29,19 @@ export function Brand() {
 
 export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNode; right?: ReactNode }) {
   const idx = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  // The app bar wraps to more lines on small screens; the navigation rail starts below it.
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const set = () => document.documentElement.style.setProperty('--topbar-h', `${el.getBoundingClientRect().height}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="topbar">
+    <div className="topbar" ref={ref}>
       <Brand />
       {where && <div className="where">{where}</div>}
       {step && (
@@ -44,6 +55,15 @@ export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNo
         </div>
       )}
       <div className="who">{right}</div>
+      {step && idx >= 0 && (
+        // Phones: one line + progress bar instead of the 8-step pill row.
+        <div className="stepper-compact" aria-hidden>
+          <span>
+            Langkah {idx + 1} dari {STEPS.length} · <b>{STEPS[idx].label}</b>
+          </span>
+          <i style={{ width: `${((idx + 1) / STEPS.length) * 100}%` }} />
+        </div>
+      )}
     </div>
   );
 }

@@ -1,41 +1,44 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { setToken } from '../../api';
 
-/** Navigation for the staff/admin side. */
+const ITEMS = [
+  { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true },
+  { to: '/admin/riwayat', label: 'Riwayat', icon: 'history' },
+  { to: '/admin/kamera', label: 'Kamera', icon: 'videocam' },
+  { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', admin: true },
+];
+
+/**
+ * Staff/admin navigation, Android style: a bottom navigation bar on phones and a
+ * navigation rail on tablets/laptops (see .appnav in styles.css). The logout button
+ * stays in the top app bar.
+ */
 export default function AdminLinks({ role }: { role?: string }) {
   const nav = useNavigate();
-  const style = ({ isActive }: { isActive: boolean }) => ({
-    color: isActive ? '#fff' : 'var(--gold-2)',
-    fontWeight: isActive ? 700 : 500,
-    marginLeft: 12,
-  });
   return (
-    <span style={{ fontSize: 13 }}>
-      <NavLink to="/admin" end style={style}>
-        Konsol
-      </NavLink>
-      <NavLink to="/admin/riwayat" style={style}>
-        Riwayat
-      </NavLink>
-      <NavLink to="/admin/kamera" style={style}>
-        Kamera
-      </NavLink>
-      {role !== 'cs' && (
-        <NavLink to="/admin/pengaturan" style={style}>
-          Pengaturan
-        </NavLink>
-      )}
-      <a
-        href="#"
-        style={{ color: 'var(--gold-2)', marginLeft: 12 }}
-        onClick={(e) => {
-          e.preventDefault();
+    <>
+      <button
+        type="button"
+        className="icon-btn on-dark"
+        title="Keluar"
+        aria-label="Keluar"
+        onClick={() => {
           setToken(null);
           nav('/admin/login');
         }}
       >
-        Keluar
-      </a>
-    </span>
+        <span className="ms">logout</span>
+      </button>
+      <nav className="appnav" aria-label="Menu petugas">
+        {ITEMS.filter((i) => !(i.admin && role === 'cs')).map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className="appnav-item">
+            <span className="appnav-ind">
+              <span className="ms">{i.icon}</span>
+            </span>
+            <span className="appnav-label">{i.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+    </>
   );
 }

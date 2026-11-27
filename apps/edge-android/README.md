@@ -18,6 +18,7 @@ server **hanya saat CS sedang melayani pelanggan**. Protokolnya sama dengan agen
 - Pemasangan lewat QR dari `/admin/pengaturan` → **Pasang tablet edge**.
 - Peringatan bila tablet terus dicas di 100% (risiko baterai menggembung).
 - **▶ Uji kamera**: menyalakan semua kamera dan mengirim gambarnya ke server tanpa transaksi, untuk cek pemasangan; mati otomatis setelah 5 menit atau lewat **■ Hentikan uji**.
+- **Portrait atau landscape**: tampilan mengikuti putaran tablet. Landscape = kamera berdampingan, portrait = kamera bertumpuk; gambar kamera tablet ikut tegak. Kunci rotasi Android tetap dihormati, jadi untuk memaku satu orientasi cukup aktifkan kunci rotasi di tablet.
 
 ## Build
 
