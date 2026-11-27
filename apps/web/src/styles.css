@@ -516,10 +516,6 @@ html, body { max-width: 100%; overflow-x: clip; }
     border-right: .5px solid rgba(60, 60, 67, .29);
     box-shadow: none;
   }
-  .appnav::before {
-    content: 'Menu'; display: block; padding: 10px 12px 12px;
-    font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: .36px; color: #000;
-  }
   .appnav-item {
     flex-direction: row; justify-content: flex-start; gap: 12px;
     width: auto; min-height: 44px; padding: 0 12px; border-radius: 10px;
@@ -539,7 +535,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 /* narrower tablets in portrait: slimmer sidebar */
 @media (min-width: 641px) and (max-width: 900px) {
   :root { --ios-sidebar-w: 200px; }
-  .appnav::before { font-size: 22px; line-height: 28px; }
+  .appnav-title { font-size: 22px; line-height: 28px; }
 }
 /* phone: iOS tab bar — translucent, tint colour marks the current tab, no pill */
 @media (max-width: 640px) {
@@ -560,3 +556,86 @@ html, body { max-width: 100%; overflow-x: clip; }
 /* three-column card rows follow the content width (sidebar takes room on tablets) */
 @container (max-width: 1000px) { .grid3 { grid-template-columns: repeat(2, 1fr); } }
 @container (max-width: 640px) { .grid3 { grid-template-columns: 1fr; } }
+
+
+/* =====================================================================
+   Tidy pass: one spacing scale, full-height sidebar, page headers.
+   Scale: 4 · 8 · 12 · 16 · 24 · 32
+   ===================================================================== */
+:root { --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; }
+
+/* page shell */
+.page { padding: var(--s5) var(--s6) var(--s6); max-width: 1440px; }
+.page > * + * { margin-top: 0; }
+.page .card + .card, .page .grid3 + .card, .page .card + .grid3, .page .row + .card, .page .card + .row { margin-top: var(--s4); }
+.page-head { margin: 0 0 var(--s5); }
+.page-head h1 { margin: 0 0 var(--s1); font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: -.2px; }
+.page-head p { margin: 0; max-width: 760px; font-size: 14px; line-height: 20px; }
+
+/* cards: same inner rhythm everywhere */
+.card > header { padding: var(--s4) var(--s4) var(--s2); gap: var(--s3); align-items: baseline; }
+.card > header small { text-align: right; }
+.card .body { padding: var(--s3) var(--s4) var(--s4); }
+.card .body > :first-child { margin-top: 0; }
+.row { gap: var(--s3); }
+.grid3 { gap: var(--s4); }
+label.f { margin: var(--s3) 0 var(--s1); }
+.chips { gap: var(--s2); }
+.pill { white-space: nowrap; }
+
+/* Console: price + customer-tablet link in one tidy strip */
+.infobar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3);
+  background: var(--md-surface-low); border-radius: 16px; box-shadow: var(--md-elev-1);
+  padding: var(--s3) var(--s4); margin-bottom: var(--s4);
+}
+.infobar .harga { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.infobar .harga > span { display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; }
+.infobar .harga .eyebrow { color: var(--md-on-surface-variant); letter-spacing: .08em; font-size: 11px; }
+.infobar .harga-val { font-size: 18px; color: var(--md-primary); }
+.infobar .harga-at { font-size: 12px; }
+.infobar a.btn { text-decoration: none; }
+
+/* sidebar (tablet/laptop): full height, logo on a purple header that lines up with the app bar */
+.appnav-brand, .appnav-title { display: none; }
+@media (min-width: 641px) {
+  .appnav { top: 0; z-index: 31; padding-top: 0; }
+  .appnav-brand {
+    display: flex; align-items: center;
+    height: var(--topbar-h, 64px); margin: 0 -12px var(--s2) calc(-12px - env(safe-area-inset-left));
+    padding: env(safe-area-inset-top) var(--s5) 0 calc(var(--s5) + env(safe-area-inset-left));
+    background: var(--md-primary); flex: none;
+  }
+  .appnav-brand img { height: 30px; width: auto; max-width: 100%; display: block; }
+  .appnav-title {
+    display: block; text-align: left; padding: var(--s2) var(--s3) var(--s3);
+    font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: .36px; color: #000;
+  }
+  body:has(.appnav) .topbar { margin-left: calc(var(--ios-sidebar-w) + env(safe-area-inset-left)); padding-left: var(--s5); }
+  body:has(.appnav) .topbar .brand { display: none; }
+  body:has(.appnav) .page { padding-left: calc(var(--ios-sidebar-w) + var(--s6) + env(safe-area-inset-left)); }
+}
+@media (min-width: 641px) and (max-width: 900px) {
+  body:has(.appnav) .page { padding-left: calc(var(--ios-sidebar-w) + var(--s5) + env(safe-area-inset-left)); padding-right: var(--s5); }
+}
+
+/* app bar: calmer, evenly spaced */
+.topbar { gap: var(--s3) var(--s5); }
+.topbar .who { gap: var(--s3); }
+
+/* phones */
+@media (max-width: 640px) {
+  .page { padding: var(--s4) var(--s4) var(--s6); }
+  .page-head { margin-bottom: var(--s4); }
+  .page-head h1 { font-size: 24px; line-height: 30px; }
+  .infobar { padding: var(--s3); border-radius: 12px; }
+  .infobar a.btn { width: 100%; }
+  .card > header { padding: var(--s3) var(--s4) var(--s1); }
+  .card .body { padding: var(--s2) var(--s4) var(--s4); }
+  body:has(.appnav) .page { padding-bottom: calc(var(--nav-h) + var(--s6) + env(safe-area-inset-bottom)); }
+}
+/* Riwayat: "No" is the transaction number here, keep it visible on the stacked cards */
+@container (max-width: 900px) {
+  table.items.stackable.riwayat td[data-label="No"] { display: flex; }
+  table.items.stackable.riwayat td[data-label="Nota"]:empty { display: none; }
+}

@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { setToken } from '../../api';
+import { LOGO_URL } from '../../config';
 
 const ITEMS = [
   { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true },
@@ -30,6 +31,11 @@ export default function AdminLinks({ role }: { role?: string }) {
         <span className="ms">logout</span>
       </button>
       <nav className="appnav" aria-label="Menu petugas">
+        {/* tablet/laptop: the sidebar runs full height, logo on top like an iPad app */}
+        <div className="appnav-brand">
+          <img src={LOGO_URL} alt="Raja Emas Indonesia" />
+        </div>
+        <div className="appnav-title">Menu</div>
         {ITEMS.filter((i) => !(i.admin && role === 'cs')).map((i) => (
           <NavLink key={i.to} to={i.to} end={i.end} className="appnav-item">
             <span className="appnav-ind">

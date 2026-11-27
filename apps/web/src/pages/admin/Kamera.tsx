@@ -110,12 +110,14 @@ export default function Kamera() {
     <>
       <TopBar right={<AdminLinks role={me?.staff.role} />} />
       <div className="page">
+        <div className="page-head">
         <h1>Kamera perangkat</h1>
-        <p className="muted" style={{ maxWidth: 760 }}>
+        <p className="muted">
           Pakai kamera laptop, tablet, atau kamera USB di perangkat ini sebagai kamera counter — tanpa perangkat edge tambahan. Biarkan halaman ini
           terbuka. Gambar hanya dikirim saat counter sedang melayani pelanggan. Bisa dipakai bersama edge (mis. Tapo untuk baki, kamera tablet
           untuk timbangan).
         </p>
+        </div>
 
         <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
           <label>

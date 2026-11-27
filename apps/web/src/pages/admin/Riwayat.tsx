@@ -33,9 +33,12 @@ export default function Riwayat() {
     <>
       <TopBar right={<AdminLinks />} />
       <div className="page">
-        <h2>Riwayat transaksi</h2>
+        <div className="page-head">
+          <h1>Riwayat transaksi</h1>
+          <p className="muted">Semua transaksi cabang ini, terbaru di atas. Buka nota untuk melihat detail & tanda tangan.</p>
+        </div>
         <div className="card">
-          <table className="items">
+          <table className="items stackable riwayat">
             <thead>
               <tr>
                 <th>Waktu</th>
@@ -51,18 +54,18 @@ export default function Riwayat() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{new Date(r.created_at).toLocaleString('id-ID')}</td>
-                  <td>{r.no}</td>
-                  <td>{r.nama}</td>
-                  <td>{r.staff}</td>
-                  <td>
+                  <td data-label="Waktu">{new Date(r.created_at).toLocaleString('id-ID')}</td>
+                  <td data-label="No">{r.no}</td>
+                  <td data-label="Pelanggan" className="m-title"><b>{r.nama}</b></td>
+                  <td data-label="Petugas">{r.staff}</td>
+                  <td data-label="Status">
                     <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
                   </td>
-                  <td className="num">{rupiah(r.total)}</td>
-                  <td style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
-                  <td>
+                  <td className="num" data-label="Total">{rupiah(r.total)}</td>
+                  <td data-label="Rating" style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
+                  <td data-label="Nota">
                     {hasNota(r.status) && (
-                      <a href={r.notaUrl} target="_blank">
+                      <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={r.notaUrl} target="_blank">
                         Nota
                       </a>
                     )}

@@ -15,7 +15,7 @@ interface Me {
   staff: { role: string };
 }
 
-/** Deep link read by the Android edge app (apps/edge-android). */
+/** Setup link read by the edge: Android app (QR) or Linux/Orange Pi (`sudo rajaemas-edge setup '<link>'`). */
 const EDGE_CAMS = [
   { key: 'baki', label: 'Baki' },
   { key: 'timbangan', label: 'Timbangan' },
@@ -23,10 +23,12 @@ const EDGE_CAMS = [
 ] as const;
 type EdgeCams = Record<(typeof EDGE_CAMS)[number]['key'], string>;
 
-const edgeSetupLink = (server: string, token: string, cams: EdgeCams) => {
+const edgeSetupLink = (server: string, token: string, cams: EdgeCams, xrfDevice: string) => {
   const q = new URLSearchParams({ server, token });
   // Only cameras the admin filled in; the tablet keeps its own setting for the rest.
   for (const { key } of EDGE_CAMS) if (cams[key].trim()) q.set(key, cams[key].trim());
+  // TrueX XRF analyzer: "usb", "wifi:IP:5555" or "off"; empty = keep the edge's own setting.
+  if (xrfDevice.trim()) q.set('xrfdevice', xrfDevice.trim());
   return `rajaemas-edge://setup?${q.toString()}`;
 };
 
@@ -41,6 +43,7 @@ export default function Pengaturan() {
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
   const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '' });
+  const [edgeXrf, setEdgeXrf] = useState('usb');
 
   const load = async () => {
     const m = await api<Me>('/api/me');
@@ -79,7 +82,10 @@ export default function Pengaturan() {
     <>
       <TopBar where={me.branch.nama} right={<AdminLinks role="admin" />} />
       <div className="page">
-        <h1>Pengaturan cabang</h1>
+        <div className="page-head">
+          <h1>Pengaturan cabang</h1>
+          <p className="muted">Ringkasan hari ini, harga emas, petugas, counter, dan pemasangan edge.</p>
+        </div>
 
         {ov && (
           <div className="stats">
@@ -186,10 +192,18 @@ export default function Pengaturan() {
                     <span className={`pill ${c.agentOnline ? 'ok' : 'bad'}`}>Kamera {c.agentOnline ? 'online' : 'offline'}</span>{' '}
                     {c.busy && <span className="pill live">Melayani</span>}
                   </td>
-                  <td style={{ wordBreak: 'break-all', fontSize: 13 }}>
-                    <a href={`/tablet/${c.displayToken}`} target="_blank">
-                      {location.origin}/tablet/{c.displayToken}
-                    </a>
+                  <td>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={`/tablet/${c.displayToken}`} target="_blank">
+                        Buka ↗
+                      </a>
+                      <button
+                        className="btn ghost sm"
+                        onClick={() => navigator.clipboard.writeText(`${location.origin}/tablet/${c.displayToken}`).then(() => showToast('Link tablet pelanggan disalin'))}
+                      >
+                        Salin link
+                      </button>
+                    </div>
                   </td>
                   <td style={{ fontSize: 13 }}>
                     {showToken === c.id ? (
@@ -200,16 +214,42 @@ export default function Pengaturan() {
                               key={key}
                               className="in"
                               style={{ padding: '6px 8px', fontSize: 12 }}
-                              placeholder={`${label}: rtsp://akun:pass@IP:554/stream1 atau "tablet"`}
+                              placeholder={`${label}: rtsp://akun:pass@IP:554/stream1, "tablet" (kamera perangkat) atau v4l2:/dev/video0`}
                               value={edgeCams[key]}
                               onChange={(e) => setEdgeCams({ ...edgeCams, [key]: e.target.value })}
                             />
                           ))}
+                          <select className="in" style={{ padding: '6px 8px', fontSize: 12 }} value={edgeXrf.startsWith('wifi') ? 'wifi' : edgeXrf} onChange={(e) => setEdgeXrf(e.target.value === 'wifi' ? 'wifi:' : e.target.value)}>
+                            <option value="usb">Alat XRF: kabel USB</option>
+                            <option value="wifi">Alat XRF: Wi-Fi ADB</option>
+                            <option value="off">Alat XRF: tidak dipakai</option>
+                            <option value="">Alat XRF: biarkan pengaturan edge</option>
+                          </select>
+                          {edgeXrf.startsWith('wifi') && (
+                            <input
+                              className="in"
+                              style={{ padding: '6px 8px', fontSize: 12 }}
+                              placeholder="IP alat XRF, mis. 192.168.1.50:5555"
+                              value={edgeXrf.slice(5)}
+                              onChange={(e) => setEdgeXrf(`wifi:${e.target.value.trim()}`)}
+                            />
+                          )}
                         </div>
-                        <Qr value={edgeSetupLink(edgeServer, c.agentToken, edgeCams)} size={170} />
+                        <Qr value={edgeSetupLink(edgeServer, c.agentToken, edgeCams, edgeXrf)} size={170} />
                         <div className="muted" style={{ fontSize: 11, maxWidth: 220 }}>
-                          Pindai dengan kamera tablet edge (aplikasi Raja Emas Edge). Token: <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
+                          Tablet Android: pindai dengan kamera tablet (aplikasi Raja Emas Edge). Token: <code style={{ wordBreak: 'break-all' }}>{c.agentToken}</code>
                         </div>
+                        <button
+                          className="btn ghost sm"
+                          style={{ margin: '6px 0' }}
+                          onClick={() =>
+                            navigator.clipboard
+                              .writeText(`sudo rajaemas-edge setup '${edgeSetupLink(edgeServer, c.agentToken, edgeCams, edgeXrf)}'`)
+                              .then(() => showToast('Perintah disalin — tempel di terminal Orange Pi / Linux'))
+                          }
+                        >
+                          Salin perintah Linux / Orange Pi
+                        </button>
                         <button className="btn ghost sm" onClick={() => setShowToken(null)}>
                           Sembunyikan
                         </button>

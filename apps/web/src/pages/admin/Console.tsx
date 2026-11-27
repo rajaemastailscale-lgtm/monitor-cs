@@ -97,12 +97,14 @@ export default function Console() {
         }
       />
       <div className="page">
-        <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
-        {counter && (
-          <div className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
-            Tablet pelanggan: <a href={fmtCounterUrl(counter.displayToken)} target="_blank">{location.origin + fmtCounterUrl(counter.displayToken)}</a>
-          </div>
-        )}
+        <div className="infobar">
+          <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
+          {counter && (
+            <a className="btn ghost sm" href={fmtCounterUrl(counter.displayToken)} target="_blank" title={location.origin + fmtCounterUrl(counter.displayToken)}>
+              Buka tablet pelanggan ↗
+            </a>
+          )}
+        </div>
         {!live.ready ? (
           <div className="muted">Memuat status counter…</div>
         ) : !tx ? (
@@ -122,10 +124,11 @@ function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn:
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(String(me.branch.hargaMurni));
   return (
-    <div className="row" style={{ alignItems: 'center', marginBottom: 8, fontSize: 14 }}>
+    <div className="harga">
       <span>
-        Harga emas murni (24K) hari ini: <b>{rupiah(me.branch.hargaMurni)}/g</b>
-        {me.branch.hargaUpdatedAt && <span className="muted"> · diubah {new Date(me.branch.hargaUpdatedAt).toLocaleString('id-ID')}</span>}
+        <span className="eyebrow">Harga emas 24K hari ini</span>
+        <b className="harga-val">{rupiah(me.branch.hargaMurni)}/g</b>
+        {me.branch.hargaUpdatedAt && <span className="muted harga-at">diubah {new Date(me.branch.hargaUpdatedAt).toLocaleString('id-ID')}</span>}
       </span>
       {me.staff.role === 'admin' &&
         (edit ? (

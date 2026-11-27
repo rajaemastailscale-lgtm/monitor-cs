@@ -1,12 +1,26 @@
-import { spawn } from 'node:child_process';
-import ffmpegPath from 'ffmpeg-static';
+import { execFileSync, spawn } from 'node:child_process';
+
+/**
+ * ffmpeg: FFMPEG env, else the system ffmpeg (Linux / Orange Pi: apt install ffmpeg — can use
+ * the board's hardware decoders), else the bundled ffmpeg-static (laptops).
+ */
+export const ffmpegPath = await (async () => {
+  if (process.env.FFMPEG) return process.env.FFMPEG;
+  try {
+    execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+    return 'ffmpeg';
+  } catch {
+    return (await import('ffmpeg-static')).default;
+  }
+})();
 
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
 
 /**
- * Pulls JPEG frames from a Tapo RTSP stream (or an ffmpeg lavfi source for
- * simulation) and calls onFrame(buffer). Restarts ffmpeg if it dies.
+ * Pulls JPEG frames from a camera and calls onFrame(buffer). Restarts ffmpeg if it dies.
+ * Sources: rtsp://… (Tapo), v4l2:/dev/video0 (USB webcam on Linux / Orange Pi),
+ * avf:0 (macOS webcam), lavfi:… (simulation).
  */
 export class Camera {
   constructor(role, url, { fps = 1, width = 960, onFrame, log = console }) {
@@ -14,6 +28,14 @@ export class Camera {
     this.proc = null;
     this.running = false;
     this.buf = Buffer.alloc(0);
+    this.lastFrameAt = 0;
+    this.lastError = '';
+  }
+
+  get status() {
+    if (!this.running) return 'Standby';
+    if (Date.now() - this.lastFrameAt < 5000) return 'Live';
+    return this.lastError ? `Putus: ${this.lastError}` : 'Menyambung…';
   }
 
   start() {
@@ -29,9 +51,14 @@ export class Camera {
   }
 
   spawn() {
-    const input = this.url.startsWith('lavfi:')
-      ? ['-re', '-f', 'lavfi', '-i', this.url.slice(6)]
-      : ['-rtsp_transport', 'tcp', '-timeout', '5000000', '-i', this.url];
+    const u = this.url;
+    const input = u.startsWith('lavfi:')
+      ? ['-re', '-f', 'lavfi', '-i', u.slice(6)]
+      : u.startsWith('v4l2:')
+        ? ['-f', 'v4l2', '-input_format', 'mjpeg', '-video_size', '1280x720', '-i', u.slice(5)]
+        : u.startsWith('avf:')
+          ? ['-f', 'avfoundation', '-framerate', '30', '-i', u.slice(4)]
+          : ['-rtsp_transport', 'tcp', '-timeout', '5000000', '-i', u];
     const args = [
       '-hide_banner', '-loglevel', 'error',
       ...input,
@@ -44,7 +71,10 @@ export class Camera {
     this.proc = p;
     this.buf = Buffer.alloc(0);
     p.stdout.on('data', (chunk) => this.onData(chunk));
-    p.stderr.on('data', (d) => this.log.warn(`[cam ${this.role}] ${d.toString().trim()}`));
+    p.stderr.on('data', (d) => {
+      this.lastError = d.toString().trim().split('\n').at(-1).slice(0, 120);
+      this.log.warn(`[cam ${this.role}] ${d.toString().trim()}`);
+    });
     p.on('exit', (code) => {
       if (this.proc === p) this.proc = null;
       if (this.running) {
@@ -63,6 +93,8 @@ export class Camera {
       if (e < 0) { if (s > 0) this.buf = this.buf.subarray(s); return; }
       const frame = this.buf.subarray(s, e + 2);
       this.buf = this.buf.subarray(e + 2);
+      this.lastFrameAt = Date.now();
+      this.lastError = '';
       this.onFrame(Buffer.from(frame));
     }
   }

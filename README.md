@@ -397,24 +397,22 @@ berbeda, mis. baki dari Tapo lewat edge dan timbangan dari kamera tablet di `/ad
 Posisi: **baki** dari atas (alas gelap polos), **timbangan** tegak lurus ke layar angka (paling
 penting — harus tajam, tidak silau), **XRF** ke mesin/jendela sampel (`stream2` cukup).
 
-### Agent Node (laptop / mini PC / Orange Pi)
+### Edge Linux (Orange Pi / mini PC / laptop)
+
+Versi Linux dari tablet edge (`apps/agent`), fungsinya sama: kamera counter ke server saat ada
+transaksi (atau "Uji kamera"), **tarik hasil alat XRF TrueX lewat ADB** dan kirim ke server, plus
+halaman status di jaringan lokal. Panduan lengkap: [apps/agent/README.md](apps/agent/README.md).
 
 ```bash
-cd apps/agent
-npm install
-cp config.example.json config.json   # isi serverUrl, agentToken, URL RTSP
-npm start
+# di Orange Pi (Armbian/Ubuntu/Debian, arm64) atau PC Linux:
+git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs
+sudo bash apps/agent/linux/install.sh
+# lalu tempel perintah dari /admin/pengaturan → Pasang tablet edge → "Salin perintah Linux / Orange Pi":
+sudo rajaemas-edge setup 'rajaemas-edge://setup?server=…&token=…'
 ```
 
-`config.json`:
-
-| Kunci | Contoh | Keterangan |
-|---|---|---|
-| `serverUrl` | `https://api.rajaemas.example` | Alamat server |
-| `agentToken` | dari *Pengaturan* admin | Token counter |
-| `cameras.baki` / `timbangan` / `xrf` | `rtsp://…/stream1` | Kosongkan untuk mematikan; `lavfi:…` untuk kamera tiruan ffmpeg |
-| `fps` | `1` | Gambar per detik per kamera |
-| `width` | `960` | Lebar gambar (px) |
+Di laptop (macOS/Windows/Linux) untuk uji: `cd apps/agent && npm install && npm start`
+(config `config.json`, lihat tabel di apps/agent/README.md).
 
 ### Tablet pelanggan
 
