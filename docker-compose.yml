@@ -1,20 +1,56 @@
-# Jalankan:  docker compose up -d --build
-# Isi rahasia di file .env di folder ini (lihat .env.example). Database memakai Postgres Layerbase
-# lewat DATABASE_URL. Pasang reverse proxy HTTPS (Caddy/Nginx/Traefik) di depan port 8787 —
-# kamera perangkat di browser hanya jalan lewat HTTPS.
+# Raja Emas — CS Monitor (server + web dalam satu container)
+#
+# Cara termudah:   ./deploy.sh            (membuat .env, build, jalan, cek kesehatan)
+# Manual:          docker compose up -d --build
+#
+# Database: isi DATABASE_URL di .env dengan Postgres luar (mis. Layerbase), ATAU pakai Postgres
+# bawaan dengan COMPOSE_PROFILES=local-db di .env (DATABASE_URL lalu menunjuk ke host "db").
+# Pasang reverse proxy HTTPS (Caddy/Nginx/Traefik) di depan APP_PORT — kamera perangkat di
+# browser hanya jalan lewat HTTPS, dan WebSocket /ws harus ikut diteruskan.
 services:
   app:
     build: .
-    image: rajaemas-transparan:latest
+    image: ${APP_IMAGE:-rajaemas-transparan:latest}
     restart: unless-stopped
     env_file: .env
     environment:
+      PORT: "8787"
       STORAGE_DIR: /data/storage
       TZ: Asia/Jakarta
+      NODE_ENV: production
     ports:
-      - "8787:8787"
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8787}:8787"
     volumes:
       - rajaemas-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false   # hanya bila profil local-db aktif
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # Postgres bawaan (opsional): COMPOSE_PROFILES=local-db
+  db:
+    image: postgres:17-alpine
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rajaemas
+      POSTGRES_DB: rajaemas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      TZ: Asia/Jakarta
+    volumes:
+      - rajaemas-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rajaemas -d rajaemas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 
 volumes:
   rajaemas-data:
+  rajaemas-pg:

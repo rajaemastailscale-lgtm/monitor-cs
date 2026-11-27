@@ -29,15 +29,18 @@ if (!hasAdmin) {
     [branch.id, adminUser, hashPin(process.env.ADMIN_PASSWORD || '123456')],
   );
 }
-await q(
-  `INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'CS SATU','cs1',$2,'cs')
-   ON CONFLICT (username) DO NOTHING`,
-  [branch.id, hashPin('123456')],
-);
+// Demo CS login (PIN 123456) only outside production.
+if (process.env.NODE_ENV !== 'production') {
+  await q(
+    `INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'CS SATU','cs1',$2,'cs')
+     ON CONFLICT (username) DO NOTHING`,
+    [branch.id, hashPin('123456')],
+  );
+}
 
 console.log(`
 Seed selesai.
-  Login CS      : cs1 / 123456
+  Login CS      : ${process.env.NODE_ENV !== 'production' ? 'cs1 / 123456' : '(tidak dibuat di produksi)'}
   Admin         : ${hasAdmin ? 'sudah ada (tidak diubah)' : `${adminUser} / ${process.env.ADMIN_PASSWORD ? '(dari ADMIN_PASSWORD)' : '123456'}`}
   Tablet        : http://localhost:5173/tablet/${counter.display_token}
   Agent token   : ${counter.agent_token}

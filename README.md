@@ -650,24 +650,38 @@ bersamaan, server perlu ±60–120 Mbps masuk dan ±2× keluar (perkiraan kasar;
 
 ### 18.1 Dengan Docker (disarankan)
 
-Satu container berisi server **dan** halaman web hasil build: halaman, `/api`, `/ws`, dan `/files`
-dilayani dari satu port (8787). Edge agent dan tablet edge tetap berjalan di cabang, tidak di container.
+Satu container berisi server **dan** halaman web: halaman, `/api`, `/ws`, dan `/files` dari satu
+port. Edge (tablet Android / Orange Pi) tetap di cabang, tidak di container.
 
 ```bash
 git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs
-cp .env.example .env          # isi DATABASE_URL, APP_SECRET, PUBLIC_WEB_URL, AI_*, API_CO_ID_*
-docker compose up -d --build
-docker compose logs -f app    # harus muncul "Web: /app/apps/web/dist"
-curl http://localhost:8787/api/health
+./deploy.sh              # menanyakan alamat publik, database, admin pertama → build → jalan → cek sehat
 ```
 
-- Foto, PDF XRF, KTP, dan tanda tangan disimpan di volume `rajaemas-data` (`/data/storage`). Backup volume ini.
-- Zona waktu container `Asia/Jakarta` (waktu di PDF XRF dibaca sebagai waktu lokal).
-- Pasang **HTTPS** di depan port 8787 (Caddy, Nginx, Traefik, atau Coolify/Dokploy). Kamera perangkat
-  di browser hanya jalan lewat HTTPS, dan WebSocket `/ws` harus ikut diteruskan. Contoh Caddy:
+- **Database:** isi `DATABASE_URL` Postgres luar (mis. Layerbase), atau kosongkan saat ditanya →
+  Postgres **bawaan** di Docker (`COMPOSE_PROFILES=local-db`, password dibuat otomatis).
+  Tanpa terminal interaktif: `./deploy.sh --local-db`, lalu isi `.env` dan jalankan ulang.
+- **Pertama kali jalan** pada database kosong, server otomatis membuat cabang, *Counter 1*, dan
+  **admin pertama** dari `ADMIN_USERNAME` / `ADMIN_PASSWORD` (min. 8 karakter). Tidak ada login
+  bawaan seperti `123456` di produksi. Pada database yang sudah berisi, langkah ini dilewati.
+- Server menunggu database sampai ±2 menit saat start (mis. Postgres masih menyala, atau
+  jaringan belum siap) dengan pesan jelas di log, tidak langsung mati.
+- `APP_SECRET` dibuat acak otomatis. **Jangan diganti** setelah produksi.
+
+| Perintah | Fungsi |
+|---|---|
+| `./deploy.sh` | pasang / deploy ulang setelah mengubah `.env` |
+| `./deploy.sh update` | `git pull` lalu deploy ulang |
+| `./deploy.sh logs` | log aplikasi |
+| `./deploy.sh status` | status container + kesehatan |
+| `./deploy.sh backup` | foto/KTP/PDF (+ database bawaan) ke `./backups/` |
+| `./deploy.sh stop` | hentikan |
+
+- **HTTPS wajib** di depan `APP_PORT` (default 8787). Set `APP_BIND=127.0.0.1` bila reverse
+  proxy ada di server yang sama. Contoh Caddy:
 
   ```
-  transparansi.contoh.id {
+  monitor-cs.rajaemas.cloud {
       reverse_proxy localhost:8787
   }
   ```
@@ -685,7 +699,8 @@ curl http://localhost:8787/api/health
   }
   ```
 
-- Update: `git pull && docker compose up -d --build`.
+- **Panel deploy (ReiDevil, Coolify, Dokploy, …):** arahkan ke `Dockerfile` di root repo, port
+  container `8787`, volume `/data`, dan isi variabel `.env.example` di pengaturan environment panel.
 
 ### 18.2 Tanpa Docker
 

@@ -6,11 +6,25 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { env } from './env.ts';
 import { applySchema } from './db.ts';
+import { bootstrap } from './bootstrap.ts';
 import { routes } from './routes.ts';
 
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
 
-await applySchema();
+// The database may still be starting (docker compose) or briefly unreachable: retry for ~2 minutes
+// with a clear message instead of crashing on the first attempt.
+for (let attempt = 1; ; attempt++) {
+  try {
+    await applySchema();
+    break;
+  } catch (e: any) {
+    const why = e.code === 'ECONNREFUSED' || e.code === 'ETIMEDOUT' || e.code === 'ENOTFOUND' ? `${e.code} ${e.address ?? e.hostname ?? ''}` : e.message;
+    if (attempt >= 24) throw e;
+    console.warn(`[db] database belum bisa dihubungi (${why}) — coba lagi 5 detik (${attempt}/24). Cek DATABASE_URL & firewall/allowlist IP.`);
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+await bootstrap((m) => console.log(m));
 fs.mkdirSync(env.storageDir, { recursive: true });
 
 await app.register(cors, { origin: true });
