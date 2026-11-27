@@ -942,17 +942,39 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
 /** Latest device reading shown big (animated); older ones hidden behind a toggle. */
 function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXrf[]; itemNo: number; onAttach: (rid: string) => void }) {
   const [showOthers, setShowOthers] = useState(false);
-  // Pembacaan tanpa kadar Au (mis. menembak batu/non-emas) tak bisa ditautkan — jangan ditawarkan.
-  const usable = readings.filter((r) => r.au != null);
-  const latest = usable[0];
-  const others = usable.slice(1);
-  if (!latest) return null;
+  const latestAny = readings[0]; // paling baru, apa pun hasilnya
+  // Hanya hasil ber-kadar Au yang bisa ditautkan ke item (jadi titik uji kadar emas).
+  const gold = readings.filter((r) => r.au != null);
+  const latestGold = gold[0];
+  const others = gold.filter((r) => r.id !== latestGold?.id);
+  const noGoldLatest = latestAny && latestAny.au == null;
+  if (!latestAny) return null;
   return (
     <div style={{ marginTop: 10 }}>
       <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>
         Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:
       </div>
-      <DeviceReadingCard key={latest.id} r={latest} onAttach={() => onAttach(latest.id)} />
+      {noGoldLatest && (
+        <div className="panel" style={{ marginBottom: 8, background: '#fff6e8', border: '1px solid #f0d9a8', fontSize: 13 }}>
+          <b>{latestAny.sampleName ?? 'Hasil'} · emas tidak terdeteksi.</b> Tembakan ini bukan logam mulia
+          {Object.keys(latestAny.elements).length > 0 && (
+            <>
+              {' '}
+              ({Object.entries(latestAny.elements)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 3)
+                .map(([el, v]) => `${ELEMENT_NAMES[el] ?? el} ${persen(v)}`)
+                .join(' · ')})
+            </>
+          )}
+          , jadi tidak bisa ditautkan sebagai titik kadar emas.
+        </div>
+      )}
+      {!latestGold ? (
+        <div className="muted" style={{ fontSize: 13, padding: '4px 0' }}>Belum ada hasil beremas untuk ditautkan.</div>
+      ) : (
+        <DeviceReadingCard key={latestGold.id} r={latestGold} onAttach={() => onAttach(latestGold.id)} />
+      )}
       {others.length > 0 && (
         <>
           <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => setShowOthers((v) => !v)}>
