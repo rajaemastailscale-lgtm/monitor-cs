@@ -302,3 +302,18 @@ BEGIN
 END $$;
 -- Area layar LCD di frame kamera timbangan (pecahan 0..1: {x,y,w,h}); dipotong & diperbesar sebelum dibaca.
 ALTER TABLE counters ADD COLUMN IF NOT EXISTS scale_roi jsonb;
+
+-- v9: harga resmi dari api-harga.rajaemasindonesia.co.id (Harga per Karat + Harga Kami Beli).
+-- Salinan terakhir yang berhasil diambil (dipakai bila API sementara tidak terjangkau).
+CREATE TABLE IF NOT EXISTS harga_api (
+  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  data jsonb NOT NULL,
+  fetched_at timestamptz NOT NULL
+);
+-- Wilayah harga tiap cabang; ID wilayah berlaku per tabel (pembagiannya berbeda di kedua tabel).
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS harga_wilayah_karat text NOT NULL DEFAULT 'jawa';
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS harga_wilayah_beli text NOT NULL DEFAULT 'jawa';
+-- Daftar harga yang dibekukan saat transaksi dimulai (null = transaksi lama: kadar × harga murni).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS harga_tabel jsonb;
+-- Logam mulia: produk di tabel Harga Kami Beli (mis. LM ANTAM BARU).
+ALTER TABLE items ADD COLUMN IF NOT EXISTS produk_lm text;

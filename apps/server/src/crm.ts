@@ -17,7 +17,7 @@ import {
   STEPS,
   beratBersih,
   finalPhase,
-  hargaPerGram,
+  hargaItem,
   hasNota,
   kadar,
   karat,
@@ -132,8 +132,9 @@ function nextSince(startedAt: number, since: string | null) {
 }
 
 // ---------- serializers ----------
-function phaseOut(p: PhaseData, hargaMurni: number) {
+function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
   const k = kadar(p);
+  const h = hargaItem(tx, it, p);
   return {
     gross_weight_g: p.berat,
     weight_source: p.beratSumber, // kamera | manual
@@ -142,28 +143,30 @@ function phaseOut(p: PhaseData, hargaMurni: number) {
     purity_au_pct: k,
     karat: karat(k),
     fine_gold_g: r3(beratBersih(p) != null && k != null ? (beratBersih(p)! * k) / 100 : null),
-    price_per_gram: hargaPerGram(p, hargaMurni),
-    value: nilaiPhase(p, hargaMurni),
+    price_class: h.kelas,
+    price_per_gram: h.perGram,
+    value: nilaiPhase(tx, it, p),
     xrf_points: p.xrf.map((x) => ({ au_pct: x.au, elements: x.elements, measured_at: x.measuredAt })),
     tray_photo_url: abs(p.foto),
     scale_photo_url: abs(p.beratFoto),
   };
 }
 
-function itemOut(it: Item, hargaMurni: number) {
+function itemOut(it: Item, tx: Transaction) {
   const f = finalPhase(it);
   return {
     id: it.id,
     no: it.no,
     type: it.jenis,
+    bar_product: it.produkLm ?? null,
     name: it.nama,
     condition: it.kondisi,
     report_code: it.reportCode,
     report_url: abs(it.reportUrl),
     final_phase: f === it.validasi ? 'validasi' : 'awal',
-    final: phaseOut(f, hargaMurni),
-    initial: phaseOut(it.awal, hargaMurni),
-    validation: phaseOut(it.validasi, hargaMurni),
+    final: phaseOut(tx, it, f),
+    initial: phaseOut(tx, it, it.awal),
+    validation: phaseOut(tx, it, it.validasi),
   };
 }
 
@@ -208,7 +211,7 @@ function outcome(tx: Transaction, meta: Meta) {
 
 function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string }, meta: Meta) {
   const m = meta.get(tx.id) ?? {};
-  const items = tx.items.map((it) => itemOut(it, tx.hargaMurni));
+  const items = tx.items.map((it) => itemOut(it, tx));
   const sum = (f: (i: (typeof items)[number]) => number | null) => r3(items.reduce((a, i) => a + (f(i) ?? 0), 0));
   const finalValue = totalTx(tx, 'final');
   return {
@@ -233,6 +236,16 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     outcome: outcome(tx, meta),
     cancel_reason: m.cancel?.reason ?? null,
     gold_price_per_gram: tx.hargaMurni,
+    price_list: tx.hargaTabel
+      ? {
+          source: tx.hargaTabel.sumber,
+          updated_at: tx.hargaTabel.diperbarui,
+          region_karat: tx.hargaTabel.wilayahKarat,
+          region_bars: tx.hargaTabel.wilayahBeli,
+          karat: tx.hargaTabel.karat,
+          bars: tx.hargaTabel.lm,
+        }
+      : null,
     survey: tx.survey
       ? { source: tx.survey.sumber ?? null, ownership: tx.survey.kepemilikan ?? null, declared_item_count: tx.survey.jumlah ?? null }
       : null,

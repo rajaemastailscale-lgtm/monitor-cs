@@ -33,10 +33,12 @@ interface Doc {
       berat_bersih: number | null;
       kadar: number | null;
       karat?: number | null;
+      kelas_harga?: string | null;
       harga_per_gram?: number | null;
       nilai?: number | null;
     }[];
     harga_murni?: number;
+    daftar_harga?: { sumber: string; wilayah: string; wilayah_lm: string; diperbarui: string } | null;
     total?: number;
     terbilang?: string;
     rekening?: { bank: string; norek: string; atas_nama: string };
@@ -135,7 +137,8 @@ export default function Dokumen() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {it.kondisi} · berat kotor {gram(it.berat_kotor)}
                     {it.non_emas ? ` · non-emas ${gram(it.non_emas)}` : ''}
-                    {it.karat != null ? ` · ${it.karat}K` : ''}
+                    {it.kelas_harga ? ` · ${it.kelas_harga}` : it.karat != null ? ` · ${it.karat}K` : ''}
+                    {sale && it.harga_per_gram != null ? ` · ${rupiah(it.harga_per_gram)}/g` : ''}
                   </div>
                 </td>
                 <td style={{ textAlign: 'right' }}>{gram(it.berat_bersih)}</td>
@@ -155,7 +158,10 @@ export default function Dokumen() {
               {c.terbilang}
             </div>
             <p style={{ fontSize: 14 }}>
-              Harga emas murni {rupiah(c.harga_murni)}/g. Dibayar melalui transfer ke {c.rekening?.bank} {c.rekening?.norek} a.n.{' '}
+              {c.daftar_harga
+                ? `Harga per gram menurut daftar harga resmi Raja Emas wilayah ${c.daftar_harga.wilayah} (diperbarui ${new Date(c.daftar_harga.diperbarui).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB), sesuai kelas karat hasil uji XRF.`
+                : `Harga emas murni ${rupiah(c.harga_murni)}/g.`}{' '}
+              Dibayar melalui transfer ke {c.rekening?.bank} {c.rekening?.norek} a.n.{' '}
               {c.rekening?.atas_nama}.
             </p>
           </>

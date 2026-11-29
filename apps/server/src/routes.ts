@@ -7,6 +7,7 @@ import {
   JENIS_TX_LABEL,
   type GoogleReview,
   finalPhase,
+  hargaItem,
   totalTx,
   hasNota,
   waMessage,
@@ -44,6 +45,7 @@ import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
+import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, persetujuanContent } from './documents.ts';
 
 class HttpError extends Error {
@@ -161,6 +163,8 @@ function stepGuard(tx: Transaction, to: StepKey) {
     for (const it of tx.items) {
       need(it.awal.berat != null, `Item ${it.no}: berat belum ditetapkan`);
       need(it.awal.xrf.length > 0, `Item ${it.no}: belum ada hasil XRF`);
+      const h = hargaItem(tx, it, it.awal);
+      need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
   }
   if (to === 'validasi') need(!!tx.approvedAt, 'Pelanggan belum menyetujui estimasi');
@@ -168,6 +172,8 @@ function stepGuard(tx: Transaction, to: StepKey) {
     for (const it of tx.items) {
       need(it.validasi.berat != null, `Item ${it.no}: berat validasi belum ditetapkan`);
       need(it.validasi.xrf.length > 0, `Item ${it.no}: XRF validasi belum ada`);
+      const h = hargaItem(tx, it, it.validasi);
+      need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
   }
   if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
@@ -191,7 +197,7 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/api/me', async (req) => {
     const s = staffOf(req);
-    const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url FROM branches WHERE id = $1', [
+    const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [
       s.branchId,
     ]);
     const counters = await q('SELECT id, nama, display_token, active_tx_id, scale_roi FROM counters WHERE branch_id = $1 ORDER BY nama', [
@@ -199,7 +205,16 @@ export async function routes(app: FastifyInstance) {
     ]);
     return {
       staff: { id: s.sid, nama: s.nama, role: s.role },
-      branch: { ...branch, hargaMurni: branch.harga_murni, hargaUpdatedAt: branch.harga_updated_at, googleReviewUrl: branch.google_review_url },
+      branch: {
+        ...branch,
+        hargaMurni: branch.harga_murni,
+        hargaUpdatedAt: branch.harga_updated_at,
+        googleReviewUrl: branch.google_review_url,
+        hargaWilayahKarat: branch.harga_wilayah_karat,
+        hargaWilayahBeli: branch.harga_wilayah_beli,
+        hargaTabel: branchTable(branch),
+      },
+      harga: hargaStatus(),
       counters: counters.map((c) => ({
         id: c.id,
         nama: c.nama,
@@ -217,10 +232,26 @@ export async function routes(app: FastifyInstance) {
   app.put('/api/branch/harga', async (req) => {
     const s = staffOf(req);
     if (s.role !== 'admin') throw new HttpError(403, 'Hanya admin yang bisa mengubah harga');
+    if (hargaApiEnabled()) throw bad('Harga mengikuti api-harga Raja Emas — ubah di sheet harga pusat, atau pilih wilayah cabang');
     const { hargaMurni } = req.body as { hargaMurni: number };
     if (!Number.isInteger(hargaMurni) || hargaMurni < 100_000) throw bad('Harga tidak valid');
     await q('UPDATE branches SET harga_murni = $1, harga_updated_at = now() WHERE id = $2', [hargaMurni, s.branchId]);
     await audit(null, s.nama, 'harga.update', { branchId: s.branchId, hargaMurni });
+    return { ok: true };
+  });
+
+  // Which price regions this branch uses (IDs are per table: the two tables split regions differently).
+  app.put('/api/branch/harga-wilayah', async (req) => {
+    const s = staffOf(req);
+    if (s.role !== 'admin') throw new HttpError(403, 'Khusus admin');
+    const b = (req.body ?? {}) as { karat?: string; beli?: string };
+    const st = hargaStatus();
+    if (!st.wilayah.karat.some((w) => w.id === b.karat)) throw bad('Wilayah tabel Harga per Karat tidak dikenal');
+    if (!st.wilayah.beli.some((w) => w.id === b.beli)) throw bad('Wilayah tabel Harga Kami Beli tidak dikenal');
+    await q('UPDATE branches SET harga_wilayah_karat = $1, harga_wilayah_beli = $2 WHERE id = $3', [b.karat, b.beli, s.branchId]);
+    const t = branchTable({ harga_wilayah_karat: b.karat!, harga_wilayah_beli: b.beli! });
+    if (t) await q('UPDATE branches SET harga_murni = $1, harga_updated_at = now() WHERE id = $2', [t.karat['K24*'], s.branchId]);
+    await audit(null, s.nama, 'branch.harga_wilayah', { karat: b.karat, beli: b.beli });
     return { ok: true };
   });
 
@@ -532,13 +563,18 @@ export async function routes(app: FastifyInstance) {
         throw bad('Identitas pelanggan belum diverifikasi ke data kependudukan');
       }
     }
-    const branch = await one('SELECT harga_murni FROM branches WHERE id = $1', [s.branchId]);
+    const branch = await one('SELECT harga_murni, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [s.branchId]);
+    // Official price list, frozen into the transaction. With api-harga configured there is no
+    // silent fallback to the old kadar x harga murni formula.
+    const hargaTabel = hargaApiEnabled() ? branchTable(branch) : null;
+    if (hargaApiEnabled() && !hargaTabel) throw bad('Harga emas dari api-harga belum tersedia untuk wilayah cabang ini — cek koneksi server / pengaturan wilayah');
+    if (hargaTabel) branch.harga_murni = hargaTabel.karat['K24*'];
     if (!branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
     const no = await nextTxNo();
     const t = await one(
-      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv), jenis],
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis, harga_tabel)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel)],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
@@ -549,7 +585,7 @@ export async function routes(app: FastifyInstance) {
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
       [cust.nik, cust.nama, tglLahir, cust.hp],
     );
-    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis });
+    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
     return { id: t.id };
@@ -718,6 +754,7 @@ export async function routes(app: FastifyInstance) {
       kondisi: 'kondisi',
       awalNonEmas: 'awal_non_emas',
       validasiNonEmas: 'val_non_emas',
+      produkLm: 'produk_lm',
     };
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -728,6 +765,11 @@ export async function routes(app: FastifyInstance) {
           v = Number(v);
           if (!Number.isFinite(v as number) || (v as number) < 0) throw bad('Berat non-emas tidak valid');
           v = Math.round((v as number) * 1000) / 1000;
+        }
+        if (col === 'produk_lm') {
+          const t = await one('SELECT harga_tabel FROM transactions WHERE id = $1', [it.tx_id]);
+          if (v != null && v !== '' && !(t?.harga_tabel?.lm && String(v) in t.harga_tabel.lm)) throw bad('Produk logam mulia tidak ada di daftar harga');
+          v = v || null;
         }
         vals.push(v);
         sets.push(`${col} = $${vals.length}`);

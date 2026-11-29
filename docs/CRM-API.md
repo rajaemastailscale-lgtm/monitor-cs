@@ -427,15 +427,18 @@ Setiap item diukur dalam dua tahap:
 | `purity_au_pct` | Rata-rata `au_pct` semua titik XRF tahap itu, dibulatkan 2 desimal |
 | `karat` | `floor(kadar × 24 ÷ 100)`; kadar ≥ 99% dianggap 24K |
 | `fine_gold_g` | `net_weight_g × purity_au_pct ÷ 100` |
-| `price_per_gram` | `round(purity_au_pct ÷ 100 × gold_price_per_gram)` |
-| `value` | `round(net_weight_g × purity_au_pct ÷ 100 × gold_price_per_gram)` |
+| `price_class` | Baris daftar harga yang dipakai: kadar ≥ 99,90% → `K24*`, 99,50–99,89% → `K24 (99.5%)`, di bawahnya pita karat dibulatkan ke bawah (`K23` … `K5`). Logam mulia: nama produk (`LM ANTAM BARU`, dst.) |
+| `price_per_gram` | Harga per gram untuk `price_class` dari `price_list` kunjungan |
+| `value` | `round(net_weight_g × price_per_gram)` |
 
 Total kunjungan:
 - `estimate_value`: jumlah `value` tahap awal, yaitu estimasi yang disetujui pelanggan.
 - `final_value`: jumlah `value` final.
 - `nota_total`: jumlah di nota yang dibayarkan, dikunci saat BAST ditandatangani. **Pakai `nota_total` untuk nilai transaksi di CRM.**
 
-`gold_price_per_gram` adalah harga emas murni (24K) **saat kunjungan dibuat**. Harga yang berubah setelahnya tidak memengaruhi kunjungan itu.
+`price_list` adalah daftar harga resmi Raja Emas (dari api-harga) yang **dibekukan saat kunjungan dibuat**: `source`, `updated_at`, `region_karat`, `region_bars`, `karat` (kelas → Rp/gram), dan `bars` (produk logam mulia → Rp/gram). Harga yang berubah setelahnya tidak memengaruhi kunjungan itu. `gold_price_per_gram` = harga `K24*` saat itu. Untuk item logam mulia, `items[].bar_product` berisi produk yang dipilih petugas.
+
+Kunjungan lama (sebelum daftar harga resmi dipakai) punya `price_list: null` dan dihitung dengan rumus lama: `value = net_weight_g × purity_au_pct ÷ 100 × gold_price_per_gram`.
 
 ### 7.4 Jenis transaksi, ulasan, dan kepemilikan
 

@@ -244,7 +244,11 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
   return (
     <>
       <h1>Hasil pemeriksaan & penawaran</h1>
-      <p className="muted">Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini ({rupiah(tx.hargaMurni)}/g).</p>
+      <p className="muted">
+        {tx.hargaTabel
+          ? `Harga = berat bersih × harga per gram sesuai kelas karat hasil uji XRF, menurut daftar harga resmi Raja Emas wilayah ${tx.hargaTabel.wilayahKarat.nama} (diperbarui ${new Date(tx.hargaTabel.diperbarui).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}).`
+          : `Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini (${rupiah(tx.hargaMurni)}/g).`}
+      </p>
       <div className="card" style={{ margin: '16px 0' }}>
         <ItemTable tx={tx} phase="awal" />
       </div>

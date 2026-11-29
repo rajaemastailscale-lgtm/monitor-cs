@@ -326,8 +326,9 @@ components:
         purity_au_pct: { type: number, nullable: true, description: Kadar emas (rata-rata titik XRF), 2 desimal }
         karat: { type: integer, nullable: true, description: Kelas karat dari kadar (0–24) }
         fine_gold_g: { type: number, nullable: true, description: net × kadar ÷ 100 }
-        price_per_gram: { type: integer, nullable: true, description: Harga per gram emas ini (kadar × harga murni) }
-        value: { type: integer, nullable: true, description: Nilai item tahap ini (Rupiah) }
+        price_class: { type: string, nullable: true, description: 'Baris daftar harga: K24*, K24 (99.5%), K23…K5, atau produk logam mulia' }
+        price_per_gram: { type: integer, nullable: true, description: Harga per gram dari daftar harga resmi untuk price_class }
+        value: { type: integer, nullable: true, description: 'Nilai item tahap ini = net_weight_g × price_per_gram (Rupiah)' }
         xrf_points:
           type: array
           items:
@@ -345,6 +346,7 @@ components:
         no: { type: integer }
         type: { type: string, example: Perhiasan, description: 'Perhiasan | Logam mulia | Koin | Lainnya' }
         name: { type: string, example: Cincin }
+        bar_product: { type: string, nullable: true, description: Logam mulia — produk dari tabel Harga Kami Beli }
         condition: { type: string, example: Baik }
         report_code: { type: string, description: Kode laporan uji item }
         report_url: { type: string, description: Laporan uji publik (dapat dibuka pelanggan) }
@@ -382,7 +384,18 @@ components:
         step_label: { type: string }
         outcome: { type: string, enum: [sold, cancelled_by_customer, cancelled, in_progress] }
         cancel_reason: { type: string, nullable: true }
-        gold_price_per_gram: { type: integer, description: Harga emas murni yang dipakai transaksi ini }
+        gold_price_per_gram: { type: integer, description: Harga K24* yang berlaku saat transaksi dibuat }
+        price_list:
+          type: object
+          nullable: true
+          description: Daftar harga resmi (api-harga) yang dibekukan saat transaksi dibuat. Null untuk transaksi lama (rumus kadar × harga murni).
+          properties:
+            source: { type: string, example: api-harga }
+            updated_at: { type: string, format: date-time }
+            region_karat: { type: object, properties: { id: { type: string }, nama: { type: string } } }
+            region_bars: { type: object, properties: { id: { type: string }, nama: { type: string } } }
+            karat: { type: object, additionalProperties: { type: integer }, example: { 'K24*': 2176000, K18: 1432000 } }
+            bars: { type: object, additionalProperties: { type: integer }, example: { LM ANTAM BARU: 2176000 } }
         survey:
           type: object
           nullable: true

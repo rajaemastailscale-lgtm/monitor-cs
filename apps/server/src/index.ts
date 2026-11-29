@@ -9,6 +9,7 @@ import { applySchema } from './db.ts';
 import { bootstrap } from './bootstrap.ts';
 import { routes } from './routes.ts';
 import { crmRoutes } from './crm.ts';
+import { startHargaSync } from './harga.ts';
 
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
 
@@ -26,6 +27,8 @@ for (let attempt = 1; ; attempt++) {
   }
 }
 await bootstrap((m) => console.log(m));
+// Official gold prices (api-harga): last good copy from the database, then sync every 5 minutes.
+await startHargaSync();
 fs.mkdirSync(env.storageDir, { recursive: true });
 
 await app.register(cors, { origin: true });

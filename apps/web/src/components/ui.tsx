@@ -6,7 +6,7 @@ import {
   XRF_POINTS,
   beratBersih,
   gram,
-  hargaPerGram,
+  hargaItem,
   kadar,
   karat,
   nilaiPhase,
@@ -180,10 +180,10 @@ export function ItemTable({
                       {p.xrf.length}/{XRF_POINTS.awal} titik
                     </div>
                   </td>
-                  <td data-label="Karat">{k != null && <span className="karat">{karat(k)}K</span>}</td>
-                  <td className="num" data-label="Harga / g">{rupiah(hargaPerGram(p, tx.hargaMurni))}</td>
+                  <td data-label="Kelas harga">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
+                  <td className="num" data-label="Harga / g">{rupiah(hargaItem(tx, it, p).perGram)}</td>
                   <td className="num" data-label="Estimasi">
-                    <b>{rupiah(nilaiPhase(p, tx.hargaMurni))}</b>
+                    <b>{rupiah(nilaiPhase(tx, it, p))}</b>
                   </td>
                 </>
               ) : (
@@ -199,9 +199,9 @@ export function ItemTable({
                     <b>{k != null ? persen(k) : `XRF ${p.xrf.length}/${XRF_POINTS.validasi}`}</b>
                     <Delta a={kadar(it.awal)} b={k} unit="%" />
                   </td>
-                  <td data-label="Karat">{k != null && <span className="karat">{karat(k)}K</span>}</td>
+                  <td data-label="Kelas harga">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
                   <td className="num" data-label="Nilai">
-                    <b>{rupiah(nilaiPhase(p, tx.hargaMurni))}</b>
+                    <b>{rupiah(nilaiPhase(tx, it, p))}</b>
                   </td>
                 </>
               )}

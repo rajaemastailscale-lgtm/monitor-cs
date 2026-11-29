@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { rupiah } from '@rajaemas/shared';
+import { rupiah, type PriceTable } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import { Qr, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
@@ -23,7 +23,22 @@ interface ApiKeyRow {
   branch_nama: string | null;
 }
 interface Me {
-  branch: { nama: string; hargaMurni: number; hargaUpdatedAt: string | null; googleReviewUrl: string | null };
+  branch: {
+    nama: string;
+    hargaMurni: number;
+    hargaUpdatedAt: string | null;
+    googleReviewUrl: string | null;
+    hargaWilayahKarat: string;
+    hargaWilayahBeli: string;
+    hargaTabel: PriceTable | null;
+  };
+  harga: {
+    sumber: 'api' | 'manual';
+    url: string | null;
+    diperbarui: string | null;
+    error: string | null;
+    wilayah: { karat: { id: string; nama: string }[]; beli: { id: string; nama: string }[] };
+  };
   staff: { role: string };
 }
 
@@ -51,6 +66,7 @@ export default function Pengaturan() {
   const [toast, showToast] = useToast();
   const [harga, setHarga] = useState('');
   const [reviewUrl, setReviewUrl] = useState('');
+  const [wil, setWil] = useState({ karat: '', beli: '' });
   const [counterNama, setCounterNama] = useState('');
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
@@ -67,6 +83,7 @@ export default function Pengaturan() {
     setMe(m);
     setHarga(String(m.branch.hargaMurni));
     setReviewUrl(m.branch.googleReviewUrl ?? '');
+    setWil({ karat: m.branch.hargaWilayahKarat, beli: m.branch.hargaWilayahBeli });
     if (m.staff.role === 'admin') {
       setOv(await api<Overview>('/api/admin/overview'));
       setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
@@ -145,6 +162,53 @@ export default function Pengaturan() {
         )}
 
         <div className="settings">
+          {me.harga.sumber === 'api' ? (
+            <div className="card">
+              <header>
+                Harga emas <small>daftar harga resmi · api-harga</small>
+              </header>
+              <div className="body">
+                <div className="form-grid">
+                  <label>
+                    <span className="f">Wilayah Harga per Karat (perhiasan)</span>
+                    <select className="in" value={wil.karat} onChange={(e) => setWil({ ...wil, karat: e.target.value })}>
+                      {me.harga.wilayah.karat.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.nama}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="f">Wilayah Harga Kami Beli (logam mulia)</span>
+                    <select className="in" value={wil.beli} onChange={(e) => setWil({ ...wil, beli: e.target.value })}>
+                      {me.harga.wilayah.beli.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.nama}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <button
+                  className="btn"
+                  style={{ marginTop: 10 }}
+                  disabled={wil.karat === me.branch.hargaWilayahKarat && wil.beli === me.branch.hargaWilayahBeli}
+                  onClick={() => run(() => api('/api/branch/harga-wilayah', { method: 'PUT', body: wil }), 'Wilayah harga disimpan')}
+                >
+                  Simpan wilayah
+                </button>
+                <p className="muted" style={{ fontSize: 13 }}>
+                  {me.branch.hargaTabel
+                    ? `K24* ${rupiah(me.branch.hargaTabel.karat['K24*'])}/g · diperbarui ${new Date(me.branch.hargaTabel.diperbarui).toLocaleString('id-ID')}. `
+                    : 'Daftar harga belum tersedia — cek koneksi server ke api-harga. '}
+                  {me.harga.error && `Pembaruan terakhir gagal (${me.harga.error}), memakai salinan tersimpan. `}
+                  Harga diperbarui otomatis tiap 5 menit dari sheet harga pusat. Setiap transaksi memakai daftar harga saat transaksi dimulai.
+                  Kelas karat dari kadar XRF dibulatkan ke bawah (K18 mulai 75,00%); ≥ 99,90% = K24*, 99,50–99,89% = K24 (99,5%).
+                </p>
+              </div>
+            </div>
+          ) : (
           <div className="card">
             <header>Harga emas murni (24K) per gram</header>
             <div className="body">
@@ -161,6 +225,7 @@ export default function Pengaturan() {
               </p>
             </div>
           </div>
+          )}
 
           <div className="card">
             <header>Link ulasan Google Maps</header>

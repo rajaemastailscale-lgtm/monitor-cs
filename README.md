@@ -376,11 +376,24 @@ Semua rumus ada di `packages/shared/src/index.ts` dan dipakai bersama oleh serve
 | Berat bersih | `berat timbangan − berat non-emas` (batu, pengait; diisi CS), dibulatkan 3 desimal (timbangan 0,001 g) |
 | Kadar | rata-rata **Au %** dari titik uji fase itu, dibulatkan 2 desimal |
 | Karat | pita `n/24`: `floor(kadar × 24 / 100)`, mis. 18K = 75,00–79,16%; ≥ 99% = 24K |
-| Harga per gram | `kadar/100 × harga emas murni per gram` |
-| Nilai item | `berat bersih × kadar/100 × harga emas murni per gram`, dibulatkan ke rupiah |
+| Kelas harga | kadar ≥ 99,90% → **K24\***, 99,50–99,89% → **K24 (99,5%)**, di bawahnya pita karat dibulatkan **ke bawah** (`floor(kadar × 24 / 100)`, maks. K23; K18 mulai 75,00%). Di bawah K5 tidak ada harga |
+| Harga per gram | dari **daftar harga resmi** (tabel *Harga per Karat*, wilayah cabang) untuk kelas itu |
+| Logam mulia | item berjenis *Logam mulia* dengan kadar ≥ 99,5%: CS memilih produk (LM Antam Baru / Lama / Non Sertif), harga per gram dari tabel *Harga Kami Beli*. Tanpa pilihan produk belum ada harga. Kadar < 99,5% → dihargai seperti perhiasan |
+| Nilai item | `berat bersih × harga per gram`, dibulatkan ke rupiah |
 | Fase final | hasil **validasi** jika sudah ada berat & XRF, selain itu hasil cek awal |
 
-Harga emas murni per gram diatur admin per cabang dan **dikunci saat transaksi dibuat**.
+**Sumber harga: `api-harga.rajaemasindonesia.co.id`** (sheet harga pusat). Server mengambilnya tiap
+5 menit (`src/harga.ts`), menyimpan salinan terakhir yang berhasil di tabel `harga_api`, dan memakai
+salinan itu bila API sementara tidak terjangkau. Admin memilih **wilayah harga** cabang di Pengaturan
+(dua tabel punya pembagian wilayah berbeda, jadi wilayahnya dipilih per tabel). Daftar harga cabang
+**dibekukan ke transaksi saat transaksi dimulai** (`transactions.harga_tabel`), dan surat persetujuan
+mencatat wilayah serta waktu daftar harga yang dipakai. Server tidak bisa pindah ke tahap Persetujuan
+atau Tinjau bila ada item tanpa harga.
+
+WAF Cloudflare zona itu memblokir User-Agent curl dan pola `Mozilla/5.0 (compatible; …)`; server
+memakai `RajaEmas-CSMonitor/1.0`. Bila diblokir (log `[harga] gagal … HTTP 403`), tambahkan pengecualian
+host di Cloudflare → Security → WAF. `HARGA_API_URL` kosong = mode lama: admin mengisi harga emas
+murni manual dan nilai = `berat bersih × kadar × harga murni`. Transaksi lama tetap dihitung dengan rumus lama.
 
 > Pita karat perlu dicocokkan dengan teks **SNI 8880:2025** sebelum produksi.
 

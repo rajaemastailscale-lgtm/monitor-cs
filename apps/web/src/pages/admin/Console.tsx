@@ -19,6 +19,9 @@ import {
   type Phase,
   type GoogleReview,
   type ScaleRoi,
+  type PriceTable,
+  LM_JENIS,
+  LM_KADAR_MIN,
   type StepKey,
   type Transaction,
   type TxJenis,
@@ -32,7 +35,8 @@ const fmtCounterUrl = (token: string) => `/tablet/${token}`;
 
 interface Me {
   staff: { id: string; nama: string; role: string };
-  branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
+  branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null; hargaTabel: PriceTable | null };
+  harga: { sumber: 'api' | 'manual'; diperbarui: string | null; error: string | null };
   counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null }[];
   scaleOcr: boolean;
   waGateway: boolean;
@@ -129,6 +133,41 @@ export default function Console() {
 function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(String(me.branch.hargaMurni));
+  const t = me.branch.hargaTabel;
+  if (me.harga.sumber === 'api')
+    return (
+      <div className="harga">
+        <span>
+          <span className="eyebrow">Harga K24* hari ini · {t ? t.wilayahKarat.nama : 'api-harga'}</span>
+          <b className="harga-val">{t ? `${rupiah(t.karat['K24*'])}/g` : 'belum tersedia'}</b>
+          <span className="muted harga-at">
+            {t ? `daftar harga resmi, diperbarui ${new Date(t.diperbarui).toLocaleString('id-ID')}` : 'cek koneksi server ke api-harga / wilayah cabang'}
+            {me.harga.error && ' · pembaruan terakhir gagal, memakai salinan tersimpan'}
+          </span>
+        </span>
+        {t && (
+          <details className="harga-tabel">
+            <summary className="btn ghost sm">Lihat daftar harga</summary>
+            <table className="items" style={{ fontSize: 13 }}>
+              <tbody>
+                {Object.entries(t.karat).map(([k, h]) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td className="num">{rupiah(h)}/g</td>
+                  </tr>
+                ))}
+                {Object.entries(t.lm).map(([k, h]) => (
+                  <tr key={k}>
+                    <td>{k}</td>
+                    <td className="num">{rupiah(h)}/g</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        )}
+      </div>
+    );
   return (
     <div className="harga">
       <span>
@@ -611,7 +650,12 @@ function ActiveTx({
           phase={phase}
           selectedId={item?.id}
           onSelect={setSel}
-          renderNonEmas={(it) => <NonEmas it={it} phase={phase} run={run} />}
+          renderNonEmas={(it) => (
+            <>
+              <NonEmas it={it} phase={phase} run={run} />
+              <LmProduct tx={tx} it={it} run={run} />
+            </>
+          )}
         />
         {(tx.step === 'welcome' || tx.step === 'cek') && <AddItem txId={tx.id} run={run} />}
         {tx.step === 'persetujuan' && (
@@ -1525,6 +1569,30 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Logam mulia (bars) are priced by product from the "Harga Kami Beli" table — CS picks which one. */
+function LmProduct({ tx, it, run }: { tx: Transaction; it: Item; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const lm = tx.hargaTabel?.lm;
+  if (it.jenis !== LM_JENIS || !lm || tx.status !== 'aktif') return null;
+  return (
+    <div style={{ marginTop: 4 }} onClick={(e) => e.stopPropagation()}>
+      <select
+        className="in sm"
+        style={{ width: 'auto', fontSize: 12, padding: '2px 6px' }}
+        value={it.produkLm ?? ''}
+        onChange={(e) => run(() => api(`/api/items/${it.id}`, { method: 'PATCH', body: { produkLm: e.target.value || null } }), 'Produk logam mulia diatur')}
+        title={`Harga produk dipakai bila kadar XRF ≥ ${LM_KADAR_MIN}%`}
+      >
+        <option value="">Produk LM…</option>
+        {Object.entries(lm).map(([k, h]) => (
+          <option key={k} value={k}>
+            {k} · {rupiah(h)}/g
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

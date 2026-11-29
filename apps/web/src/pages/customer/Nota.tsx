@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { STATUS_LABEL, finalPhase, gram, kadar, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
+import { STATUS_LABEL, finalPhase, gram, hargaItem, kadar, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -72,11 +72,11 @@ export default function Nota() {
                   <td>
                     {it.nama}
                     <div className="muted" style={{ fontSize: 12 }}>
-                      {it.kondisi} · kadar {persen(kadar(p))} · berat kotor {gram(p.berat)}
+                      {it.kondisi} · kadar {persen(kadar(p))} · {hargaItem(tx, it, p).kelas} {rupiah(hargaItem(tx, it, p).perGram)}/g · berat kotor {gram(p.berat)}
                     </div>
                   </td>
                   <td style={{ textAlign: 'right' }}>{gram(Math.max(0, (p.berat ?? 0) - p.nonEmas))}</td>
-                  <td style={{ textAlign: 'right' }}>{rupiah(nilaiPhase(p, tx.hargaMurni))}</td>
+                  <td style={{ textAlign: 'right' }}>{rupiah(nilaiPhase(tx, it, p))}</td>
                 </tr>
               );
             })}

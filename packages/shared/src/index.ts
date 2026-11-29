@@ -67,6 +67,8 @@ export interface Item {
   id: string;
   no: number;
   jenis: string;
+  /** Logam mulia only: product from the "Harga Kami Beli" table (e.g. LM ANTAM BARU). */
+  produkLm?: string | null;
   nama: string;
   kondisi: string;
   awal: PhaseData;
@@ -82,6 +84,22 @@ export interface TimelineEntry {
   text: string;
   foto?: string | null;
 }
+
+/**
+ * Raja Emas official buy prices for one branch, from api-harga.rajaemasindonesia.co.id:
+ * "Harga per Karat" (jewellery, by karat class) and "Harga Kami Beli" (logam mulia products).
+ * Frozen into each transaction when it starts, so a price change later never changes it.
+ */
+export interface PriceTable {
+  sumber: string; // e.g. "api-harga"
+  diperbarui: string; // when the API took the data from the sheet (ISO)
+  diambil: string; // when this server fetched it (ISO)
+  wilayahKarat: { id: string; nama: string };
+  karat: Record<string, number>; // "K24*", "K24 (99.5%)", "K23" … "K5" → Rp/gram
+  wilayahBeli: { id: string; nama: string };
+  lm: Record<string, number>; // "LM ANTAM BARU" … → Rp/gram
+}
+export const LM_JENIS = 'Logam mulia';
 
 /** Ownership statement the customer fills on the tablet before agreeing to sell. */
 export interface Ownership {
@@ -114,7 +132,9 @@ export interface Transaction {
   /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
   idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string; source?: 'pelanggan_terdaftar' } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;
-  hargaMurni: number;            // Rp per gram of 100% Au
+  hargaMurni: number;            // Rp per gram of 100% Au (K24*); legacy linear pricing when hargaTabel is null
+  /** Official price list (api-harga) frozen when the transaction started. Null = legacy: kadar × hargaMurni. */
+  hargaTabel: PriceTable | null;
   approvedAt: string | null;
   bank: { bank: string; norek: string; atasNama: string } | null;
   signatureUrl: string | null;          // TTD BAST
@@ -190,22 +210,55 @@ export function finalPhase(item: Item): PhaseData {
   return v.berat != null && v.xrf.length > 0 ? v : item.awal;
 }
 
-export function nilaiPhase(p: PhaseData, hargaMurni: number): number | null {
-  const b = beratBersih(p);
-  const k = kadar(p);
-  if (b == null || k == null) return null;
-  return Math.round(b * (k / 100) * hargaMurni);
+/**
+ * Price class of a kadar in the "Harga per Karat" table:
+ * ≥ 99.90% → K24*, 99.50–99.89% → K24 (99.5%), below that the karat band rounded DOWN
+ * (n/24: K18 from 75.00%), never above K23. Below K5 the table has no price → null.
+ */
+export function kelasKarat(kadarPct: number | null): string | null {
+  if (kadarPct == null) return null;
+  if (kadarPct >= 99.9) return 'K24*';
+  if (kadarPct >= 99.5) return 'K24 (99.5%)';
+  const n = Math.min(23, Math.floor((kadarPct * 24) / 100 + 1e-9));
+  return n >= 5 ? `K${n}` : null;
 }
 
-export function hargaPerGram(p: PhaseData, hargaMurni: number): number | null {
+/** Below this kadar a "logam mulia" item is not priced as a bar but by its karat class. */
+export const LM_KADAR_MIN = 99.5;
+
+type Priced = Pick<Transaction, 'hargaMurni' | 'hargaTabel'>;
+
+/** How an item is priced: the table row used, and its Rp/gram. */
+export function hargaItem(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: PhaseData): { kelas: string | null; perGram: number | null } {
   const k = kadar(p);
-  return k == null ? null : Math.round((k / 100) * hargaMurni);
+  if (k == null) return { kelas: null, perGram: null };
+  const t = tx.hargaTabel;
+  if (!t) return { kelas: `${karat(k)}K`, perGram: Math.round((k / 100) * tx.hargaMurni) }; // legacy transactions
+  // A real bar (kadar ≥ 99.5%) is priced by its product; until CS picks the product there is no
+  // price, so a bar never silently gets the top K24* price. A "bar" below 99.5% is priced as jewellery.
+  if (it.jenis === LM_JENIS && k >= LM_KADAR_MIN)
+    return it.produkLm && t.lm[it.produkLm] != null ? { kelas: it.produkLm, perGram: t.lm[it.produkLm] } : { kelas: 'Pilih produk LM', perGram: null };
+  const kelas = kelasKarat(k);
+  return { kelas, perGram: kelas && t.karat[kelas] != null ? t.karat[kelas] : null };
+}
+
+/** Rp/gram for this item in this phase. */
+export function hargaPerGram(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: PhaseData): number | null {
+  return hargaItem(tx, it, p).perGram;
+}
+
+/** Value of one item in one phase: berat bersih × Rp/gram of its price class. */
+export function nilaiPhase(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: PhaseData): number | null {
+  const b = beratBersih(p);
+  const g = hargaPerGram(tx, it, p);
+  if (b == null || g == null) return null;
+  return Math.round(b * g);
 }
 
 export function totalTx(tx: Transaction, phase: Phase | 'final'): number {
   return tx.items.reduce((sum, it) => {
     const p = phase === 'final' ? finalPhase(it) : it[phase];
-    return sum + (nilaiPhase(p, tx.hargaMurni) ?? 0);
+    return sum + (nilaiPhase(tx, it, p) ?? 0);
   }, 0);
 }
 

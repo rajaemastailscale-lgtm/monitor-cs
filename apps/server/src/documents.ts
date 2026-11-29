@@ -16,7 +16,7 @@ import {
   JENIS_TX_LABEL,
   beratBersih,
   finalPhase,
-  hargaPerGram,
+  hargaItem,
   kadar,
   karat,
   nilaiPhase,
@@ -117,6 +117,9 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
     jenis_transaksi: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
     ...parties(tx),
     harga_murni: tx.hargaMurni,
+    daftar_harga: tx.hargaTabel
+      ? { sumber: tx.hargaTabel.sumber, wilayah: tx.hargaTabel.wilayahKarat.nama, wilayah_lm: tx.hargaTabel.wilayahBeli.nama, diperbarui: tx.hargaTabel.diperbarui }
+      : null,
     items: tx.items.map((it) => {
       const p = finalPhase(it);
       const k = kadar(p);
@@ -130,8 +133,9 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
         berat_bersih: beratBersih(p),
         kadar: k,
         karat: karat(k),
-        harga_per_gram: hargaPerGram(p, tx.hargaMurni),
-        nilai: nilaiPhase(p, tx.hargaMurni),
+        kelas_harga: hargaItem(tx, it, p).kelas,
+        harga_per_gram: hargaItem(tx, it, p).perGram,
+        nilai: nilaiPhase(tx, it, p),
       };
     }),
     total,
