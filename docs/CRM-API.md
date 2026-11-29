@@ -89,7 +89,7 @@ Simpan kunci di secret manager atau variabel lingkungan. Jangan masukkan ke kode
 | Waktu | ISO 8601 **UTC** (akhiran `Z`), contoh `2026-11-27T03:15:00.000Z`. Toko beroperasi di WIB (UTC+7), jadi konversi saat ditampilkan. Parameter waktu boleh memakai zona apa pun, misalnya `2026-11-01T00:00:00+07:00`. Tanda `+` harus di-URL-encode menjadi `%2B`. |
 | Tanggal lahir | `YYYY-MM-DD` |
 | Uang | Rupiah utuh (integer), tanpa desimal |
-| Berat | Gram, 2 desimal (emas murni 3 desimal) |
+| Berat | Gram, 3 desimal (timbangan membaca sampai 0,001 g) |
 | Kadar | Persen emas (Au), 2 desimal. `75.12` berarti 75,12% |
 | Nilai kosong | `null`, artinya belum diukur atau belum terjadi. Field tidak pernah dihilangkan. |
 | Nama | Huruf besar, sesuai KTP |
@@ -423,7 +423,7 @@ Setiap item diukur dalam dua tahap:
 
 | Field | Rumus |
 |---|---|
-| `net_weight_g` | `gross_weight_g − non_gold_weight_g` (tidak kurang dari 0), dibulatkan 2 desimal |
+| `net_weight_g` | `gross_weight_g − non_gold_weight_g` (tidak kurang dari 0), dibulatkan 3 desimal |
 | `purity_au_pct` | Rata-rata `au_pct` semua titik XRF tahap itu, dibulatkan 2 desimal |
 | `karat` | `floor(kadar × 24 ÷ 100)`; kadar ≥ 99% dianggap 24K |
 | `fine_gold_g` | `net_weight_g × purity_au_pct ÷ 100` |

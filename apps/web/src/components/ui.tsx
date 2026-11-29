@@ -95,7 +95,7 @@ function status(p: Item['awal'], phase: Phase) {
 
 function Delta({ a, b, unit }: { a: number | null; b: number | null; unit: string }) {
   if (a == null || b == null) return null;
-  const d = Math.round((b - a) * 100) / 100;
+  const d = Math.round((b - a) * 1000) / 1000;
   if (d === 0) return <span className="arrow"> sama</span>;
   return (
     <span className={d > 0 ? 'delta-up' : 'delta-down'}>
@@ -235,6 +235,7 @@ export function ScaleBadge({ p, scale, weighing }: { p: Item['awal'] | null; sca
       <div className="badge">
         <small>{scale?.stable ? '● STABIL' : '● MENIMBANG…'}</small>
         <b>{scale?.value != null ? gram(scale.value) : '–'}</b>
+        {scale?.value == null && scale?.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{scale.note}</small>}
       </div>
     );
   return (

@@ -140,6 +140,15 @@ export interface ScaleReading {
   value: number | null;
   stable: boolean;
   at: string;
+  /** Why there is no usable value (unit is not gram, negative, display not readable). */
+  note?: string | null;
+}
+/** Area of the scale's LCD inside the scale-camera frame, as fractions 0..1 of width/height. */
+export interface ScaleRoi {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 // ---- Rules -------------------------------------------------------------
@@ -157,7 +166,7 @@ export function kadar(p: PhaseData): number | null {
 
 export function beratBersih(p: PhaseData): number | null {
   if (p.berat == null) return null;
-  return Math.max(0, Math.round((p.berat - (p.nonEmas || 0)) * 100) / 100);
+  return Math.max(0, Math.round((p.berat - (p.nonEmas || 0)) * 1000) / 1000);
 }
 
 /**
@@ -211,7 +220,8 @@ export function totalBersih(tx: Transaction, phase: Phase | 'final'): number {
 
 export const rupiah = (n: number | null | undefined) =>
   n == null ? '–' : 'Rp ' + Math.round(n).toLocaleString('id-ID');
-export const gram = (n: number | null | undefined, d = 2) =>
+/** Weights: 3 decimals — the gold scale reads to 0.001 g. */
+export const gram = (n: number | null | undefined, d = 3) =>
   n == null ? '–' : n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' g';
 export const persen = (n: number | null | undefined) =>
   n == null ? '–' : n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';

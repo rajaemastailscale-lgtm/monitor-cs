@@ -288,3 +288,17 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 DROP TRIGGER IF EXISTS crm_documents_tx ON documents;
 CREATE TRIGGER crm_documents_tx AFTER INSERT OR UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();
+
+-- v8: timbangan emas analitik (resolusi 0,001 g) → berat disimpan 3 desimal.
+DO $$
+BEGIN
+  IF (SELECT numeric_scale FROM information_schema.columns WHERE table_name = 'items' AND column_name = 'awal_berat') = 2 THEN
+    ALTER TABLE items
+      ALTER COLUMN awal_berat TYPE numeric(10,3),
+      ALTER COLUMN awal_non_emas TYPE numeric(10,3),
+      ALTER COLUMN val_berat TYPE numeric(10,3),
+      ALTER COLUMN val_non_emas TYPE numeric(10,3);
+  END IF;
+END $$;
+-- Area layar LCD di frame kamera timbangan (pecahan 0..1: {x,y,w,h}); dipotong & diperbesar sebelum dibaca.
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS scale_roi jsonb;

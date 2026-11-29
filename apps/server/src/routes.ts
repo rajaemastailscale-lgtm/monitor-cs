@@ -41,7 +41,7 @@ import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
-import { startWeighing, stopWeighing } from './scale.ts';
+import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, persetujuanContent } from './documents.ts';
@@ -194,7 +194,7 @@ export async function routes(app: FastifyInstance) {
     const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url FROM branches WHERE id = $1', [
       s.branchId,
     ]);
-    const counters = await q('SELECT id, nama, display_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [
+    const counters = await q('SELECT id, nama, display_token, active_tx_id, scale_roi FROM counters WHERE branch_id = $1 ORDER BY nama', [
       s.branchId,
     ]);
     return {
@@ -205,6 +205,7 @@ export async function routes(app: FastifyInstance) {
         nama: c.nama,
         displayToken: c.display_token,
         activeTxId: c.active_tx_id,
+        scaleRoi: c.scale_roi,
         agentOnline: !!room(c.id).agent || room(c.id).deviceCams.size > 0,
       })),
       scaleOcr: env.aiEnabled,
@@ -420,6 +421,34 @@ export async function routes(app: FastifyInstance) {
   });
 
   // Turn the cameras on for a short while without a transaction (KTP photo).
+  // Where the scale's LCD sits in the scale-camera frame (fractions 0..1). Set by CS/admin on the console.
+  app.post('/api/counters/:cid/scale-roi', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const r = (req.body as any)?.roi;
+    let roi: { x: number; y: number; w: number; h: number } | null = null;
+    if (r) {
+      const n = (v: unknown) => Math.round(Math.min(1, Math.max(0, Number(v))) * 10000) / 10000;
+      roi = { x: n(r.x), y: n(r.y), w: n(r.w), h: n(r.h) };
+      if (![r.x, r.y, r.w, r.h].every((v) => Number.isFinite(Number(v))) || roi.w < 0.03 || roi.h < 0.02 || roi.x + roi.w > 1.001 || roi.y + roi.h > 1.001)
+        throw bad('Area layar tidak valid');
+    }
+    await q('UPDATE counters SET scale_roi = $1 WHERE id = $2', [roi && JSON.stringify(roi), cid]);
+    await audit(null, s.nama, 'counter.scale_roi', { counterId: cid, roi });
+    return { ok: true, roi };
+  });
+
+  // Enlarged LCD area as the reader sees it, to check the area on the console.
+  app.get('/api/counters/:cid/scale-roi/preview', async (req, reply) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    const c = await counterForStaff(s, cid);
+    const frame = latestFrame(cid, 'timbangan');
+    if (!frame) throw bad('Kamera timbangan belum mengirim gambar — nyalakan pratinjau kamera dulu');
+    return reply.type('image/jpeg').header('cache-control', 'no-store').send(await prepareFrame(frame, c.scale_roi));
+  });
+
   app.post('/api/counters/:cid/preview', async (req) => {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
@@ -698,6 +727,7 @@ export async function routes(app: FastifyInstance) {
         if (col.endsWith('non_emas')) {
           v = Number(v);
           if (!Number.isFinite(v as number) || (v as number) < 0) throw bad('Berat non-emas tidak valid');
+          v = Math.round((v as number) * 1000) / 1000;
         }
         vals.push(v);
         sets.push(`${col} = $${vals.length}`);
@@ -739,9 +769,11 @@ export async function routes(app: FastifyInstance) {
     const it = await itemForStaff(s, id);
     const body = req.body as { phase: Phase; value: number; source: 'kamera' | 'manual' };
     const phase = parsePhase(body.phase);
-    const value = Math.round(Number(body.value) * 100) / 100;
+    const value = Math.round(Number(body.value) * 1000) / 1000;
     if (!Number.isFinite(value) || value <= 0 || value > 5000) throw bad('Berat tidak valid');
-    const frame = latestFrame(it.counter_id, 'timbangan');
+    // Proof photo: the very frame the camera reading came from (so photo and number always match);
+    // a manual entry gets the latest frame.
+    const frame = (body.source === 'kamera' && frameForReading(it.counter_id, value)) || latestFrame(it.counter_id, 'timbangan');
     if (!frame) throw bad('Kamera timbangan tidak mengirim gambar. Cek agent di laptop counter.');
     const foto = await saveFile('timbangan', frame);
     const p = phaseCols(phase);

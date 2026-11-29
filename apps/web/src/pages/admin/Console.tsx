@@ -18,6 +18,7 @@ import {
   type Item,
   type Phase,
   type GoogleReview,
+  type ScaleRoi,
   type StepKey,
   type Transaction,
   type TxJenis,
@@ -32,7 +33,7 @@ const fmtCounterUrl = (token: string) => `/tablet/${token}`;
 interface Me {
   staff: { id: string; nama: string; role: string };
   branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null };
-  counters: { id: string; nama: string; displayToken: string; activeTxId: string | null }[];
+  counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null }[];
   scaleOcr: boolean;
   waGateway: boolean;
   idv: boolean;
@@ -115,7 +116,7 @@ export default function Console() {
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} />
+          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} />
         ) : (
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} />
         )}
@@ -521,12 +522,14 @@ function ActiveTx({
   counterId,
   run,
   scaleOcr,
+  scaleRoi,
 }: {
   tx: Transaction;
   live: ReturnType<typeof useCounterLive>;
   counterId: string;
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   scaleOcr: boolean;
+  scaleRoi: ScaleRoi | null;
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
@@ -643,6 +646,7 @@ function ActiveTx({
                 <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} />
               </CamPanel>
               <WeighControls item={item} phase={phase} counterId={counterId} live={live} run={run} />
+              {scaleOcr && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
             </div>
           </div>
 
@@ -862,7 +866,7 @@ function WeighControls({
             Stop
           </button>
         )}
-        <input className="in sm" style={{ width: 90 }} placeholder="0,00" value={v} onChange={(e) => setV(e.target.value.replace(',', '.'))} />
+        <input className="in sm" style={{ width: 90 }} placeholder="0,000" value={v} onChange={(e) => setV(e.target.value.replace(',', '.'))} />
         <span>g</span>
         <button
           className="btn sm"
@@ -1392,6 +1396,134 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
             </button>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Where the scale's LCD sits in the scale-camera frame. The camera stands at the side of the
+ * scale, so the display is small and slanted in the full frame; the server crops this area,
+ * enlarges it and stretches the contrast before reading. Drag a box around the digits.
+ */
+function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; frame?: string; initial: ScaleRoi | null }) {
+  const [open, setOpen] = useState(false);
+  const [roi, setRoi] = useState<ScaleRoi | null>(initial);
+  const [draft, setDraft] = useState<ScaleRoi | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const at = (e: React.PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  const loadPreview = async () => {
+    const res = await fetch(`/api/counters/${counterId}/scale-roi/preview`, { headers: { authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) return setMsg((await res.json().catch(() => ({}))).error ?? 'Pratinjau gagal');
+    setPreview(URL.createObjectURL(await res.blob()));
+  };
+  const save = async (next: ScaleRoi | null) => {
+    try {
+      await api(`/api/counters/${counterId}/scale-roi`, { body: { roi: next } });
+      setRoi(next);
+      setDraft(null);
+      setMsg(next ? 'Area layar disimpan — pembacaan berikutnya memakai area ini.' : 'Area dihapus — frame utuh yang dibaca.');
+      if (next) await loadPreview();
+      else setPreview(null);
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  };
+  const shown = draft ?? roi;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button
+        className="btn ghost sm"
+        onClick={() => {
+          setOpen(!open);
+          setMsg('');
+          if (!open && roi) loadPreview();
+        }}
+      >
+        {open ? 'Tutup pengaturan area' : roi ? '▣ Area layar timbangan: diatur' : '▣ Atur area layar timbangan'}
+      </button>
+      {open && (
+        <div style={{ marginTop: 8 }}>
+          {!frame ? (
+            <p className="muted" style={{ fontSize: 13 }}>
+              Kamera timbangan belum mengirim gambar. Nyalakan pratinjau kamera atau mulai menimbang dulu.
+            </p>
+          ) : (
+            <>
+              <p className="muted" style={{ fontSize: 13, margin: '0 0 6px' }}>
+                Seret kotak mengelilingi <b>angka di layar LCD</b> (sisakan sedikit ruang). Kamera boleh di samping; area ini dipotong dan
+                diperbesar sebelum dibaca.
+              </p>
+              <div
+                ref={box}
+                style={{ position: 'relative', touchAction: 'none', cursor: 'crosshair', userSelect: 'none' }}
+                onPointerDown={(e) => {
+                  (e.target as Element).setPointerCapture?.(e.pointerId);
+                  start.current = at(e);
+                  setDraft({ ...start.current, w: 0, h: 0 });
+                }}
+                onPointerMove={(e) => {
+                  if (!start.current) return;
+                  const p = at(e);
+                  const s = start.current;
+                  setDraft({ x: Math.min(s.x, p.x), y: Math.min(s.y, p.y), w: Math.abs(p.x - s.x), h: Math.abs(p.y - s.y) });
+                }}
+                onPointerUp={() => {
+                  start.current = null;
+                }}
+              >
+                <img src={frame} alt="Kamera timbangan" style={{ width: '100%', display: 'block', borderRadius: 8 }} draggable={false} />
+                {shown && shown.w > 0 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: `${shown.x * 100}%`,
+                      top: `${shown.y * 100}%`,
+                      width: `${shown.w * 100}%`,
+                      height: `${shown.h * 100}%`,
+                      border: '2px solid var(--gold)',
+                      boxShadow: '0 0 0 9999px rgba(0,0,0,.35)',
+                      borderRadius: 4,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+              </div>
+              <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button className="btn sm" disabled={!draft || draft.w < 0.03 || draft.h < 0.02} onClick={() => save(draft)}>
+                  Simpan area
+                </button>
+                {roi && (
+                  <button className="btn ghost sm" onClick={() => save(null)}>
+                    Hapus area
+                  </button>
+                )}
+                {roi && (
+                  <button className="btn ghost sm" onClick={loadPreview}>
+                    Segarkan pratinjau
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {msg && (
+            <p className="muted" style={{ fontSize: 13 }}>
+              {msg}
+            </p>
+          )}
+          {preview && (
+            <div style={{ marginTop: 6 }}>
+              <div className="eyebrow">Yang dibaca sistem</div>
+              <img src={preview} alt="Area layar yang dibaca" style={{ width: '100%', borderRadius: 8, border: '1px solid var(--line)' }} />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

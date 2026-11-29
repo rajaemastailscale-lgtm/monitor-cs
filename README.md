@@ -208,13 +208,26 @@ sequenceDiagram
 
 ### 5.4 Timbangan (tanpa port data → kamera)
 
+Dirancang untuk timbangan emas analitik (resolusi **0,001 g**, LCD 7-segmen, kotak kaca pelindung
+angin) dengan kamera **di samping** timbangan, sehingga layar terlihat miring.
+
+0. Sekali per counter: di konsol, kartu Timbangan → **▣ Atur area layar timbangan**, seret kotak di
+   sekeliling angka LCD. Server mengirim frame utuh **dan** potongan layar yang diperbesar (≤ 2,5×)
+   ke AI. Bila kamera atau timbangan digeser, atur ulang. Tanpa area, frame utuh yang dibaca.
 1. CS menekan **Mulai menimbang**. Jika `AI_API_KEY` diisi, server mengambil gambar terbaru dari
-   kamera timbangan setiap ±1,2 detik dan meminta AI membaca angka di layar.
-2. Angka dianggap **stabil** jika 3 bacaan berturut-turut sama. Konsol dan tablet menampilkan
-   "● Menimbang…" lalu "● Stabil" beserta angkanya.
-3. CS menekan **Tetapkan berat** (angka bisa dikoreksi manual). Saat itu server **menyimpan foto
-   layar timbangan** sebagai bukti, mencatat sumber angka (`kamera` atau `manual`), dan menulis
-   ke `audit_log`. Tanpa API key, CS selalu mengetik angka dan foto tetap disimpan.
+   kamera timbangan setiap ±1,2 detik dan meminta AI membaca angka di layar sebagai JSON
+   (angka, satuan, tanda minus). Satuan selain gram (ct, oz, pcs) atau angka minus **tidak
+   dipakai**, dan konsol menampilkan alasannya. Layar selalu menampilkan `SCALE_DECIMALS` (default 3)
+   angka di belakang titik; titik desimal yang terlewat dikembalikan ke tempatnya.
+2. Angka dianggap **stabil** jika 3 bacaan berturut-turut berselisih ≤ 0,002 g (digit terakhir
+   timbangan 0,001 g wajar bergetar). Konsol dan tablet menampilkan "● Menimbang…" lalu "● Stabil".
+3. CS menekan **Tetapkan berat** (angka bisa dikoreksi manual). Server **menyimpan frame yang
+   menghasilkan angka itu** sebagai foto bukti (angka di foto = angka tercatat), mencatat sumber
+   (`kamera` atau `manual`), dan menulis ke `audit_log`. Tanpa API key, CS mengetik angka dan foto
+   terbaru tetap disimpan.
+
+Uji (Opus 5.5, 12 foto sintetis LCD 0,001 g dari samping, sudut sedang & tajam): pembaca lama 0/12
+(dibulatkan 2 desimal, titik desimal terlewat), pembaca baru 12/12 dua kali berturut-turut.
 4. Mode menimbang berhenti otomatis setelah 5 menit.
 
 ### 5.5 Uji kadar XRF (PEDX → PDF → server)
@@ -360,7 +373,7 @@ Semua rumus ada di `packages/shared/src/index.ts` dan dipakai bersama oleh serve
 
 | Besaran | Rumus |
 |---|---|
-| Berat bersih | `berat timbangan − berat non-emas` (batu, pengait; diisi CS), dibulatkan 2 desimal |
+| Berat bersih | `berat timbangan − berat non-emas` (batu, pengait; diisi CS), dibulatkan 3 desimal (timbangan 0,001 g) |
 | Kadar | rata-rata **Au %** dari titik uji fase itu, dibulatkan 2 desimal |
 | Karat | pita `n/24`: `floor(kadar × 24 / 100)`, mis. 18K = 75,00–79,16%; ≥ 99% = 24K |
 | Harga per gram | `kadar/100 × harga emas murni per gram` |
