@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Raja Emas</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <main class="wrap">
+    <img class="logo" src="logo.png" alt="Raja Emas Indonesia" />
+
+    <!-- Tablet sudah dipasang: buka counter-nya setelah hitung mundur singkat -->
+    <section id="launch" hidden>
+      <h1>Membuka layar pelanggan…</h1>
+      <p class="muted" id="launch-host"></p>
+      <div class="count" id="count">3</div>
+      <div class="actions">
+        <button class="btn gold" id="go-now">Buka sekarang</button>
+        <button class="btn ghost" id="change">Ganti counter</button>
+      </div>
+    </section>
+
+    <!-- Belum dipasang: pindai QR atau tempel link -->
+    <section id="setup" hidden>
+      <h1>Pasang tablet pelanggan</h1>
+      <p class="muted">
+        Di laptop admin buka <b>Pengaturan</b> → baris counter → <b>QR tablet pelanggan</b>, lalu pindai QR-nya di sini.
+      </p>
+
+      <div class="scanner" id="scanner" hidden>
+        <video id="video" playsinline muted></video>
+        <div class="frame"></div>
+        <canvas id="canvas" hidden></canvas>
+      </div>
+
+      <div class="actions">
+        <button class="btn gold" id="scan">Pindai QR</button>
+        <button class="btn ghost" id="stop-scan" hidden>Batal</button>
+      </div>
+
+      <details class="manual" id="manual">
+        <summary>Atau tempel link tablet pelanggan</summary>
+        <form id="form">
+          <input id="link" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="https://server-anda/tablet/abc123…" />
+          <button class="btn gold" type="submit">Simpan &amp; buka</button>
+        </form>
+      </details>
+
+      <p class="err" id="err" role="alert"></p>
+    </section>
+  </main>
+
+  <script src="jsQR.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

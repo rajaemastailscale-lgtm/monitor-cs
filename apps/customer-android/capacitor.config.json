@@ -1,0 +1,16 @@
+{
+  "appId": "id.rajaemas.pelanggan",
+  "appName": "Raja Emas",
+  "webDir": "www",
+  "backgroundColor": "#3A1B47",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*"],
+    "errorPath": "error.html"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  }
+}
