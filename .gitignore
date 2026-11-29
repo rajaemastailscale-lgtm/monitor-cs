@@ -9,3 +9,4 @@ apps/agent/sim-export
 *.apk
 apps/agent/release/
 backups/
+design/*.zip
