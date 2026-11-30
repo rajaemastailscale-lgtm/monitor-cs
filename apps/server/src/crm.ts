@@ -21,6 +21,7 @@ import {
   hasNota,
   kadar,
   kadarAcuan,
+  labelAcuan,
   karat,
   nilaiPhase,
   totalTx,
@@ -34,7 +35,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.1.0';
+export const API_VERSION = '1.2.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -142,12 +143,24 @@ function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
     non_gold_weight_g: p.nonEmas ?? 0,
     net_weight_g: beratBersih(p),
     purity_au_pct: k,
+    // which measurement set the purity for the price (chosen by CS): "Rata-rata XRF (3 titik)", "XRF titik 2", "Timbangan air #1"
+    purity_source: labelAcuan(p),
     karat: karat(k),
     fine_gold_g: r3(beratBersih(p) != null && k != null ? (beratBersih(p)! * k) / 100 : null),
     price_class: h.kelas,
     price_per_gram: h.perGram,
     value: nilaiPhase(tx, it, p),
     xrf_points: p.xrf.map((x) => ({ au_pct: x.au, elements: x.elements, measured_at: x.measuredAt })),
+    water_scale: (p.airs ?? []).map((a) => ({
+      au_pct: a.kadar,
+      density_g_cm3: a.densitas,
+      weight_in_air_g: a.beratUdara,
+      weight_in_water_g: a.beratAir,
+      purity_from: a.kadarDari === 'alat' ? 'device' : 'density',
+      source: a.sumber === 'rs232' ? 'rs232' : 'manual',
+      device: a.alat,
+      measured_at: a.at,
+    })),
     tray_photo_url: abs(p.foto),
     scale_photo_url: abs(p.beratFoto),
   };
@@ -278,7 +291,12 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     items,
     // Beli: LM Raja Emas bars sold to the customer (one entry per bar, unique serial number).
     purchased_bars: tx.beli.map((b) => ({ no: b.no, sku: b.sku, name: b.nama, weight_g: b.berat, serial_number: b.serial, price: b.harga })),
-    payment: tx.pembayaran ? { method: tx.pembayaran.metode, cash_received: tx.pembayaran.diterima ?? null } : null,
+    payment: {
+      method: tx.pembayaran?.metode ?? (tx.bank ? 'transfer' : null),
+      cash_received: tx.pembayaran?.diterima ?? null,
+      // staff who recorded the payment: the finance account that transferred, or the CS for cash
+      paid_by: tx.paidBy ?? null,
+    },
     totals: {
       item_count: items.length,
       net_weight_g: sum((i) => i.final.net_weight_g),

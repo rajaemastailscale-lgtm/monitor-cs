@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Raja Emas — API CRM
-  version: 1.1.0
+  version: 1.2.0
   description: |
     API read-only untuk menarik data pelanggan yang datang ke toko Raja Emas Indonesia
     beserta setiap kunjungannya (transaksi jual emas di counter).
@@ -323,7 +323,8 @@ components:
         weight_source: { type: string, nullable: true, enum: [kamera, manual] }
         non_gold_weight_g: { type: number, description: Batu / pengait / bagian bukan emas }
         net_weight_g: { type: number, nullable: true, description: gross − non_gold }
-        purity_au_pct: { type: number, nullable: true, description: Kadar emas (rata-rata titik XRF), 2 desimal }
+        purity_au_pct: { type: number, nullable: true, description: 'Kadar untuk harga: rata-rata titik XRF (bawaan), atau satu titik XRF / satu hasil timbangan air pilihan petugas (lihat purity_source)' }
+        purity_source: { type: string, example: 'XRF titik 2', description: 'Rata-rata XRF (n titik) · XRF titik n · Timbangan air #n' }
         karat: { type: integer, nullable: true, description: Kelas karat dari kadar (0–24) }
         fine_gold_g: { type: number, nullable: true, description: net × kadar ÷ 100 }
         price_class: { type: string, nullable: true, description: 'Baris daftar harga: K24*, K24 (99.5%), K23…K5, atau produk logam mulia' }
@@ -336,6 +337,20 @@ components:
             properties:
               au_pct: { type: number }
               elements: { type: object, additionalProperties: { type: number }, example: { Au: 75.12, Ag: 12.3, Cu: 12.1 } }
+              measured_at: { type: string, format: date-time }
+        water_scale:
+          type: array
+          description: Hasil timbangan air (Alfa Mirage / Matsuhaku TWS-153)
+          items:
+            type: object
+            properties:
+              au_pct: { type: number, nullable: true }
+              density_g_cm3: { type: number, nullable: true }
+              weight_in_air_g: { type: number, nullable: true }
+              weight_in_water_g: { type: number, nullable: true }
+              purity_from: { type: string, enum: [device, density] }
+              source: { type: string, enum: [rs232, manual] }
+              device: { type: string, nullable: true }
               measured_at: { type: string, format: date-time }
         tray_photo_url: { type: string, nullable: true }
         scale_photo_url: { type: string, nullable: true }
@@ -449,6 +464,24 @@ components:
             bank: { type: string, example: BCA }
             account_last4: { type: string, example: '7890' }
             account_holder: { type: string }
+        payment:
+          type: object
+          properties:
+            method: { type: string, nullable: true, enum: [transfer, tunai, null] }
+            cash_received: { type: integer, nullable: true, description: Beli tunai — uang diterima }
+            paid_by: { type: string, nullable: true, description: 'Petugas yang mencatat pembayaran (akun finance / CS)' }
+        purchased_bars:
+          type: array
+          description: 'Khusus transaction_type = beli: satu entri per keping LM Raja Emas'
+          items:
+            type: object
+            properties:
+              no: { type: integer }
+              sku: { type: string, example: LMB-1 }
+              name: { type: string, example: LM Raja Emas 1 g }
+              weight_g: { type: number }
+              serial_number: { type: string, nullable: true }
+              price: { type: integer }
         rating: { type: integer, nullable: true, minimum: 1, maximum: 5 }
         rating_comment: { type: string, nullable: true }
         google_review:

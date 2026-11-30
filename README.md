@@ -1,14 +1,33 @@
 # Raja Emas — Cek Emas Transparan
 
-Sistem pembelian emas (buyback) untuk **Raja Emas Indonesia** yang memperlihatkan seluruh
-proses kepada penjual secara langsung: penimbangan, uji kadar XRF, perhitungan harga,
-persetujuan, tanda tangan BAST, sampai nota dan laporan uji kadar yang bisa diverifikasi.
+Sistem transaksi emas di counter **Raja Emas Indonesia** yang memperlihatkan seluruh proses kepada
+pelanggan secara langsung:
 
-Dirancang untuk ±120 cabang, dengan perangkat yang sudah ada: kamera **TP-Link Tapo C200C**,
-timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software **PEDX**
+- **Jual (buyback)** — penimbangan, uji kadar XRF dan/atau timbangan air, perhitungan harga,
+  persetujuan, tanda tangan BAST, pembayaran (transfer oleh Finance pusat atau tunai), sampai nota dan
+  laporan uji kadar yang bisa diverifikasi.
+- **Beli LM Raja Emas** — pelanggan membeli logam mulia LMB-01 … LMB-1000 dengan harga jual resmi,
+  nomor seri tiap keping dicatat dan unik, bayar tunai/transfer, serah terima bertanda tangan.
+
+Dirancang untuk 135 cabang, dengan perangkat yang sudah ada: kamera **TP-Link Tapo C200C**,
+timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), timbangan air **Alfa Mirage / Matsuhaku TWS-153**, dan XRF **LANscientific** dengan software **PEDX**
 (tanpa transfer data real-time, hanya export PDF/Excel).
 
 ---
+
+## Yang baru (Desember 2026)
+
+| Fitur | Ringkas | Bagian |
+|---|---|---|
+| Beli LM Raja Emas | Harga jual dari Google Sheet, nomor seri wajib & unik, surat pembelian, serah terima | [6a](#6a-alur-beli-lm-raja-emas) |
+| Timbangan air | Alfa Mirage / Matsuhaku TWS-153 lewat RS232 kedua di Orange Pi, atau input manual | [5.4b](#54b-timbangan-air-alfa-mirage--matsuhaku-tws-153) |
+| Pilihan pengukuran untuk harga | CS memilih satu titik XRF, rata-rata XRF, atau satu hasil timbangan air per item | [7](#7-aturan-bisnis-berat-kadar-karat-harga) |
+| Finance pusat (`/finance`) | Pembayaran ke penjual semua cabang, unggah bukti, batalkan, **tercatat siapa yang membayar** | [5.7](#57-pembayaran--tanda-terima-tahap-akhir) |
+| Checker emas (`/checker`) | Label termal 58 mm per item (jenis, gramasi, kadar, karat, QR laporan) | [5.10](#510-checker-emas--label-termal) |
+| Bayar tunai ke penjual | Pilihan *Tunai* di tahap Tinjau, tanpa rekening | [5.6](#56-persetujuan-validasi-bast) |
+| Akun demo | Tanpa KTP/Dukcapil, berat & XRF diisi otomatis, transaksi ditandai DEMO | [2](#2-peran--akses) |
+| Dokumen | Cetak laporan XRF/nota/surat; semua dokumen bisa dibuka langsung di tablet setelah selesai; HP & umur di surat kepemilikan | [5.9](#59-dokumen-dan-arsip) |
+| Tampilan | Tablet & konsol mengikuti desain Figma: latar gradasi, app bar kaca dengan pil tahap, kartu kaca, menu bawah mengambang | [6](#6-alur-kerja-di-counter-8-tahap) |
 
 ## Daftar isi
 
@@ -43,7 +62,9 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 | **Konsol CS / admin** (`/admin`) | Membuat transaksi, menimbang, upload PDF XRF, mengatur harga, counter & petugas | Vite + React (TypeScript) |
 | **Tablet pelanggan** (`/tablet`, `/tablet/<token>`) | Milik akun CS: dipasang lewat login CS (pilih cabang lalu counter), lalu tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan | Vite + React, WebSocket |
 | **Aplikasi Raja Emas Pelanggan** (`apps/customer-android`) | APK tablet pelanggan: membuka layar di atas dalam mode kios (layar menyala, layar penuh, Back mati, aplikasi Home) | Capacitor 8 (Android) |
-| **Laporan XRF & nota** (`/laporan/…`, `/nota/…`) | Dokumen publik yang dibuka dari QR, bisa dicetak/PDF | Vite + React |
+| **Finance pusat** (`/finance`) | Pembayaran ke penjual semua cabang: daftar, unggah bukti transfer, batalkan status dibayar, rekap per petugas finance | Vite + React |
+| **Checker emas** (`/checker`) | Emas yang dibeli cabang per item + cetak label termal 58 mm | Vite + React |
+| **Laporan XRF & nota** (`/laporan/…`, `/nota/…`, `/dokumen/…`) | Dokumen publik yang dibuka dari QR atau tombol *Lihat* di tablet; tombol cetak/PDF (`?print=1` langsung membuka dialog cetak) | Vite + React |
 | **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan (AI) | Node.js, Fastify, PostgreSQL |
 | **Edge** (per counter) | Mengambil gambar dari kamera dan mengirim ke server | Node.js + ffmpeg **atau** aplikasi Android (Kotlin) |
 
@@ -53,12 +74,31 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 |---|---|---|
 | **Admin pusat** (`superadmin`) | Ya (`/admin/login`) | Semua fitur admin di **cabang mana pun**: pilih cabang di app bar (konsol, Pengaturan, `/edge`). Hanya admin pusat yang bisa mengubah password akun admin pusat |
 | **Admin cabang** | Ya (`/admin/login`, username + PIN 6 digit) | Semua fitur CS + ubah harga emas, tambah counter & petugas, lihat token edge & QR pemasangan |
-| **CS / petugas** | Ya | Konsol transaksi, timbang, foto, upload PDF XRF, hapus titik XRF (dengan alasan), tandai lunas, riwayat |
+| **CS / petugas** | Ya | Konsol transaksi (jual & beli LM), timbang, foto, XRF, timbangan air, pilih pengukuran untuk harga, bayar tunai, riwayat |
+| **Finance pusat** (`finance`) | Ya → langsung ke `/finance` | Pembayaran transfer ke penjual di **semua cabang**: unggah bukti, batalkan status dibayar (dengan alasan). Setiap pembayaran mencatat petugas finance yang melakukannya. Hanya admin pusat yang bisa membuat akun finance |
+| **Checker emas** (`checker`) | Ya → langsung ke `/checker` | Melihat emas yang dibeli cabangnya dan mencetak label termal |
+| **Akun demo** (`staff.demo = true`) | Ya | Seperti CS, tetapi tanpa foto KTP & verifikasi Dukcapil, dan bisa **mengisi berat + XRF otomatis**. Transaksinya ditandai `demo` dan disembunyikan dari Finance secara bawaan. Untuk peragaan saja |
 | **Pelanggan / penjual** | **Tidak pernah login** | Hanya tablet di meja CS (dikenali dari token counter di URL), lalu nota & laporan dari QR (link bertanda tangan) |
 | **Edge** (laptop/mini PC/tablet) | Token agent per counter | Mengirim gambar kamera ke server |
 
 Sesi petugas berlaku 12 jam. Data dibatasi per cabang: petugas hanya melihat counter dan
-transaksi cabangnya sendiri.
+transaksi cabangnya sendiri (kecuali admin pusat dan finance pusat).
+
+Menu bawah mengambang hanya menampilkan halaman yang boleh dibuka peran itu: CS → Konsol, Riwayat,
+Kamera; admin cabang → + Checker, Edge, Pengaturan; admin pusat → + Finance; finance → Finance;
+checker → Checker.
+
+### Daftar akun (file CSV, tidak ikut git)
+
+| File | Isi |
+|---|---|
+| `akun-admin-cabang.csv` | Admin tiap cabang `admin.<kode>` (dari `seed:cabang`) |
+| `akun-finance.csv` | 5 akun finance pusat `finance1` … `finance5` (nama FINANCE 1–5; ubah ke nama orangnya di Pengaturan) |
+| `akun-checker.csv` | Checker tiap cabang `checker.<kode>` (135 cabang, termasuk PUSAT) |
+| `akun-demo.csv` | Akun demo `demo.cengkareng` |
+
+Semua file `akun-*.csv` diabaikan git dan berisi PIN; simpan di tempat aman. Akun checker baru bisa
+dibuat admin cabang di *Pengaturan → Tambah petugas* (peran *Checker emas*), akun finance oleh admin pusat.
 
 ### Cabang Raja Emas (impor massal)
 
@@ -289,6 +329,27 @@ Uji (Opus 5.5, 12 foto sintetis LCD 0,001 g dari samping, sudut sedang & tajam):
 (dibulatkan 2 desimal, titik desimal terlewat), pembaca baru 12/12 dua kali berturut-turut.
 4. Mode menimbang berhenti otomatis setelah 5 menit.
 
+### 5.4b Timbangan air (Alfa Mirage / Matsuhaku TWS-153)
+
+Timbangan air (density meter) mengukur **massa jenis** emas: ditimbang di udara lalu di dalam air.
+Hasilnya kadar Au % (dari alat, atau dihitung dari massa jenis) sebagai pembanding atau pengganti XRF.
+
+1. **Kabel RS232** ke adaptor USB-serial **kedua** di Orange Pi. Atur di `/edge` → *Atur* → *Timbangan air*:
+   alat (Alfa Mirage / Matsuhaku TWS-153 / deteksi otomatis), port (`auto` = adaptor kedua), baud, paritas.
+2. Edge (`apps/agent/src/airscale.js`) mengumpulkan baris yang datang bersamaan (jeda < 0,8 dtk) menjadi
+   satu pengukuran dan mengenali isinya: massa jenis (`SG 15.62`, `D=15.620`, `15.62 g/cm3`), kadar
+   (`Au 75.20%`, `Purity: 75.2 %`), karat (`18.0K`), berat (`In Air 5.123 g`, `In Water 4.795 g`, `W1`/`W2`).
+   Format kedua alat tidak dipublikasikan — cek **Data mentah dari timbangan air** di `/edge` pada alat asli.
+3. Server menyimpan hasil terakhir per counter dan menyiarkannya (`air_live`). Di kartu **Timbangan air**
+   konsol, CS menekan **Catat sebagai pengukuran #N** untuk item terpilih. Satu hasil alat hanya bisa
+   dicatat sekali; ukur ulang untuk pengukuran berikutnya (maks. 10 per item per fase).
+4. Tanpa kabel: **Isi manual** — berat di udara + di air, atau massa jenis, atau kadar Au % yang tampil di alat.
+5. Tablet pelanggan menampilkan setiap pengukuran (kadar, massa jenis, karat) di kartu keempat layar pemeriksaan.
+
+Bila alat hanya mengirim massa jenis: `kadar = (1/ρ − 1/10,0) / (1/19,32 − 1/10,0)` (emas 19,32 g/cm³,
+sisa paduan Ag/Cu ≈ 10,0 g/cm³). Massa jenis dari dua berat: `ρ = berat udara × 0,997 / (berat udara − berat air)`.
+Batu atau barang berongga membuat hasil salah — karena itu CS yang memilih pengukuran untuk harga.
+
 ### 5.5 Uji kadar XRF (PEDX → PDF → server)
 
 1. Petugas menembak XRF di beberapa titik (standar: **3 titik** untuk cek awal, **2 titik** untuk
@@ -357,15 +418,28 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
    *Setuju* atau *Tidak jadi* (transaksi batal).
 2. **Validasi**: emas ditimbang dan diuji ulang. Harga final dihitung dari hasil validasi.
    Tabel menampilkan "awal → validasi" beserta selisihnya.
-3. **Tinjau (BAST)**: pelanggan memilih bank, mengetik nomor rekening dengan keypad di layar,
-   membubuhkan tanda tangan di layar, dan mencentang pernyataan. Rekening selalu **atas nama
-   penjual sesuai KTP**. Server menyimpan tanda tangan (PNG), mengunci total, dan mengubah
+3. **Tinjau (BAST)**: pelanggan memilih **cara menerima pembayaran**:
+   - **Transfer ke rekening** — pilih bank, ketik nomor rekening dengan keypad di layar. Rekening selalu
+     **atas nama penjual sesuai KTP**.
+   - **Tunai (cash)** — tanpa rekening; uang diserahkan CS di counter.
+
+   Lalu pelanggan membubuhkan tanda tangan dan mencentang pernyataan (teksnya menyesuaikan cara bayar).
+   Server menyimpan tanda tangan (PNG), mengunci total, menyimpan `pembayaran.metode`, dan mengubah
    status menjadi *menunggu pembayaran* dalam satu transaksi database.
 
 ### 5.7 Pembayaran & tanda terima (tahap akhir)
 
-1. Setelah BAST, konsol CS menampilkan total dan rekening (tombol salin). CS mentransfer lalu
-   mengunggah **bukti transfer** (JPG/PNG/PDF). Status → `dibayar`.
+1. Setelah BAST:
+   - **Transfer** → transaksi masuk ke **Finance pusat** (`/finance`). Petugas finance melihat total dan
+     rekening (tombol salin), mentransfer, lalu mengunggah **bukti transfer** (JPG/PNG/PDF). Konsol CS
+     menampilkan *Diteruskan ke Finance pusat* (admin cabang tetap bisa mengunggah sebagai cadangan).
+   - **Tunai** → CS menyerahkan uang lalu menekan *Uang tunai sudah diserahkan* (foto serah terima opsional).
+
+   Status → `dibayar`. Server mencatat **siapa yang membayar** (`transactions.paid_by`, `paid_by_nama`).
+   Halaman Finance menampilkan kolom *Dibayar oleh*, **rekap per petugas finance** (jumlah transaksi, total,
+   hari ini, terakhir), dan filter per petugas. Pembayaran yang salah (transfer gagal, salah bukti) bisa
+   **dibatalkan** finance dengan alasan selama penjual belum menandatangani tanda terima; status kembali
+   ke *menunggu pembayaran*, pencatat pembayaran dihapus, dan kejadiannya tercatat di audit log.
 2. Tablet menampilkan bukti transfer dan meminta pelanggan mengecek mutasi rekeningnya.
    Selama menunggu, pelanggan bisa memberi **rating ★1–5 + komentar**.
 3. **Tahap akhir:** pelanggan mencentang "dana sudah saya terima" dan **menandatangani tanda
@@ -397,34 +471,80 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 
 ### 5.9 Dokumen dan arsip
 
-1. Tablet menampilkan **QR nota** dan **QR laporan XRF per item**. Link berbentuk
-   `/<jenis>/<id>.<tanda HMAC>`, tidak bisa ditebak, dan bisa dicetak/disimpan sebagai PDF dari browser.
+1. Setelah selesai, tablet menampilkan kartu **Dokumen transaksi**: nota, surat-surat, dan laporan XRF
+   per item, masing-masing dengan QR **dan tombol *Lihat*** yang membuka dokumen langsung di tablet.
+   Link berbentuk `/<jenis>/<id>.<tanda HMAC>`, tidak bisa ditebak. Setiap dokumen punya tombol
+   **Cetak / simpan PDF**; konsol punya tombol *Cetak laporan XRF item N* dan *Cetak nota*
+   (membuka `…?print=1` yang langsung memunculkan dialog cetak).
+   Surat kepemilikan mencatat **No. HP** dan **umur** pelanggan (dari tanggal lahir saat menandatangani).
 2. Laporan XRF memuat kadar rata-rata, golongan karat, hasil per titik per unsur, metode,
    foto emas, foto timbangan saat berat ditetapkan, dan tautan PDF asli mesin XRF.
-3. Setelah transfer dikirim, CS menekan **Tandai sudah ditransfer** → status *lunas*.
+3. Status *lunas* hanya setelah pelanggan menandatangani tanda terima (tahap akhir).
 4. **Linimasa "Yang terjadi pada emas Anda"** di tablet dibangun dari `audit_log`: setiap foto,
    penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
 5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
+
+### 5.10 Checker emas & label termal
+
+`/checker` (peran `checker`, juga admin) menampilkan emas yang sudah dibeli cabang (transaksi jual dengan
+nota) per item: berat bersih, kadar & karat **sesuai pengukuran yang dipakai untuk harga**, status label.
+Checker memilih satu atau beberapa item lalu **Cetak label**: halaman dicetak selebar **58 mm** (printer
+termal yang terpasang di PC, cetak dari browser). Isi label: cabang, no. transaksi, tanggal, item & kode
+laporan, jenis, nama/produk LM, berat bersih, kadar Au, karat, berat kotor, non-emas, kondisi, petugas,
+dan QR ke laporan XRF. Item yang sudah dicetak ditandai (`items.label_printed_at`, audit `item.label`).
 
 ## 6. Alur kerja di counter (8 tahap)
 
 | Tahap | CS (konsol) | Pelanggan (tablet) |
 |---|---|---|
 | Sebelum mulai | Foto KTP (kamera baki / kamera perangkat / unggah) → nama, NIK, tgl lahir **terisi otomatis** → **verifikasi Dukcapil** | – |
-| 1 Selamat datang | Tambah item | Sapaan + survei (sumber, kepemilikan, jumlah barang) |
-| 2 Cek emas | Per item: foto, timbang, upload PDF XRF (3 titik) | Kamera live, angka timbangan, hasil XRF per titik |
-| 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* |
-| 4 Validasi emas | Timbang ulang + PDF XRF validasi (2 titik) | Perbandingan awal → validasi |
-| 5 Tinjau | Menunggu | BAST, bank, nomor rekening, **TTD BAST** |
-| 6 Pembayaran | Transfer, lalu **unggah bukti transfer** | Status transfer + **rating ★1–5** |
-| 7 Tanda terima | Menunggu | Lihat bukti, cek rekening, **TTD digital tanda terima dana (tahap akhir)** |
-| 8 Selesai | Kirim WhatsApp (otomatis/manual), tutup counter | QR nota + QR laporan XRF |
+| 1 Selamat datang | Tambah item | Sapaan + nama CS yang melayani + survei (kepemilikan, jumlah barang, sumber) + *Mulai pemeriksaan* |
+| 2 Cek emas | Per item: foto, timbang, XRF (3 titik), timbangan air (opsional), **pilih pengukuran untuk harga** | 4 kartu: foto, timbangan, timbangan air, XRF; tabel *Rincian pemeriksaan* |
+| 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* → surat kepemilikan (TTD) |
+| 4 Validasi emas | Timbang ulang + XRF / timbangan air validasi, pilih pengukuran | Perbandingan awal → validasi |
+| 5 Tinjau | Menunggu | BAST, **transfer (bank + rekening) atau tunai**, **TTD BAST** |
+| 6 Pembayaran | Transfer → **Finance pusat**; tunai → CS menyerahkan uang | Status pembayaran + **rating ★1–5** |
+| 7 Tanda terima | Menunggu | Lihat bukti, cek rekening / hitung uang, **TTD digital tanda terima dana (tahap akhir)** |
+| 8 Selesai | Kirim WhatsApp (otomatis/manual), cetak nota/laporan, tutup counter | Dokumen transaksi (QR + *Lihat*) + ulasan Google |
+
+**Tampilan.** Tablet dan konsol memakai desain Figma (*Layar · Tablet pelanggan*, *Layar · Konsol CS*):
+latar gradasi pastel, **app bar kaca ungu mengambang** dengan pil tahap di tengah (mis. *Cek emas · 02 / 08*),
+kartu kaca putih, tombol & chip berbentuk pil dengan gradasi ungu → magenta. Di konsol, menu halaman
+berupa **menu bawah mengambang** (dirender ke `<body>` supaya tidak terjebak `backdrop-filter` app bar),
+dan kartu pemeriksaan disusun 2 × 2 dengan panel gelap sama tinggi.
+
+**Akun demo.** Di tahap cek/validasi, transaksi demo menampilkan bilah *MODE DEMO* dengan tombol
+*Isi otomatis item N* / *Isi semua item* (berat acak 2–12 g, 3/2 titik XRF ±75,4% atau ±99,95% untuk LM).
 
 Status transaksi: `aktif` → `menunggu_pembayaran` (BAST) → `dibayar` (bukti transfer) → `lunas` (TTD tanda terima), atau `batal`.
 Tahap 6–8 berjalan otomatis; CS tidak bisa melompatinya.
 
 Server memeriksa syarat setiap perpindahan tahap; misalnya tidak bisa ke *Persetujuan* jika ada
-item tanpa berat atau tanpa hasil XRF, dan tidak bisa ke *Validasi* sebelum pelanggan setuju.
+item tanpa berat, tanpa hasil XRF/timbangan air, atau pengukuran pilihannya sudah dihapus, dan tidak
+bisa ke *Validasi* sebelum pelanggan setuju.
+
+## 6a. Alur beli LM Raja Emas
+
+Jenis transaksi **Beli LM Raja Emas** (`jenis = 'beli'`) dipilih saat membuat transaksi. Identitas tetap
+KTP + Dukcapil. Tahapnya sendiri (6 tahap):
+
+| Tahap | CS (konsol) | Pelanggan (tablet) |
+|---|---|---|
+| 1 Selamat datang | Pilih produk & jumlah keping | Sapaan + survei sumber |
+| 2 Pilih produk | Isi/scan **nomor seri tiap keping** (Enter pindah ke keping berikutnya) | Daftar keping, nomor seri, harga, total (langsung) |
+| 3 Persetujuan | Menunggu | Pilih **Tunai / Transfer bank**, baca **Surat Persetujuan Pembelian Logam Mulia** (SPB), TTD |
+| 4 Pembayaran | Catat pembayaran: tunai (uang diterima → kembalian) atau transfer (bukti wajib) | Instruksi bayar + rating |
+| 5 Serah terima | Serahkan logam mulia | Cocokkan nomor seri di kemasan, centang, **TTD serah terima** |
+| 6 Selesai | Kirim WhatsApp, tutup counter | Nota penjualan (dengan nomor seri) |
+
+- **Harga** dari Google Sheet harga LM (kolom *Sell price*, per keping; hanya SKU `LMB-01` … `LMB-1000`).
+  Diambil tiap 5 menit (`src/hargajual.ts`), salinan terakhir di tabel `harga_jual_api`, dan **dibekukan ke
+  transaksi** saat dimulai (`transactions.harga_jual`). Kolom *Buyback price* di sheet tidak dipakai —
+  harga beli emas tetap dari api-harga.
+- **Nomor seri** wajib, huruf besar, 3–40 karakter, dan **unik di semua penjualan yang tidak batal**
+  (indeks unik `beli_items(serial) WHERE aktif`). Transaksi batal melepas nomor serinya. Nomor seri dan
+  daftar keping terkunci setelah tahap Persetujuan.
+- Jenis bisa diganti dari/ke *beli* hanya di tahap sambutan sebelum ada item.
 
 ## 7. Aturan bisnis: berat, kadar, karat, harga
 
@@ -439,7 +559,8 @@ Semua rumus ada di `packages/shared/src/index.ts` dan dipakai bersama oleh serve
 | Harga per gram | dari **daftar harga resmi** (tabel *Harga per Karat*, wilayah cabang) untuk kelas itu |
 | Logam mulia | item berjenis *Logam mulia* dengan kadar ≥ 99,5%: CS memilih produk (LM Antam Baru / Lama / Non Sertif), harga per gram dari tabel *Harga Kami Beli*. Tanpa pilihan produk belum ada harga. Kadar < 99,5% → dihargai seperti perhiasan |
 | Nilai item | `berat bersih × harga per gram`, dibulatkan ke rupiah |
-| Fase final | hasil **validasi** jika sudah ada berat & XRF, selain itu hasil cek awal |
+| **Kadar untuk harga** | dipilih CS per item per fase di kartu *Kadar untuk harga*: **rata-rata XRF** (bawaan), **satu titik XRF**, atau **satu hasil timbangan air**. Pilihan terkunci setelah pelanggan menyetujui fase itu; bila pengukuran pilihan dihapus, kembali ke rata-rata XRF. Tablet, surat (`kadar_dari`), nota, label checker, dan API CRM memakai kadar pilihan ini |
+| Fase final | hasil **validasi** jika sudah ada berat dan XRF/timbangan air, selain itu hasil cek awal |
 
 **Sumber harga: `api-harga.rajaemasindonesia.co.id`** (sheet harga pusat). Server mengambilnya tiap
 5 menit (`src/harga.ts`), menyimpan salinan terakhir yang berhasil di tabel `harga_api`, dan memakai
@@ -522,10 +643,11 @@ counter cabang dari website, tanpa membuka Orange Pi:
 | Status | Online/offline tiap counter, host, versi, lama menyala, status tiap kamera, alat XRF + pembacaan terakhir, sedang melayani / uji kamera |
 | **Pratinjau** | Gambar kamera edge langsung di panel (kamera dinyalakan ±90 dtk, diperpanjang selama pratinjau terbuka) |
 | **Uji kamera** | Menyalakan/mematikan Uji kamera 5 menit di edge |
-| **Atur** | Sumber tiap kamera (Mati / Tapo RTSP / webcam USB yang terdeteksi di edge), gambar/detik, lebar, alat XRF (USB / Wi-Fi + IP / tidak dipakai). Dikirim ke edge, edge menjalankan ulang ±5 dtk. Password RTSP disamarkan di tampilan. Alamat server & token tidak bisa diubah dari panel |
+| **Atur** | Sumber tiap kamera (Mati / Tapo RTSP / webcam USB yang terdeteksi di edge), gambar/detik, lebar, alat XRF (USB / Wi-Fi + IP / tidak dipakai), **timbangan RS232** dan **timbangan air RS232** (alat, port, baud, paritas — keduanya tidak boleh di port yang sama). Dikirim ke edge, edge menjalankan ulang ±5 dtk. Password RTSP disamarkan di tampilan. Alamat server & token tidak bisa diubah dari panel |
 | **Jalankan ulang** | Menjalankan ulang layanan edge |
 | **Pasang edge** | Link pemasangan + QR + perintah Linux untuk counter itu; plus perintah install Orange Pi dari GitHub |
 
+Timbangan air butuh edge Linux **1.2.0+** ([rilis `edge-v1.2.0`](https://github.com/syuhadahanif13/monitor-cs/releases/tag/edge-v1.2.0)).
 Status rinci dan pengaturan dari panel butuh aplikasi edge Linux **1.1+** (edge melaporkan status tiap
 5 detik lewat koneksi WebSocket yang sudah ada). Tablet edge Android dan edge Linux lama tampil
 online/offline saja. Setiap perintah dari panel dicatat di audit log (`edge.config`, `edge.test`,
@@ -643,6 +765,8 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `WA_PHONE_NUMBER_ID` | – | Nomor pengirim (kosong = nomor utama yang tersambung di api.co.id) |
 | `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_API_CO_ID_KEY` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
+| `HARGA_API_URL` | – | Harga beli emas (default `https://api-harga.rajaemasindonesia.co.id`; kosong = harga manual) |
+| `HARGA_JUAL_CSV_URL` | – | Google Sheet harga jual LM Raja Emas (CSV terbit). Default sheet resmi; kosong = fitur beli tidak punya harga |
 
 Nama `AI_*` sengaja tidak memakai `ANTHROPIC_*`, supaya variabel Anthropic yang sudah ada di
 mesin tidak menimpa konfigurasi aplikasi.
@@ -656,7 +780,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | Metode | Path | Keterangan |
 |---|---|---|
 | GET | `/api/health` | Cek server |
-| POST | `/api/login` | `{username, pin}` → `{token}` (username atau email CRM) |
+| POST | `/api/login` | `{username, pin}` → `{token, role}` (username atau email CRM); web mengarahkan finance → `/finance`, checker → `/checker` |
 | GET | `/api/public/laporan/:slug` | Data laporan XRF (link bertanda tangan) |
 | GET | `/api/public/nota/:slug` | Data nota (hanya transaksi menunggu pembayaran / lunas) |
 
@@ -675,7 +799,11 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/tablet/pair` | `{counterId}` (cabang mana pun) → `{displayToken, counter, branch}`; tablet jadi milik akun, tablet lama akun / tablet lain di counter itu dilepas; dicatat `tablet.pair` |
 | GET | `/api/staff/tablet` | Tablet milik akun `{tablet: {counterId, counter, branchId, branch}, diLuarCabang, token?}`. `token` = sesi baru bila cabang tablet ≠ cabang sesi (hak CS di luar cabang akun) |
 | GET | `/api/transactions` | 100 transaksi terakhir cabang |
-| POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp}}` |
+| POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp,tglLahir}, ktpRef, idvRef?, jenis}` (`jenis`: `jual`/`beli`/`tukar`; akun demo tanpa `ktpRef`) |
+| POST | `/api/tx/:id/jenis` | `{jenis}` ubah jenis (dari/ke `beli` hanya di tahap sambutan tanpa item) |
+| POST | `/api/tx/:id/beli` | Beli: `{sku, jumlah}` tambah keping (harga dari daftar yang dibekukan) |
+| PATCH | `/api/beli/:id` | Beli: `{serial}` nomor seri keping (ditolak bila sudah terjual) |
+| DELETE | `/api/beli/:id` | Beli: hapus keping (sebelum persetujuan) |
 | POST | `/api/counters/:cid/close` | Kosongkan counter setelah selesai/batal |
 | POST | `/api/counters/:cid/weighing` | `{on}` mulai/berhenti membaca timbangan |
 | GET | `/api/tx/:id` | Detail transaksi |
@@ -688,12 +816,15 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/items/:id/photo` | `{phase}` foto dari kamera baki, atau `{phase, image}` dari kamera perangkat/unggah |
 | POST | `/api/items/:id/xrf-pdf` | `{phase, fileName, pdf(base64)}` upload & baca PDF PEDX |
 | POST | `/api/xrf/:mid/exclude` | `{alasan}` batalkan satu titik XRF |
+| POST | `/api/items/:id/air` | Timbangan air: `{phase, from:'device'}` (hasil alat terakhir) atau `{phase, from:'manual', beratUdara?, beratAir?, densitas?, kadar?}`; `{phase, hapus: id}` batalkan satu hasil |
+| POST | `/api/items/:id/acuan` | `{phase, sumber:'rata'|'xrf'|'air', id?}` pilih pengukuran untuk harga |
+| POST | `/api/items/:id/demo-fill` | Akun demo, transaksi demo: `{phase}` isi berat + titik XRF otomatis |
 | POST | `/api/counters/:cid/preview` | `{on}` nyalakan kamera sementara (foto KTP) |
 | POST | `/api/counters/:cid/ktp` | `{fromCamera}` atau `{image}` → simpan foto KTP + OCR (nama, NIK, tgl lahir) |
 | POST | `/api/counters/:cid/ktp-verify` | `{ktpRef, nik, nama, tglLahir}` → verifikasi Dukcapil (pelanggan terverifikasi tidak dipanggil ulang) |
 | GET | `/api/customers/:nik` | Data pelanggan terdaftar (untuk isi otomatis & lewati verifikasi) |
 | GET | `/api/tx/:id/ktp` | Foto KTP (privat) |
-| POST | `/api/tx/:id/paid` | `{bukti}` unggah bukti transfer → tahap Tanda terima |
+| POST | `/api/tx/:id/paid` | Jual: `{bukti}` (wajib untuk transfer, opsional untuk tunai). Beli: `{metode, bukti?, diterima?}` → tahap Tanda terima; mencatat pembayar |
 | POST | `/api/tx/:id/whatsapp` | Kirim nota & laporan lewat gateway WhatsApp |
 
 **Khusus admin**
@@ -703,7 +834,23 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | PUT | `/api/branch/harga` | `{hargaMurni}` harga emas murni per gram |
 | GET | `/api/admin/overview` | Ringkasan hari ini, counter (+ token edge), petugas |
 | POST | `/api/admin/counters` | `{nama}` tambah counter |
-| POST | `/api/admin/staff` | `{nama, username, pin, role}` tambah petugas |
+| POST | `/api/admin/staff` | `{nama, username, pin, role}` tambah petugas (`cs`, `admin`, `checker`; `finance` hanya admin pusat) |
+
+**Finance pusat** (peran `finance` / `superadmin`)
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/finance/tx` | `?status=&branch=&q=&demo=&oleh=` → `{ringkasan, rekap (per petugas finance), rows}` transaksi jual menunggu bayar / dibayar / lunas |
+| GET | `/api/finance/branches` | Semua cabang |
+| POST | `/api/finance/tx/:id/paid` | `{bukti}` tandai dibayar (bukti wajib untuk transfer) |
+| POST | `/api/finance/tx/:id/batal-bayar` | `{alasan}` kembalikan ke menunggu pembayaran (sebelum TTD tanda terima) |
+
+**Checker** (peran `checker` / admin)
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/checker/items` | `?q=` 60 transaksi jual terakhir cabang beserta item & `labelPrintedAt` |
+| POST | `/api/checker/printed` | `{itemIds}` tandai label sudah dicetak |
 
 **Tablet pelanggan** (tanpa login, dikenali dari token counter)
 
@@ -711,8 +858,8 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 |---|---|---|
 | GET | `/api/display/:token/info` | `{counter, branch, cs}`; 404 bila tablet dilepas, akun CS nonaktif, atau counter dihapus (tablet kembali ke layar masuk) |
 | POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
-| POST | `/api/display/:token/approve` | `{setuju}` |
-| POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` (TTD BAST) |
+| POST | `/api/display/:token/approve` | Jual: `{setuju, kepemilikan, pernyataan, signature}` (surat kepemilikan). Beli: `{setuju, metode, pernyataan, signature}` (surat pembelian) |
+| POST | `/api/display/:token/finalize` | `{metode:'transfer'|'tunai', bank?, norek?, signature(PNG dataURL), setuju}` (TTD BAST) |
 | POST | `/api/display/:token/rating` | `{rating 1–5, comment}` |
 | POST | `/api/display/:token/receipt` | `{signature, konfirmasi}` — TTD tanda terima, tahap akhir |
 
@@ -752,6 +899,11 @@ spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/op
 | `scale` | server → klien | `{reading:{value, stable, at}, weighing}` |
 | `agent` | server → klien | `{online}` status edge counter |
 | `xrf_processing` | server → klien | `{itemId, phase, on}` PDF sedang dibaca |
+| `scale_device` | edge → server | Berat dari timbangan RS232 |
+| `scale_live` | server → klien | Berat RS232 terkini (di bingkai kamera timbangan) |
+| `air_device` | edge → server | `{reading:{densitas, kadar, karat, beratUdara, beratAir, alat, raw}}` satu pengukuran timbangan air |
+| `air_live` | server → klien | Pengukuran timbangan air terakhir counter itu |
+| `edge_status` / `edge_config` / `edge_test` / `edge_restart` | edge ↔ server | Panel `/edge` (status tiap 5 dtk, pengaturan termasuk `scale` & `airScale`) |
 
 ## 14. Database
 
@@ -761,17 +913,22 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 |---|---|
 | `branches` | Cabang, alamat, harga emas murni per gram |
 | `counters` | Counter per cabang, `display_token` (tablet), `agent_token` (edge), transaksi aktif |
-| `staff` | Petugas, peran (`cs`/`admin`), hash PIN |
+| `staff` | Petugas, peran (`cs`/`admin`/`superadmin`/`finance`/`checker`), hash PIN, `demo` |
 | `tablets` | Tablet pelanggan milik akun CS: `token`, `staff_id` (unik), `counter_id` (unik), waktu pasang |
 | `transactions` | Nomor `RE/<tahun>/<urut>`, tahap, status, data pelanggan, survei, harga terkunci, rekening, tanda tangan, total |
-| `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto — untuk fase awal & validasi |
+| `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto, **hasil timbangan air** (`awal_air`/`val_air`, daftar JSON), **pengukuran pilihan untuk harga** (`awal_acuan`/`val_acuan`), `label_printed_at` — untuk fase awal & validasi |
+| `beli_items` | Beli LM: satu baris per keping — SKU, nama, berat, harga, **nomor seri** (unik bila `aktif`) |
+| `harga_api` / `harga_jual_api` | Salinan terakhir harga beli (api-harga) / harga jual LM (Google Sheet) |
+| `documents` | Surat bertanda tangan: `kepemilikan` (SKK), `persetujuan` (SPT), `pembelian` (SPB) + hash isi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
 | `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
 | `idv_checks` | Riwayat setiap panggilan verifikasi Dukcapil (hasil, nomor referensi, alasan tolak) |
 | `customers` | Data pelanggan per NIK: nama, tgl lahir, HP, status & referensi verifikasi, jumlah transaksi |
 
 Kolom tambahan di `transactions`: `ktp_path` (privat), `idv`, `rating`, `rating_comment`,
-`paid_proof_path` (bukti transfer), `receipt_signature_path` (TTD tanda terima), `received_at`, `wa_sent_at`.
+`paid_proof_path` (bukti transfer), `receipt_signature_path` (TTD tanda terima), `received_at`, `wa_sent_at`,
+`jenis`, `harga_tabel`, `harga_jual` (beli), `pembayaran` (`{metode: tunai|transfer, diterima?}`), `demo`,
+`paid_by` / `paid_by_nama` (petugas yang mencatat pembayaran).
 | `doc_sequences` | Penomoran transaksi per tahun |
 
 Status transaksi: `aktif` → `menunggu_pembayaran` → `dibayar` → `lunas`, atau `batal`.
@@ -784,9 +941,9 @@ apps/
     data/cabang-rajaemas.json   132 outlet Raja Emas (untuk `seed:cabang`)
     crm-api/                    Spesifikasi OpenAPI API CRM
   web/             Vite + React
-    src/pages/admin/     Login, Konsol, Riwayat, Pengaturan, Kamera
-    src/pages/customer/  Tablet, TabletMasuk (login CS & pilih counter), Laporan, Nota, Dokumen, Home
-  agent/           Edge Node.js + ffmpeg (laptop / mini PC / SBC)
+    src/pages/admin/     Login, Konsol (+ Beli, AirScale), Riwayat, Pengaturan, Kamera, Edge, Finance, Checker
+    src/pages/customer/  Tablet (+ TabletBeli), TabletMasuk (login CS & pilih counter), Laporan, Nota, Dokumen, Home
+  agent/           Edge Node.js + ffmpeg (laptop / mini PC / SBC): kamera, XRF, timbangan & timbangan air RS232
   edge-android/    Edge Android (Kotlin) untuk tablet kamera/XRF
   customer-android/ Aplikasi Android tablet pelanggan (Capacitor)
   edge-linux-app/  Aplikasi edge Linux native (Tauri) + paket .deb (layanan edge + Node.js)
@@ -934,7 +1091,14 @@ Yang sudah diuji selama pengembangan:
 - Foto emas dari kamera perangkat/unggah tersimpan dan tampil di tablet & laporan.
 - Server tetap hidup saat koneksi database menganggur terputus.
 
-Belum diuji: kamera Tapo asli, PDF asli PEDX, tablet Android fisik, OCR KTP dengan foto KTP asli
+- Beli LM (lewat API & browser): harga dari sheet, nomor seri ganda ditolak (dalam transaksi & antar
+  transaksi), terkunci setelah persetujuan, tunai dengan kembalian, transfer tanpa bukti ditolak, dokumen terverifikasi.
+- Timbangan air: hasil alat lewat WebSocket agent tiruan, hasil yang sama tidak bisa dicatat dua kali,
+  input manual (berat/massa jenis/kadar), pilihan pengukuran mengubah kelas harga, terkunci setelah persetujuan.
+- Finance & checker: akses per peran, bayar/batal bayar, rekap per petugas, tandai label tercetak.
+- Akun demo: transaksi tanpa KTP, isi otomatis ditolak untuk akun biasa.
+
+Belum diuji: kamera Tapo asli, timbangan air & timbangan RS232 asli, printer termal asli, PDF asli PEDX, tablet Android fisik, OCR KTP dengan foto KTP asli
 (KTP palsu ditolak "Card Pattern Not Detected"), dan kamera perangkat di browser biasa (browser
 pane pengujian memblokir kamera).
 
@@ -957,5 +1121,8 @@ pane pengujian memblokir kamera).
 - Admin belum bisa mengelola banyak cabang dari pusat (cabang dibuat lewat `seed.ts`/database).
 - Video dikirim sebagai JPEG ±1 fps melalui server. Untuk video lebih lancar, edge (mini PC/tablet)
   bisa menyalurkan video langsung ke tablet lewat LAN (mis. WebRTC dengan go2rtc).
-- Bukti transfer pembayaran belum diunggah di sistem.
+- Format data Alfa Mirage / Matsuhaku TWS-153 dan Fujitsu FSR-B1200 belum diuji pada alat asli; parser
+  mengenali format umum — cek data mentah di `/edge` lalu setel parser bila perlu.
+- Rekening resmi Raja Emas untuk pembelian LM via transfer belum ditampilkan di tablet (pelanggan diarahkan petugas).
+- Tombol *Transaksi baru* di judul halaman konsol (desain Figma) belum dibuat.
 - Parser PDF perlu disetel dengan PDF asli PEDX.

@@ -1317,3 +1317,47 @@ body:has(.appnav) .toast { bottom: calc(110px + env(safe-area-inset-bottom)); }
   body:has(.appnav) .topbar .brand img { width: 120px; height: 26px; }
   body:has(.appnav) .topbar .where-branch { display: none; }
 }
+
+/* =====================================================================
+   Glassmorphism: app bar (tablet & konsol) dan menu bawah. Kaca ungu yang
+   lebih pekat dan jenuh, blur kuat, tepi & kilau terang di atas, bayangan
+   dalam. Latar diberi bola warna lembut supaya efek kaca terlihat, dan bar
+   tablet ikut menempel di atas (sticky) agar isi lewat di bawah kaca.
+   ===================================================================== */
+:root {
+  --glass-bar: linear-gradient(135deg, rgba(120, 67, 157, .62) 0%, rgba(74, 32, 99, .72) 55%, rgba(162, 46, 163, .5) 100%);
+  --glass-border: rgba(255, 255, 255, .38);
+  --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -1px 0 rgba(255, 255, 255, .08), 0 10px 30px rgba(58, 27, 71, .28), 0 2px 6px rgba(58, 27, 71, .12);
+  --glass-blur: blur(22px) saturate(180%);
+  --page-orbs:
+    radial-gradient(38rem 28rem at 8% 0%, rgba(162, 46, 163, .22), transparent 70%),
+    radial-gradient(34rem 26rem at 95% 12%, rgba(120, 67, 157, .26), transparent 70%),
+    radial-gradient(40rem 30rem at 70% 100%, rgba(106, 124, 232, .2), transparent 70%),
+    linear-gradient(135.8deg, #e2d8f7 8.7%, #f1e5f6 39.1%, #f7dfea 60.9%, #dadef8 81.2%);
+}
+.display, html:has(.appnav), body:has(.appnav) { background: var(--page-orbs) fixed, var(--c-page); }
+
+.display .topbar,
+body:has(.appnav) .topbar,
+nav.appnav.appnav {
+  background: var(--glass-bar);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+}
+/* soft light sheen across the top of the glass */
+.display .topbar, body:has(.appnav) .topbar { position: sticky; top: var(--s3); z-index: 32; overflow: visible; }
+.display .topbar::before, body:has(.appnav) .topbar::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .04) 45%, transparent 60%);
+}
+.display .topbar > *, body:has(.appnav) .topbar > * { position: relative; }
+.display .topbar .step-pill, body:has(.appnav) .topbar .step-pill {
+  background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.display .topbar .where small, .display .topbar .who > span:first-child { color: rgba(255, 255, 255, .85); }
+nav.appnav.appnav { box-shadow: var(--glass-shadow); }
+nav.appnav.appnav .appnav-item { color: rgba(255, 255, 255, .8); }
+nav.appnav.appnav .appnav-item.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 6px 14px rgba(162, 46, 163, .35); }
+:root { --glass-bar: linear-gradient(120deg, rgba(104, 52, 146, .74) 0%, rgba(62, 26, 86, .8) 50%, rgba(150, 40, 152, .66) 100%); }

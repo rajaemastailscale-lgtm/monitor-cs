@@ -6,6 +6,9 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
   Tapo (RTSP), webcam USB (`v4l2:/dev/video0`), ~1 gambar/detik per kamera.
 - **Timbangan RS232** (mis. Fujitsu FSR-B1200, lewat adaptor USB-serial) → server: berat langsung
   dari kabel data, dipakai lebih dulu dari pembacaan kamera (README utama 5.4a).
+- **Timbangan air RS232** (Alfa Mirage / Matsuhaku TWS-153, adaptor USB-serial **kedua**) → server:
+  setiap pengukuran (massa jenis, kadar Au %, karat, berat di udara/air) tampil di konsol & tablet
+  (README utama 5.4b). Butuh edge **1.2.0+**.
 - **Alat XRF TrueX** → server: tarik database hasil ukur alat lewat **ADB** (kabel USB atau
   Wi-Fi), buka (SQLCipher v3), kirim setiap pembacaan baru + fotonya ke
   `POST /api/agent/xrf-readings`. Server hanya menerima data alat dari edge.
@@ -123,6 +126,10 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `scale.port` | `auto`, `/dev/ttyUSB0` | Port serial; `auto` = adaptor USB-serial pertama |
 | `scale.baud`, `scale.parity` | `9600`, `none` | Samakan dengan menu komunikasi timbangan (`none` = 8N1, `even`, `odd`) |
 | `scale.poll` | `P`, `SI` | Perintah minta-berat untuk timbangan yang tidak mengirim otomatis; kosong = tidak dikirim |
+| `airScale.mode` | `rs232` \| `off` | Timbangan air (density meter) lewat kabel data RS232; `off` = tidak dipakai / input manual di konsol |
+| `airScale.alat` | `auto`, `alfa-mirage`, `tws-153` | Jenis alat (format data dikenali otomatis) |
+| `airScale.port` | `auto`, `/dev/ttyUSB1` | `auto` = adaptor USB-serial **kedua** (yang pertama untuk timbangan). Dengan dua adaptor, lebih aman tulis port tetap |
+| `airScale.baud`, `airScale.parity` | `9600`, `none` | Samakan dengan menu komunikasi alat |
 | `statusPort` | `8090` | Aplikasi (localhost) + halaman status di jaringan; `0` = mati. Env `RAJAEMAS_EDGE_PORT` menimpa |
 
 ## Catatan

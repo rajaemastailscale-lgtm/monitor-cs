@@ -309,6 +309,7 @@ Contoh satu kunjungan (dipotong pada item kedua):
         "non_gold_weight_g": 0.2,
         "net_weight_g": 4.98,
         "purity_au_pct": 74.95,
+        "purity_source": "Rata-rata XRF (2 titik)",
         "karat": 17,
         "fine_gold_g": 3.733,
         "price_per_gram": 1499000,
@@ -316,6 +317,10 @@ Contoh satu kunjungan (dipotong pada item kedua):
         "xrf_points": [
           { "au_pct": 75.0, "elements": { "Au": 75.0, "Ag": 12.1, "Cu": 12.9 }, "measured_at": "2026-11-24T03:30:00.000Z" },
           { "au_pct": 74.9, "elements": { "Au": 74.9 }, "measured_at": "2026-11-24T03:31:00.000Z" }
+        ],
+        "water_scale": [
+          { "au_pct": 75.1, "density_g_cm3": 15.6, "weight_in_air_g": 5.18, "weight_in_water_g": 4.849,
+            "purity_from": "device", "source": "rs232", "device": "tws-153", "measured_at": "2026-11-24T03:32:00.000Z" }
         ],
         "tray_photo_url": "https://monitor-cs.rajaemas.cloud/files/…",
         "scale_photo_url": "https://monitor-cs.rajaemas.cloud/files/…"
@@ -333,6 +338,8 @@ Contoh satu kunjungan (dipotong pada item kedua):
     "nota_total": 27461020
   },
   "payout": { "bank": "BCA", "account_last4": "7890", "account_holder": "SITI RAHAYU" },
+  "payment": { "method": "transfer", "cash_received": null, "paid_by": "FINANCE 1" },
+  "purchased_bars": [],
   "rating": 5,
   "rating_comment": "Pelayanan cepat",
   "google_review": { "status": "sudah", "status_label": "Sudah mengulas", "requested_at": "2026-11-24T03:46:00.000Z", "reviewed_at": "2026-11-24T05:10:00.000Z" },
@@ -419,12 +426,14 @@ Setiap item diukur dalam dua tahap:
 - **awal** (`initial`): estimasi yang ditunjukkan ke pelanggan sebelum ia setuju.
 - **validasi** (`validation`): pengukuran ulang sebelum BAST.
 
-`final` adalah tahap yang dipakai untuk harga. Nilainya **validasi** bila validasi sudah punya berat dan titik XRF, selain itu **awal**. Tahap yang dipakai tertulis di `final_phase`.
+`final` adalah tahap yang dipakai untuk harga. Nilainya **validasi** bila validasi sudah punya berat dan titik XRF atau hasil timbangan air, selain itu **awal**. Tahap yang dipakai tertulis di `final_phase`.
 
 | Field | Rumus |
 |---|---|
 | `net_weight_g` | `gross_weight_g − non_gold_weight_g` (tidak kurang dari 0), dibulatkan 3 desimal |
-| `purity_au_pct` | Rata-rata `au_pct` semua titik XRF tahap itu, dibulatkan 2 desimal |
+| `purity_au_pct` | Kadar yang dipakai untuk harga. Bawaan: rata-rata `au_pct` semua titik XRF tahap itu (2 desimal). Petugas bisa memilih **satu titik XRF** atau **satu hasil timbangan air** sebagai gantinya — lihat `purity_source` |
+| `purity_source` | Pengukuran yang dipakai: `Rata-rata XRF (n titik)`, `XRF titik n`, atau `Timbangan air #n` |
+| `water_scale[]` | Hasil timbangan air (density meter Alfa Mirage / Matsuhaku TWS-153): `au_pct`, `density_g_cm3`, berat di udara/air, `purity_from` (`device` = kadar dari alat, `density` = dihitung dari massa jenis), `source` (`rs232` / `manual`) |
 | `karat` | `floor(kadar × 24 ÷ 100)`; kadar ≥ 99% dianggap 24K |
 | `fine_gold_g` | `net_weight_g × purity_au_pct ÷ 100` |
 | `price_class` | Baris daftar harga yang dipakai: kadar ≥ 99,90% → `K24*`, 99,50–99,89% → `K24 (99.5%)`, di bawahnya pita karat dibulatkan ke bawah (`K23` … `K5`). Logam mulia: nama produk (`LM ANTAM BARU`, dst.) |
@@ -444,7 +453,8 @@ Kunjungan lama (sebelum daftar harga resmi dipakai) punya `price_list: null` dan
 
 | Field | Arti |
 |---|---|
-| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback, alur utama aplikasi ini), `beli` = pelanggan membeli emas, `tukar` = tukar tambah. Dipilih petugas saat membuat transaksi dan bisa dikoreksi. Untuk `beli` dan `tukar`, rincian penjualan tetap ada di sistem kasir. |
+| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback), `beli` = pelanggan **membeli LM Raja Emas** di counter (lihat `purchased_bars`), `tukar` = tukar tambah (label). Untuk `beli`, `items` kosong dan `step` berjalan `welcome` → `produk` → `persetujuan` → `pembayaran` → `tanda_terima` → `selesai`. |
+| `purchased_bars[]` | Khusus `beli`: satu entri per keping — `no`, `sku` (`LMB-01` … `LMB-1000`), `name`, `weight_g`, `serial_number` (unik di semua penjualan yang tidak batal), `price` (harga jual per keping, dibekukan saat transaksi dimulai). Total = jumlah `price` = `totals.nota_total` |
 | `google_review.status` | `belum` (belum diminta), `diminta` (link sudah dikirim lewat WA atau ditandai petugas), `sudah` (petugas mengonfirmasi pelanggan sudah mengulas di Google Maps). Konfirmasi dilakukan manual oleh petugas, karena Google tidak memberi tahu siapa yang mengulas. |
 | `rating`, `rating_comment` | Penilaian bintang 1–5 di tablet pelanggan |
 | `ownership` | Isi Surat Keterangan Kepemilikan: `status` (`Milik sendiri` / `Milik keluarga`), `owner_name` dan `relationship` bila milik keluarga, `acquired_from` (`Beli di toko emas`, `Warisan`, `Hadiah / pemberian`, `Mas kawin`, `Lainnya`) |
@@ -456,7 +466,8 @@ Setiap transaksi jual menghasilkan dua dokumen yang ditandatangani pelanggan di 
 | `kind` | Dokumen | Ditandatangani saat |
 |---|---|---|
 | `kepemilikan` | Surat Keterangan Kepemilikan Emas (`SKK/…`) | Pelanggan menyetujui estimasi harga |
-| `persetujuan` | Surat Persetujuan Transaksi Jual Beli Emas (`SPT/…`) | Pelanggan menandatangani BAST dan mengisi rekening |
+| `persetujuan` | Surat Persetujuan Transaksi Jual Beli Emas (`SPT/…`) | Pelanggan menandatangani BAST dan memilih transfer (rekening) atau tunai |
+| `pembelian` | Surat Persetujuan Pembelian Logam Mulia (`SPB/…`) — transaksi `beli` | Pelanggan menyetujui daftar keping + nomor seri dan memilih cara bayar |
 
 `documents[].url` membuka halaman dokumen yang bisa dicetak atau disimpan ke PDF. Isinya adalah salinan beku dari yang ditandatangani. `content_hash` (SHA-256 atas isi dan gambar tanda tangan) ditampilkan juga di halaman dokumen, bersama status **Dokumen asli** bila isi dan tanda tangan masih sama persis. Simpan `number`, `url`, dan `content_hash` di CRM sebagai rujukan.
 
@@ -466,7 +477,10 @@ Setiap transaksi jual menghasilkan dua dokumen yang ditandatangani pelanggan di 
 |---|---|
 | `identity_check.result` | `verified` = cocok dengan data kependudukan. `override` = layanan verifikasi sedang tidak tersedia, dan petugas melanjutkan dengan alasan di `override_reason`. |
 | `identity_check.reused_from_previous_visit` | `true` = pelanggan sudah terverifikasi di kunjungan sebelumnya, sehingga tidak diverifikasi ulang |
-| `payout` | Bank tujuan transfer. Nomor rekening **hanya 4 digit terakhir** (`account_last4`), untuk keamanan. |
+| `payout` | Bank tujuan transfer. Nomor rekening **hanya 4 digit terakhir** (`account_last4`), untuk keamanan. `null` bila penjual dibayar tunai. |
+| `payment.method` | `transfer` atau `tunai` (jual: cara penjual menerima uang; beli: cara pelanggan membayar) |
+| `payment.cash_received` | Beli tunai: uang yang diterima (untuk kembalian), bila dicatat |
+| `payment.paid_by` | Petugas yang mencatat pembayaran: akun finance pusat yang mentransfer, atau CS untuk tunai / pembelian. `null` sebelum dibayar |
 
 ### 7.7 Tautan
 
@@ -630,5 +644,6 @@ Belum ada di versi 1.0. Bila dibutuhkan, hubungi tim Raja Emas.
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.2.0 | 2026-12-01 | Beli LM Raja Emas (`purchased_bars`, dokumen `pembelian`), `payment` (`method`, `cash_received`, `paid_by`), `items[].*.purity_source`, `items[].*.water_scale`; `payout` bisa `null` (tunai) |
 | 1.1.0 | 2026-11-28 | Jenis transaksi (`transaction_type`, filter `type`), ulasan Google (`google_review`, `review`), kepemilikan (`ownership`), dokumen bertanda tangan (`documents`), `stats.visit_count_by_type` |
 | 1.0.0 | 2026-11-28 | Rilis pertama: `/me`, `/branches`, `/customers`, `/customers/{nik}`, `/visits`, `/visits/{id}` |
