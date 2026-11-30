@@ -10,7 +10,7 @@ Semua layar diekspor langsung dari tampilan aplikasi yang berjalan (bukan digamb
 2. Seret satu atau beberapa file `.svg` dari folder ini ke kanvas Figma. Cara lain: menu **File → Place image…**, atau `Ctrl/Cmd + Shift + K`.
 3. Setiap file menjadi satu frame dengan ukuran layar aslinya.
 
-**Font:** layar memakai **Roboto**, yang sudah tersedia di Figma (Google Fonts), jadi tidak perlu dipasang. Bila ada teks yang tampil dengan font lain, pilih teksnya lalu ganti ke Roboto.
+**Font:** aplikasi dan file Figma kini memakai **Nunito** (Google Fonts, tersedia di Figma). SVG di folder ini diekspor sebelum pergantian font dan masih memakai Roboto: setelah impor, pilih teksnya lalu ganti ke Nunito, atau minta ekspor ulang.
 
 **Catatan:** hasil impor berupa layer bebas (*absolute position*), bukan *auto layout* atau komponen. Untuk dijadikan design system, rapikan menjadi komponen di Figma, misalnya tombol, chip, kartu, dan tabel.
 
@@ -72,7 +72,7 @@ Halaman yang panjang diekspor utuh sampai bawah, sehingga tingginya bisa lebih d
 | Emas | `#C9A24A` / gradasi `#E6C770 → #C9A24A` | Aksen, tombol emas, nama pelanggan |
 | Latar | `#FFF7FB` | Latar halaman (`--md-surface`) |
 | Teks redup | `#6F6175` | Keterangan, label kecil |
-| Font | Roboto 400 / 500 / 700 | Semua teks |
+| Font | Nunito 400 / 500 / 600 / 700 / 800 | Semua teks |
 | Ikon | Material Symbols Rounded | Navigasi dan aksi |
 
 Nilai lengkap ada di `apps/web/src/styles.css` (variabel `--md-*`, `--maroon`, `--gold`).

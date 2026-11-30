@@ -13,7 +13,7 @@
   --warn: #b7791f;
   --bad: #b3261e;
   --radius: 16px;
-  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-family: 'Nunito', system-ui, sans-serif;
   color: var(--ink);
   background: var(--ivory);
 }
@@ -281,7 +281,7 @@ textarea.in { font: inherit; }
   --line: var(--md-outline-variant);
   --muted: var(--md-on-surface-variant);
   --ink: var(--md-on-surface);
-  font-family: Roboto, 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-family: 'Nunito', system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
@@ -503,7 +503,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 :root {
   --ios-tint: var(--md-primary);
   --ios-sidebar-w: 260px;
-  --ios-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Roboto, system-ui, sans-serif;
+  --ios-font: 'Nunito', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', system-ui, sans-serif;
 }
 .appnav { font-family: var(--ios-font); }
 @media (min-width: 641px) {
