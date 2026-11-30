@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   ASAL_EMAS_OPTIONS,
   BANK_OPTIONS,
+  DOC_SHORT,
   DOC_TITLE,
   HUBUNGAN_OPTIONS,
   KEPEMILIKAN_OPTIONS,
@@ -17,6 +18,7 @@ import {
   totalTx,
   pernyataanKepemilikan,
   pernyataanPersetujuan,
+  umur,
   type Item,
   type Ownership,
   type Phase,
@@ -26,7 +28,8 @@ import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
 import { TABLET_KEY } from './Home';
 import { CamPanel, ItemTable, Qr, ScaleBadge, TopBar, useToast } from '../../components/ui';
-import { Timeline, XrfReveal } from '../../components/customer';
+import { AirReveal, Timeline, XrfReveal } from '../../components/customer';
+import { BeliApproval, BeliPayment, BeliProduk, BeliReceipt } from './TabletBeli';
 
 /** Customer-facing tablet. Authenticated by the counter's display token in the URL. */
 export default function Tablet() {
@@ -86,6 +89,11 @@ export default function Tablet() {
             <p style={{ color: 'var(--gold-2)' }}>
               {live.ready ? 'Petugas akan memulai pemeriksaan emas Anda.' : 'Menghubungkan…'}
             </p>
+            {where?.cs && (
+              <p style={{ color: '#fff', fontSize: 20, marginTop: 8 }}>
+                Anda dilayani oleh <b>{where.cs}</b>
+              </p>
+            )}
           </div>
           {where && (
             <div className="tablet-where">
@@ -100,12 +108,13 @@ export default function Tablet() {
   return (
     <div className="display">
       <TopBar
+        compact
         step={tx.step}
+        jenis={tx.jenis}
         where={
           <>
-            {tx.branch.nama}
-            <br />
-            {tx.counter.nama}
+            <span>{tx.branch.nama}</span>
+            <small>{tx.counter.nama}</small>
           </>
         }
         right={
@@ -118,6 +127,14 @@ export default function Tablet() {
       <div className="page">
         {tx.status === 'batal' ? (
           <Center title="Transaksi dibatalkan" sub="Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas." />
+        ) : tx.jenis === 'beli' && tx.step === 'produk' ? (
+          <BeliProduk tx={tx} />
+        ) : tx.jenis === 'beli' && tx.step === 'persetujuan' ? (
+          <BeliApproval tx={tx} post={post} SignaturePad={SignaturePad} />
+        ) : tx.jenis === 'beli' && tx.step === 'pembayaran' ? (
+          <BeliPayment tx={tx} rating={<RatingCard tx={tx} post={post} />} />
+        ) : tx.jenis === 'beli' && tx.step === 'tanda_terima' ? (
+          <BeliReceipt tx={tx} post={post} SignaturePad={SignaturePad} rating={<RatingCard tx={tx} post={post} compact />} />
         ) : tx.step === 'welcome' ? (
           <Welcome tx={tx} post={post} />
         ) : tx.step === 'cek' || tx.step === 'validasi' ? (
@@ -156,19 +173,31 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
     post('survey', next);
   };
   const nama = tx.customer.nama.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  const beli = tx.jenis === 'beli';
+  const [siap, setSiap] = useState(false);
   return (
     <div className="welcome">
       <div className="greet">
         <div className="eyebrow">Selamat datang di Raja Emas</div>
         <h1 className="greet-title">Selamat datang,</h1>
         <div className="hero-name">{nama}</div>
+        <div className="served-by">
+          <span className="ms" aria-hidden>
+            support_agent
+          </span>
+          Anda dilayani oleh <b>{tx.staff.nama}</b> · {tx.counter.nama}
+        </div>
         <p className="greet-text">
-          Terima kasih telah mempercayakan emas Anda kepada kami. Seluruh pemeriksaan dilakukan di hadapan Anda dan hasilnya tampil langsung di
-          layar ini.
+          {beli
+            ? 'Terima kasih telah memilih logam mulia Raja Emas. Setiap keping beserta nomor serinya dicatat di hadapan Anda dan tampil langsung di layar ini.'
+            : 'Terima kasih telah mempercayakan emas Anda kepada kami. Seluruh pemeriksaan dilakukan di hadapan Anda dan hasilnya tampil langsung di layar ini.'}
         </p>
-        <div className="eyebrow">Tahapan pemeriksaan</div>
+        <div className="eyebrow">{beli ? 'Tahapan pembelian' : 'Tahapan pemeriksaan'}</div>
         <ol className="steps-list">
-          {['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda'].map((t, i) => (
+          {(beli
+            ? ['Pilih produk & cocokkan nomor seri', 'Persetujuan & pembayaran (tunai / transfer)', 'Serah terima logam mulia']
+            : ['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda']
+          ).map((t, i) => (
             <li key={t}>
               <span className="num">{i + 1}</span>
               {t}
@@ -181,14 +210,7 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
           Mohon dilengkapi <small>ketuk pilihan Anda</small>
         </header>
         <div className="body">
-          <label className="f">Dari mana Anda mengetahui Raja Emas?</label>
-          <div className="chips">
-            {SUMBER_OPTIONS.map((o) => (
-              <button key={o} className={`chip ${s.sumber === o ? 'on' : ''}`} onClick={() => update({ sumber: o })}>
-                {o}
-              </button>
-            ))}
-          </div>
+          {!beli && (<>
           <label className="f">Emas ini milik</label>
           <div className="chips">
             {KEPEMILIKAN_OPTIONS.map((o) => (
@@ -208,6 +230,23 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
             </button>
             <span className="muted">item</span>
           </div>
+          </>)}
+          <label className="f">Dari mana Anda mengetahui Raja Emas?</label>
+          <div className="chips">
+            {SUMBER_OPTIONS.map((o) => (
+              <button key={o} className={`chip ${s.sumber === o ? 'on' : ''}`} onClick={() => update({ sumber: o })}>
+                {o}
+              </button>
+            ))}
+          </div>
+          <button className="btn gold lg block" style={{ marginTop: 8 }} disabled={siap} onClick={() => (post('survey', s), setSiap(true))}>
+            {siap ? `✓ Terima kasih — petugas segera ${beli ? 'menyiapkan logam mulia Anda' : 'memulai pemeriksaan'}` : beli ? 'Siap memilih logam mulia' : 'Mulai pemeriksaan'}
+            {!siap && (
+              <span className="ms" aria-hidden>
+                arrow_forward
+              </span>
+            )}
+          </button>
         </div>
       </div>
     </div>
@@ -234,11 +273,8 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
       {phase === 'validasi' && (
         <p className="muted">Petugas menimbang dan menguji kadar emas Anda sekali lagi. Harga final dihitung dari hasil validasi ini.</p>
       )}
-      <div className="card" style={{ margin: '12px 0 16px' }}>
-        <ItemTable tx={tx} phase={phase} selectedId={item?.id} />
-      </div>
       {item && (
-        <div className="grid3">
+        <div className="grid3 grid4">
           <div className="card">
             <header>
               Foto emas <small>Item {item.no}</small>
@@ -259,6 +295,14 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
           </div>
           <div className="card">
             <header>
+              Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'massa jenis'}</small>
+            </header>
+            <div className="body">
+              <AirReveal item={item} phase={phase} live={live.airLive} />
+            </div>
+          </div>
+          <div className="card">
+            <header>
               Laporan uji XRF{' '}
               <small>
                 {p?.xrf.length ?? 0}/{XRF_POINTS[phase]}
@@ -270,6 +314,10 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
           </div>
         </div>
       )}
+      <h2 className="section-title">Rincian pemeriksaan</h2>
+      <div className="card">
+        <ItemTable tx={tx} phase={phase} selectedId={item?.id} />
+      </div>
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
       </div>
@@ -284,14 +332,6 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
   return (
     <>
       <h1>Hasil pemeriksaan & penawaran</h1>
-      <p className="muted">
-        {tx.hargaTabel
-          ? `Harga = berat bersih × harga per gram sesuai kelas karat hasil uji XRF, menurut daftar harga resmi Raja Emas wilayah ${tx.hargaTabel.wilayahKarat.nama} (diperbarui ${new Date(tx.hargaTabel.diperbarui).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}).`
-          : `Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini (${rupiah(tx.hargaMurni)}/g).`}
-      </p>
-      <div className="card" style={{ margin: '16px 0' }}>
-        <ItemTable tx={tx} phase="awal" />
-      </div>
       <div className="row">
         <div className="total-card grow">
           <div className="eyebrow">Estimasi harga emas Anda</div>
@@ -305,7 +345,7 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
             {tx.approvedAt ? (
               <>
                 <h2>✓ Terima kasih</h2>
-                <p className="muted">Petugas akan memvalidasi emas Anda sekali lagi.</p>
+                <p className="muted approve-note">Petugas akan memvalidasi emas Anda sekali lagi.</p>
               </>
             ) : (
               <>
@@ -326,6 +366,14 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
             )}
           </div>
         </div>
+      </div>
+      <p className="muted">
+        {tx.hargaTabel
+          ? `Harga = berat bersih × harga per gram sesuai kelas karat hasil uji XRF, menurut daftar harga resmi Raja Emas wilayah ${tx.hargaTabel.wilayahKarat.nama} (diperbarui ${new Date(tx.hargaTabel.diperbarui).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}).`
+          : `Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini (${rupiah(tx.hargaMurni)}/g).`}
+      </p>
+      <div className="card" style={{ margin: '0 0 16px' }}>
+        <ItemTable tx={tx} phase="awal" />
       </div>
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
@@ -362,6 +410,14 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
                 <dd>{tx.customer.tglLahir}</dd>
               </>
             )}
+            {umur(tx.customer.tglLahir) != null && (
+              <>
+                <dt>Umur</dt>
+                <dd>{umur(tx.customer.tglLahir)} tahun</dd>
+              </>
+            )}
+            <dt>No. HP</dt>
+            <dd>{tx.customer.hp || '–'}</dd>
             <dt>No. transaksi</dt>
             <dd>{tx.no}</dd>
           </dl>
@@ -516,6 +572,7 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void
 
 function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   const total = totalTx(tx, 'final');
+  const [metode, setMetode] = useState<'transfer' | 'tunai'>('transfer');
   const [bank, setBank] = useState('');
   const [norek, setNorek] = useState('');
   const [sig, setSig] = useState<string | null>(null);
@@ -562,7 +619,7 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             </tbody>
           </table>
           <ol style={{ paddingLeft: 18, color: 'var(--muted)' }}>
-            {pernyataanPersetujuan(tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null).map((t) => (
+            {pernyataanPersetujuan(tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null, metode).map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ol>
@@ -574,6 +631,27 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
           <div className="big">{rupiah(total)}</div>
           <div style={{ fontSize: 13, opacity: 0.85 }}>{terbilang(total)} rupiah</div>
         </div>
+        <div className="card">
+          <header>
+            Cara menerima pembayaran <small>pilih salah satu</small>
+          </header>
+          <div className="body">
+            <div className="chips">
+              <button className={`chip ${metode === 'transfer' ? 'on' : ''}`} style={{ fontSize: 17, padding: '12px 20px' }} onClick={() => setMetode('transfer')}>
+                🏦 Transfer ke rekening
+              </button>
+              <button className={`chip ${metode === 'tunai' ? 'on' : ''}`} style={{ fontSize: 17, padding: '12px 20px' }} onClick={() => setMetode('tunai')}>
+                💵 Tunai (cash)
+              </button>
+            </div>
+            {metode === 'tunai' && (
+              <p className="muted" style={{ fontSize: 14, marginBottom: 0 }}>
+                Uang tunai <b>{rupiah(total)}</b> diserahkan petugas di counter ini. Hitung bersama petugas sebelum menandatangani tanda terima.
+              </p>
+            )}
+          </div>
+        </div>
+        {metode === 'transfer' && (
         <div className="card">
           <header>
             Rekening pembayaran <small>diisi oleh Anda</small>
@@ -598,6 +676,12 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
               Atas nama (sesuai KTP): <b>{tx.customer.nama}</b>
             </div>
+          </div>
+        </div>
+        )}
+        <div className="card">
+          <header>Tanda tangan</header>
+          <div className="body">
             <label className="f">Tanda tangan Anda</label>
             <SignaturePad onChange={setSig} />
             <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
@@ -607,10 +691,10 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             <button
               className="btn gold lg"
               style={{ width: '100%' }}
-              disabled={busy || !bank || norek.length < 6 || !sig || !setuju}
+              disabled={busy || (metode === 'transfer' && (!bank || norek.length < 6)) || !sig || !setuju}
               onClick={async () => {
                 setBusy(true);
-                await post('finalize', { bank, norek, signature: sig, setuju });
+                await post('finalize', { metode, bank, norek, signature: sig, setuju });
                 setBusy(false);
               }}
             >
@@ -628,16 +712,19 @@ function Payment({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
     <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
       <div className="grow" style={{ minWidth: 300 }}>
         <div className="eyebrow">Pembayaran</div>
-        <h1>Dana sedang ditransfer</h1>
+        <h1>{tx.bank ? 'Dana sedang ditransfer' : 'Petugas menyiapkan uang tunai'}</h1>
         <div className="total-card" style={{ margin: '12px 0' }}>
-          <div className="eyebrow">Ke rekening Anda</div>
+          <div className="eyebrow">{tx.bank ? 'Ke rekening Anda' : 'Dibayar tunai'}</div>
           <div className="big">{rupiah(totalTx(tx, 'final'))}</div>
-          <div>
-            {tx.bank?.bank} •••{tx.bank?.norek.slice(-4)} a.n. {tx.bank?.atasNama}
-          </div>
+          {tx.bank && (
+            <div>
+              {tx.bank.bank} •••{tx.bank.norek.slice(-4)} a.n. {tx.bank.atasNama}
+            </div>
+          )}
         </div>
         <div className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-          <span className="dot" style={{ background: 'var(--gold)' }} /> Petugas sedang memproses transfer. Bukti transfer akan tampil di layar ini.
+          <span className="dot" style={{ background: 'var(--gold)' }} />{' '}
+          {tx.bank ? 'Petugas sedang memproses transfer. Bukti transfer akan tampil di layar ini.' : 'Uang tunai dihitung dan diserahkan kepada Anda di counter.'}
         </div>
         <Timeline entries={tx.timeline} limit={6} />
       </div>
@@ -658,7 +745,7 @@ function Receipt({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
     <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
       <div className="card grow" style={{ minWidth: 300 }}>
         <header>
-          Bukti transfer <small>dari petugas</small>
+          {tx.bank ? 'Bukti transfer' : 'Pembayaran tunai'} <small>dari petugas</small>
         </header>
         <div className="body">
           {tx.paidProofUrl && !isPdf && (
@@ -670,8 +757,16 @@ function Receipt({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
             </a>
           )}
           <p className="muted">
-            Silakan cek mutasi rekening {tx.bank?.bank} •••{tx.bank?.norek.slice(-4)} di aplikasi bank Anda. Dana sebesar <b>{rupiah(total)}</b>{' '}
-            seharusnya sudah masuk.
+            {tx.bank ? (
+              <>
+                Silakan cek mutasi rekening {tx.bank.bank} •••{tx.bank.norek.slice(-4)} di aplikasi bank Anda. Dana sebesar <b>{rupiah(total)}</b>{' '}
+                seharusnya sudah masuk.
+              </>
+            ) : (
+              <>
+                Hitung uang tunai <b>{rupiah(total)}</b> yang diserahkan petugas.
+              </>
+            )}
           </p>
           <RatingCard tx={tx} post={post} compact />
         </div>
@@ -693,7 +788,7 @@ function Receipt({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
           </dl>
           <label style={{ display: 'flex', gap: 8, margin: '14px 0', fontSize: 15 }}>
             <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
-            Saya menyatakan dana sebesar {rupiah(total)} sudah saya terima di rekening saya, dan transaksi ini selesai.
+            Saya menyatakan dana sebesar {rupiah(total)} sudah saya terima {tx.bank ? 'di rekening saya' : 'secara tunai'}, dan transaksi ini selesai.
           </label>
           <label className="f">Tanda tangan Anda</label>
           <SignaturePad onChange={setSig} />
@@ -760,60 +855,75 @@ function RatingCard({ tx, post, compact }: { tx: Transaction; post: (p: string, 
   );
 }
 
+/** Every document of a finished transaction, opened right on the tablet (no QR scan needed). */
+function DocViewer({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+  return (
+    <div className="docviewer" role="dialog" aria-label={title}>
+      <div className="docviewer-bar">
+        <b>{title}</b>
+        <button className="btn gold" onClick={onClose}>
+          Tutup
+        </button>
+      </div>
+      <iframe src={url} title={title} />
+    </div>
+  );
+}
+
 function Finished({ tx }: { tx: Transaction }) {
+  const [open, setOpen] = useState<{ url: string; title: string } | null>(null);
+  const docs = [
+    ...(tx.notaUrl ? [{ url: tx.notaUrl, title: tx.jenis === 'beli' ? 'Nota' : 'Nota pembelian' }] : []),
+    ...tx.documents.map((d) => ({ url: d.url, title: DOC_SHORT[d.kind] })),
+    ...tx.items.filter((it) => it.reportUrl).map((it) => ({ url: it.reportUrl!, title: `Laporan XRF · Item ${it.no}` })),
+  ];
   return (
     <div style={{ textAlign: 'center', padding: '30px 0' }}>
+      {open && <DocViewer url={open.url} title={open.title} onClose={() => setOpen(null)} />}
       <div className="eyebrow">Transaksi selesai</div>
-      <h1 style={{ fontSize: 40 }}>Terima kasih, {tx.customer.nama.split(' ')[0]}</h1>
-      <p className="muted">
-        ✓ Dana {rupiah(totalTx(tx, 'final'))} sudah ditransfer ke {tx.bank?.bank} •••{tx.bank?.norek.slice(-4)} dan tanda terima
-        sudah Anda tandatangani.
+      <h1 className="finish-title">Terima kasih, {tx.customer.nama.split(' ')[0].toLowerCase().replace(/^\w/, (c) => c.toUpperCase())}</h1>
+      <p className="muted finish-text">
+        {tx.jenis === 'beli'
+          ? `✓ ${tx.beli.length} keping logam mulia (${rupiah(totalTx(tx, 'final'))}) sudah Anda terima dan serah terima sudah ditandatangani.`
+          : `✓ Dana ${rupiah(totalTx(tx, 'final'))} sudah ${tx.bank ? `ditransfer ke ${tx.bank.bank} •••${tx.bank.norek.slice(-4)}` : 'dibayarkan tunai'} dan tanda terima sudah Anda tandatangani.`}
         {tx.waSentAt ? ' Nota & laporan juga sudah dikirim ke WhatsApp Anda.' : ''}
       </p>
-      <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap', marginTop: 24 }}>
-        {tx.notaUrl && (
-          <div className="card">
-            <div className="body">
-              <Qr value={location.origin + tx.notaUrl} />
-              <div>
-                <b>Nota pembelian</b>
-              </div>
+      <div className="finish-grid">
+        <div className="card finish-docs">
+          <header>Dokumen transaksi</header>
+          <div className="body">
+            <div className="doc-tiles">
+              {docs.map((d) => (
+                <div className="doc-tile" key={d.url}>
+                  <Qr value={location.origin + d.url} size={96} />
+                  <b>{d.title}</b>
+                  <button className="btn ghost sm" onClick={() => setOpen(d)}>
+                    <span className="ms" aria-hidden>
+                      description
+                    </span>{' '}
+                    Lihat
+                  </button>
+                </div>
+              ))}
             </div>
+            <p className="muted" style={{ margin: '16px 0 0', textAlign: 'left' }}>
+              Ketuk “Lihat” untuk membaca dokumen di sini, atau pindai QR dengan HP Anda untuk menyimpan nota, surat, dan laporan uji kadar.
+            </p>
           </div>
-        )}
-        {tx.documents.map((d) => (
-          <div className="card" key={d.no}>
+        </div>
+        {tx.branch.googleReviewUrl && (
+          <div className="card finish-review">
             <div className="body">
-              <Qr value={location.origin + d.url} />
-              <div>
-                <b>{d.kind === 'kepemilikan' ? 'Surat kepemilikan' : 'Surat persetujuan'}</b>
+              <div className="doc-tile">
+                <Qr value={tx.branch.googleReviewUrl} size={96} />
+                <b>Google Maps</b>
               </div>
-            </div>
-          </div>
-        ))}
-        {tx.items.map((it) => (
-          <div className="card" key={it.id}>
-            <div className="body">
-              <Qr value={location.origin + it.reportUrl} />
-              <div>
-                <b>Laporan XRF · Item {it.no}</b>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <p className="muted">Pindai QR dengan HP Anda untuk menyimpan nota, surat, dan laporan uji kadar.</p>
-      {tx.branch.googleReviewUrl && (
-        <div className="card" style={{ display: 'inline-block', marginTop: 12 }}>
-          <div className="body" style={{ display: 'flex', gap: 16, alignItems: 'center', textAlign: 'left' }}>
-            <Qr value={tx.branch.googleReviewUrl} size={110} />
-            <div>
-              <b>Puas dengan pelayanan kami?</b>
+              <h3>Puas dengan pelayanan kami?</h3>
               <div className="muted">Pindai untuk memberi ulasan di Google Maps.</div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <div style={{ maxWidth: 720, margin: '20px auto', textAlign: 'left' }}>
         <Timeline entries={tx.timeline} limit={30} />
       </div>

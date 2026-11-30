@@ -7,8 +7,9 @@ import {
   JENIS_OPTIONS,
   JENIS_TX_LABEL,
   STATUS_LABEL,
+  DOC_SHORT,
   hasNota,
-  STEPS,
+  stepsFor,
   XRF_POINTS,
   waMessage,
   waNumber,
@@ -31,11 +32,13 @@ import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } 
 import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, ItemTable, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
+import { BeliDone, BeliItems } from './Beli';
+import { AcuanPicker, AirScalePanel } from './AirScale';
 
 const fmtCounterUrl = (token: string) => `/tablet/${token}`;
 
 interface Me {
-  staff: { id: string; nama: string; role: string };
+  staff: { id: string; nama: string; role: string; demo?: boolean };
   branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null; hargaTabel: PriceTable | null };
   harga: { sumber: 'api' | 'manual'; diperbarui: string | null; error: string | null };
   counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null }[];
@@ -55,6 +58,10 @@ interface MyTablet {
 function pageTitle(tx: Transaction | null): string {
   if (!tx) return 'Transaksi baru';
   if (tx.status === 'batal') return 'Transaksi dibatalkan';
+  if (tx.jenis === 'beli')
+    return (
+      { welcome: 'Pembelian logam mulia', produk: 'Pilih produk & nomor seri', persetujuan: 'Menunggu persetujuan pembeli', pembayaran: 'Pembayaran', tanda_terima: 'Serah terima', selesai: 'Transaksi selesai' } as Record<string, string>
+    )[tx.step] ?? 'Konsol';
   const t: Partial<Record<string, string>> = {
     welcome: 'Transaksi baru',
     cek: 'Pemeriksaan emas',
@@ -121,6 +128,7 @@ export default function Console() {
     <>
       <TopBar
         step={tx && tx.status !== 'batal' ? tx.step : undefined}
+        jenis={tx?.jenis}
         where={
           <>
             <span className="where-branch">
@@ -153,7 +161,7 @@ export default function Console() {
         <div className="page-title">
           <h1>{pageTitle(tx)}</h1>
         </div>
-        {tx && tx.status !== 'batal' && <StepBar step={tx.step} />}
+        {tx && tx.status !== 'batal' && <StepBar step={tx.step} jenis={tx.jenis} />}
         <div className="infobar">
           <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
           {myTablet?.tablet ? (
@@ -175,11 +183,11 @@ export default function Console() {
         {!live.ready ? (
           <div className="muted">Memuat status counter…</div>
         ) : !tx ? (
-          <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} />
+          <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} />
+          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} demo={!!me.staff.demo} />
         ) : (
-          <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} />
+          <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
       </div>
       {toast}
@@ -286,13 +294,17 @@ function NewTx({
   counterId,
   run,
   live,
-  idvEnabled,
+  idvEnabled: idvOn,
+  demo,
 }: {
   counterId: string;
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   live: ReturnType<typeof useCounterLive>;
   idvEnabled: boolean;
+  demo: boolean;
 }) {
+  // Demo account: no KTP photo and no Dukcapil check.
+  const idvEnabled = idvOn && !demo;
   const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '' }); // tglLahir: YYYY-MM-DD (date input)
   const [jenis, setJenis] = useState<TxJenis>('jual');
   const [ktp, setKtp] = useState<{ ref: string; preview: string } | null>(null);
@@ -400,7 +412,7 @@ function NewTx({
     }
   }
 
-  const filled = !!ktp && !!c.nama.trim() && c.nik.length === 16 && (!idvEnabled || !!c.tglLahir);
+  const filled = (!!ktp || demo) && !!c.nama.trim() && c.nik.length === 16 && (!idvEnabled || !!c.tglLahir);
   const canStart =
     filled && (!idvEnabled || knownVerified || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
 
@@ -408,7 +420,7 @@ function NewTx({
     <div className="row" style={{ alignItems: 'stretch' }}>
       <div className="card" style={{ flex: 1, minWidth: 300 }}>
         <header>
-          1 · Foto KTP <small>wajib, data terisi otomatis</small>
+          1 · Foto KTP <small>{demo ? 'opsional (akun demo)' : 'wajib, data terisi otomatis'}</small>
         </header>
         <div className="body">
           <div className="chips" style={{ marginBottom: 10 }}>
@@ -619,7 +631,9 @@ function ActiveTx({
   run,
   scaleOcr,
   scaleRoi,
+  demo,
 }: {
+  demo?: boolean;
   tx: Transaction;
   live: ReturnType<typeof useCounterLive>;
   counterId: string;
@@ -631,6 +645,8 @@ function ActiveTx({
   const [sel, setSel] = useState<string | null>(null);
   const item = useMemo(() => tx.items.find((i) => i.id === sel) ?? tx.items[0] ?? null, [tx, sel]);
   const p = item ? item[phase] : null;
+  const STEPS = stepsFor(tx.jenis);
+  const beli = tx.jenis === 'beli';
   const keys = STEPS.map((s) => s.key);
   const idx = keys.indexOf(tx.step);
   const goto = (step: StepKey) => run(() => api(`/api/tx/${tx.id}/step`, { body: { step } }));
@@ -679,12 +695,12 @@ function ActiveTx({
           >
             Batalkan
           </button>
-          {idx > 0 && tx.step !== 'tinjau' && (
+          {idx > 0 && tx.step !== 'tinjau' && !(beli && tx.step === 'persetujuan') && (
             <button className="btn ghost" onClick={() => goto(keys[idx - 1])}>
               ← Kembali
             </button>
           )}
-          {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && (
+          {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && STEPS[idx + 1] && (
             <button className="btn gold" onClick={() => goto(keys[idx + 1])}>
               Lanjut: {STEPS[idx + 1].label} →
             </button>
@@ -697,6 +713,17 @@ function ActiveTx({
         </div>
       </div>
 
+      {beli ? (
+        <>
+          <BeliItems tx={tx} run={run} />
+          {tx.step === 'persetujuan' && (
+            <button className="btn ghost" onClick={() => goto('produk')}>
+              ← Ubah daftar (pembeli belum tanda tangan)
+            </button>
+          )}
+        </>
+      ) : (
+      <>
       <div className="card" style={{ marginBottom: 16 }}>
         <header>
           Item emas · {phase === 'awal' ? 'cek awal' : 'validasi'}
@@ -727,8 +754,29 @@ function ActiveTx({
         )}
       </div>
 
+      {measuring && item && p && demo && tx.demo && (
+        <div className="demo-bar">
+          <span className="pill live">MODE DEMO</span>
+          <span className="muted">Tanpa emas sungguhan: berat & {XRF_POINTS[phase]} titik XRF diisi otomatis.</span>
+          <button className="btn gold sm" onClick={() => run(() => api(`/api/items/${item.id}/demo-fill`, { body: { phase } }), `Item ${item.no} diisi otomatis`)}>
+            ⚡ Isi otomatis item {item.no}
+          </button>
+          {tx.items.length > 1 && (
+            <button
+              className="btn ghost sm"
+              onClick={() =>
+                run(async () => {
+                  for (const it of tx.items) await api(`/api/items/${it.id}/demo-fill`, { body: { phase } });
+                }, 'Semua item diisi otomatis')
+              }
+            >
+              Isi semua item
+            </button>
+          )}
+        </div>
+      )}
       {measuring && item && p && (
-        <div className="grid3">
+        <div className="grid3 grid4">
           <div className="card">
             <header>
               Foto emas <small>Item {item.no}</small>
@@ -754,6 +802,15 @@ function ActiveTx({
 
           <div className="card">
             <header>
+              Timbangan air <small>{(p.airs ?? []).length} pengukuran</small>
+            </header>
+            <div className="body">
+              <AirScalePanel item={item} phase={phase} live={live} run={run} />
+            </div>
+          </div>
+
+          <div className="card">
+            <header>
               Uji XRF{' '}
               <small>
                 {p.xrf.length}/{XRF_POINTS[phase]} titik
@@ -764,6 +821,13 @@ function ActiveTx({
             </div>
           </div>
         </div>
+      )}
+      {measuring && item && p && (
+        <div style={{ marginTop: 16 }}>
+          <AcuanPicker item={item} phase={phase} run={run} locked={!(phase === 'awal' ? tx.step === 'welcome' || tx.step === 'cek' : tx.step === 'validasi')} />
+        </div>
+      )}
+      </>
       )}
     </>
   );
@@ -884,6 +948,14 @@ function GoldPhoto({
 }
 
 function StepHint({ tx }: { tx: Transaction }) {
+  if (tx.jenis === 'beli') {
+    const h: Record<string, string> = {
+      welcome: 'Pembeli mengisi survei di tablet. Pilih produk logam mulia.',
+      produk: 'Tambah produk & isi nomor seri tiap keping (bisa di-scan).',
+      persetujuan: 'Menunggu pembeli memilih cara bayar & menandatangani surat pembelian di tablet…',
+    };
+    return <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>{h[tx.step]}</div>;
+  }
   const hint: Partial<Record<StepKey, string>> = {
     welcome: 'Pelanggan mengisi survei di tablet. Tambahkan item emas.',
     cek: 'Timbang, foto, dan upload PDF XRF tiap item.',
@@ -1268,17 +1340,21 @@ function DoneTx({
   counterId,
   run,
   waGateway,
+  role,
 }: {
   tx: Transaction;
   counterId: string;
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   waGateway: boolean;
+  role: string;
 }) {
+  // Bank transfers are paid by Finance pusat; cash is handed over by CS. Admins keep the upload as a fallback.
   const fileRef = useRef<HTMLInputElement>(null);
   const [bukti, setBukti] = useState<string | null>(null);
   const close = () => run(() => api(`/api/counters/${counterId}/close`, { body: {} }));
   const total = totalTx(tx, 'final');
 
+  if (tx.status !== 'batal' && tx.jenis === 'beli') return <BeliDone tx={tx} run={run} close={close} />;
   if (tx.status === 'batal')
     return (
       <div className="card" style={{ maxWidth: 560 }}>
@@ -1303,7 +1379,13 @@ function DoneTx({
         <div className="eyebrow">Total dibayarkan ke {tx.customer.nama}</div>
         <div className="big">{rupiah(total)}</div>
         <div style={{ fontSize: 15 }}>
-          {tx.bank?.bank} · <b style={{ letterSpacing: 1 }}>{tx.bank?.norek}</b> a.n. {tx.bank?.atasNama}
+          {tx.bank ? (
+            <>
+              {tx.bank.bank} · <b style={{ letterSpacing: 1 }}>{tx.bank.norek}</b> a.n. {tx.bank.atasNama}
+            </>
+          ) : (
+            <b>💵 Dibayar tunai di counter</b>
+          )}
         </div>
         {tx.bank && (
           <button className="btn gold sm" style={{ marginTop: 10 }} onClick={() => navigator.clipboard.writeText(tx.bank!.norek)}>
@@ -1330,11 +1412,21 @@ function DoneTx({
           <span className={`pill ${tx.status === 'lunas' ? 'ok' : 'live'}`}>{STATUS_LABEL[tx.status]}</span>
         </header>
         <div className="body">
-          {tx.status === 'menunggu_pembayaran' && (
+          {tx.status === 'menunggu_pembayaran' && tx.bank && role === 'cs' && (
+            <p style={{ marginTop: 0 }}>
+              <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
+                <span className="dot" style={{ background: 'var(--gold)' }} /> Diteruskan ke <b>Finance pusat</b>.
+              </span>{' '}
+              Finance mentransfer <b>{rupiah(total)}</b> dan mengunggah buktinya; tablet pelanggan lalu menampilkan bukti dan meminta tanda tangan
+              tanda terima.
+            </p>
+          )}
+          {tx.status === 'menunggu_pembayaran' && !(tx.bank && role === 'cs') && (
             <>
               <p style={{ marginTop: 0 }}>
-                Transfer <b>{rupiah(total)}</b> ke rekening di samping, lalu unggah bukti transfernya. Tablet pelanggan langsung menampilkan bukti
-                dan meminta tanda tangan tanda terima.
+                {tx.bank
+                  ? <>Transfer <b>{rupiah(total)}</b> ke rekening di samping, lalu unggah bukti transfernya. Tablet pelanggan langsung menampilkan bukti dan meminta tanda tangan tanda terima.</>
+                  : <>Pelanggan memilih <b>tunai</b>. Serahkan uang <b>{rupiah(total)}</b>, lalu tekan tombol di bawah (foto serah terima opsional). Tablet meminta tanda tangan tanda terima.</>}
               </p>
               <div
                 className="panel"
@@ -1346,7 +1438,7 @@ function DoneTx({
                 ) : (
                   <div style={{ textAlign: 'center' }}>
                     <div style={{ fontSize: 26 }}>🧾</div>
-                    <b>{bukti ? 'PDF bukti transfer dipilih' : 'Pilih bukti transfer (JPG, PNG, PDF)'}</b>
+                    <b>{bukti ? 'PDF bukti dipilih' : tx.bank ? 'Pilih bukti transfer (JPG, PNG, PDF)' : 'Foto serah terima uang (opsional)'}</b>
                   </div>
                 )}
               </div>
@@ -1364,10 +1456,10 @@ function DoneTx({
               <button
                 className="btn gold"
                 style={{ marginTop: 10 }}
-                disabled={!bukti}
-                onClick={() => run(() => api(`/api/tx/${tx.id}/paid`, { body: { bukti } }), 'Bukti transfer terkirim ke tablet pelanggan')}
+                disabled={!bukti && !!tx.bank}
+                onClick={() => run(() => api(`/api/tx/${tx.id}/paid`, { body: { bukti: bukti ?? undefined } }), tx.bank ? 'Bukti transfer terkirim ke tablet pelanggan' : 'Pembayaran tunai dicatat')}
               >
-                Kirim bukti transfer
+                {tx.bank ? 'Kirim bukti transfer' : 'Uang tunai sudah diserahkan'}
               </button>
             </>
           )}
@@ -1421,6 +1513,20 @@ function DoneTx({
                 Item {it.no}
               </a>
             ))}
+          </p>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            {tx.items.map((it) => (
+              <a key={it.id} className="btn ghost sm" style={{ textDecoration: 'none' }} href={`${it.reportUrl}?print=1`} target="_blank">
+                <span className="ms" aria-hidden>print</span> Cetak laporan XRF item {it.no}
+              </a>
+            ))}
+            {tx.notaUrl && (
+              <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={`${tx.notaUrl}?print=1`} target="_blank">
+                <span className="ms" aria-hidden>print</span> Cetak nota
+              </a>
+            )}
+          </div>
+          <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
             {tx.hasKtp && (
               <>
                 {' '}
@@ -1461,14 +1567,14 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
         aria-label="Jenis transaksi"
       >
         {(Object.keys(JENIS_TX_LABEL) as TxJenis[]).map((j) => (
-          <option key={j} value={j}>
+          <option key={j} value={j} disabled={(j === 'beli') !== (tx.jenis === 'beli') && (tx.step !== 'welcome' || tx.items.length + tx.beli.length > 0)}>
             {JENIS_TX_LABEL[j]}
           </option>
         ))}
       </select>
       {tx.documents.map((d) => (
         <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" rel="noreferrer">
-          {d.kind === 'kepemilikan' ? 'Surat kepemilikan' : 'Surat persetujuan'} ↗
+          {DOC_SHORT[d.kind]} ↗
         </a>
       ))}
       {hasNota(tx.status) && (

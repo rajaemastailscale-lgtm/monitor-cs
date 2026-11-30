@@ -1,0 +1,103 @@
+// Sell prices of LM Raja Emas (what the customer pays when buying a bar), from the published Google
+// Sheet (CSV). Only the LM Raja Emas bars SKU LMB-01 … LMB-1000 are used; the price is per bar
+// ("Sell price"). Synced every 5 minutes; the last good copy is kept in the database so a restart or a
+// sheet outage never leaves the counter without prices. Each purchase freezes the list when it starts.
+import type { HargaJual, ProdukLm } from '@rajaemas/shared';
+import { one, q } from './db.ts';
+
+export const HARGA_JUAL_CSV_URL =
+  process.env.HARGA_JUAL_CSV_URL ??
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vSaNvhAkgXFCB-tQ0ku9G6Zk7PH7mqnU3ozj_J62wk0U-y0ZnvuyDq6mjvWPcFGTybEbIj4eqlXJTNq/pub?gid=0&single=true&output=csv';
+
+let latest: HargaJual | null = null;
+let lastError: string | null = null;
+
+/** RFC 4180 CSV → rows of cells (quoted cells may contain commas, quotes and newlines). */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') (cell += '"'), i++;
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') row.push(cell), (cell = '');
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell), rows.push(row), (row = []), (cell = '');
+    } else cell += ch;
+  }
+  if (cell || row.length) row.push(cell), rows.push(row);
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+const num = (v: string) => {
+  const s = String(v ?? '').replace(/[^\d.,]/g, '');
+  // "2467500" / "2.467.500" / "2,467,500" (price) — weights use a decimal point ("0.1").
+  return Number(/^\d{1,3}([.,]\d{3})+$/.test(s) ? s.replace(/[.,]/g, '') : s.replace(',', '.'));
+};
+
+/** Pure: the LMB-01 … LMB-1000 products out of the sheet. Exported for tests. */
+export function parseHargaJual(csv: string): ProdukLm[] {
+  const rows = parseCsv(csv);
+  const head = (rows.shift() ?? []).map((h) => h.trim().toLowerCase());
+  const col = (name: string) => head.findIndex((h) => h.startsWith(name));
+  const [cSku, cProd, cBerat, cHarga] = [col('sku'), col('product'), col('weight'), col('sell')];
+  if ([cSku, cBerat, cHarga].some((c) => c < 0)) throw new Error('kolom SKU / Weight / Sell price tidak ada');
+  const out: ProdukLm[] = [];
+  for (const r of rows) {
+    const sku = (r[cSku] ?? '').trim().toUpperCase();
+    if (!/^LMB-\d+$/.test(sku)) continue;
+    const berat = num(r[cBerat]);
+    const harga = Math.round(num(r[cHarga]));
+    if (!(berat > 0) || !(harga > 0)) continue;
+    const nama = `${(cProd >= 0 && r[cProd]?.trim()) || 'LM Raja Emas'} ${berat.toLocaleString('id-ID')} g`;
+    out.push({ sku, nama, berat, harga });
+  }
+  return out.sort((a, b) => a.berat - b.berat);
+}
+
+export async function refreshHargaJual(): Promise<boolean> {
+  if (!HARGA_JUAL_CSV_URL) return false;
+  try {
+    const res = await fetch(HARGA_JUAL_CSV_URL, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const produk = parseHargaJual(await res.text());
+    if (!produk.length) throw new Error('tidak ada produk LMB di sheet');
+    // A gram of gold is never cheaper than Rp 500.000 or above Rp 20.000.000: catches a broken sheet.
+    const bad = produk.find((p) => p.harga / p.berat < 500_000 || p.harga / p.berat > 20_000_000);
+    if (bad) throw new Error(`harga ${bad.sku} tidak wajar (${bad.harga})`);
+    latest = { sumber: 'google-sheet', diambil: new Date().toISOString(), produk };
+    lastError = null;
+    await q(
+      `INSERT INTO harga_jual_api (id, data, fetched_at) VALUES (1, $1, now())
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, fetched_at = EXCLUDED.fetched_at`,
+      [JSON.stringify(latest)],
+    );
+    return true;
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (msg !== lastError) console.warn(`[harga-jual] gagal mengambil sheet harga LM: ${msg} — memakai salinan terakhir`);
+    lastError = msg;
+    return false;
+  }
+}
+
+export async function startHargaJualSync() {
+  if (!HARGA_JUAL_CSV_URL) {
+    console.log('[harga-jual] HARGA_JUAL_CSV_URL kosong — fitur beli LM tidak punya harga');
+    return;
+  }
+  const saved = await one<{ data: HargaJual }>('SELECT data FROM harga_jual_api WHERE id = 1');
+  if (saved?.data?.produk?.length) latest = saved.data;
+  const ok = await refreshHargaJual();
+  console.log(`[harga-jual] ${ok ? `${latest!.produk.length} produk LMB terambil` : latest ? 'memakai salinan ' + latest.diambil : 'BELUM ADA DATA'}`);
+  setInterval(() => void refreshHargaJual(), 5 * 60_000).unref();
+}
+
+export const hargaJual = (): HargaJual | null => latest;
+export const hargaJualStatus = () => ({ diambil: latest?.diambil ?? null, jumlah: latest?.produk.length ?? 0, error: lastError });

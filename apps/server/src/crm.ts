@@ -14,12 +14,13 @@ import {
   GOOGLE_REVIEW_LABEL,
   JENIS_TX_LABEL,
   STATUS_LABEL,
-  STEPS,
+  stepLabel,
   beratBersih,
   finalPhase,
   hargaItem,
   hasNota,
   kadar,
+  kadarAcuan,
   karat,
   nilaiPhase,
   totalTx,
@@ -133,7 +134,7 @@ function nextSince(startedAt: number, since: string | null) {
 
 // ---------- serializers ----------
 function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
-  const k = kadar(p);
+  const k = kadarAcuan(p);
   const h = hargaItem(tx, it, p);
   return {
     gross_weight_g: p.berat,
@@ -232,7 +233,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     status: tx.status,
     status_label: STATUS_LABEL[tx.status],
     step: tx.step,
-    step_label: STEPS.find((s) => s.key === tx.step)?.label ?? tx.step,
+    step_label: stepLabel(tx.step, tx.jenis),
     outcome: outcome(tx, meta),
     cancel_reason: m.cancel?.reason ?? null,
     gold_price_per_gram: tx.hargaMurni,
@@ -275,6 +276,9 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
       content_hash: m.docs?.find((x) => x.kind === d.kind)?.hash ?? null,
     })),
     items,
+    // Beli: LM Raja Emas bars sold to the customer (one entry per bar, unique serial number).
+    purchased_bars: tx.beli.map((b) => ({ no: b.no, sku: b.sku, name: b.nama, weight_g: b.berat, serial_number: b.serial, price: b.harga })),
+    payment: tx.pembayaran ? { method: tx.pembayaran.metode, cash_received: tx.pembayaran.diterima ?? null } : null,
     totals: {
       item_count: items.length,
       net_weight_g: sum((i) => i.final.net_weight_g),

@@ -18,10 +18,16 @@ import {
   finalPhase,
   hargaItem,
   kadar,
+  kadarAcuan,
+  labelAcuan,
   karat,
   nilaiPhase,
+  METODE_BAYAR_LABEL,
   pernyataanKepemilikan,
+  pernyataanPembelian,
   pernyataanPersetujuan,
+  umur,
+  type MetodeBayar,
   terbilang,
   totalTx,
   type DocKind,
@@ -60,7 +66,8 @@ function canonical(v: unknown): string {
 const sha = (b: string | Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 const hashDoc = (content: unknown, sig: Buffer) => sha(canonical(content) + '\n' + sha(sig));
 
-const docNo = (kind: DocKind, txNo: string) => `${kind === 'kepemilikan' ? 'SKK' : 'SPT'}/${txNo.replace(/^RE\//, '')}`;
+const DOC_PREFIX: Record<DocKind, string> = { kepemilikan: 'SKK', persetujuan: 'SPT', pembelian: 'SPB' };
+const docNo = (kind: DocKind, txNo: string) => `${DOC_PREFIX[kind]}/${txNo.replace(/^RE\//, '')}`;
 
 /** Ownership form from the tablet → validated Ownership. Throws a message for the customer. */
 export function cleanOwnership(o: any): Ownership {
@@ -80,7 +87,7 @@ function parties(tx: Transaction) {
   return {
     gerai: { nama: tx.branch.nama, alamat: tx.branch.alamat },
     petugas: tx.staff.nama,
-    pihak: { nama: tx.customer.nama, nik: tx.customer.nik, tgl_lahir: tx.customer.tglLahir ?? null, hp: tx.customer.hp || null },
+    pihak: { nama: tx.customer.nama, nik: tx.customer.nik, tgl_lahir: tx.customer.tglLahir ?? null, umur: umur(tx.customer.tglLahir), hp: tx.customer.hp || null },
   };
 }
 
@@ -101,13 +108,14 @@ export function kepemilikanContent(tx: Transaction, own: Ownership) {
       berat_kotor: it.awal.berat,
       non_emas: it.awal.nonEmas ?? 0,
       berat_bersih: beratBersih(it.awal),
-      kadar: kadar(it.awal),
+      kadar: kadarAcuan(it.awal),
+      kadar_dari: labelAcuan(it.awal),
     })),
     pernyataan: pernyataanKepemilikan(own),
   };
 }
 
-export function persetujuanContent(tx: Transaction, bank: { bank: string; norek: string; atasNama: string }, kepemilikanNo: string | null) {
+export function persetujuanContent(tx: Transaction, bank: { bank: string; norek: string; atasNama: string } | null, kepemilikanNo: string | null) {
   const total = totalTx(tx, 'final');
   return {
     kind: 'persetujuan',
@@ -122,7 +130,7 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
       : null,
     items: tx.items.map((it) => {
       const p = finalPhase(it);
-      const k = kadar(p);
+      const k = kadarAcuan(p);
       return {
         no: it.no,
         jenis: it.jenis,
@@ -132,6 +140,7 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
         non_emas: p.nonEmas ?? 0,
         berat_bersih: beratBersih(p),
         kadar: k,
+        kadar_dari: labelAcuan(p),
         karat: karat(k),
         kelas_harga: hargaItem(tx, it, p).kelas,
         harga_per_gram: hargaItem(tx, it, p).perGram,
@@ -140,9 +149,30 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
     }),
     total,
     terbilang: terbilang(total) + ' rupiah',
-    rekening: { bank: bank.bank, norek: bank.norek, atas_nama: bank.atasNama },
+    rekening: bank ? { bank: bank.bank, norek: bank.norek, atas_nama: bank.atasNama } : null,
+    metode_bayar: bank ? METODE_BAYAR_LABEL.transfer : METODE_BAYAR_LABEL.tunai,
     kepemilikan_no: kepemilikanNo,
-    pernyataan: pernyataanPersetujuan(kepemilikanNo),
+    pernyataan: pernyataanPersetujuan(kepemilikanNo, bank ? 'transfer' : 'tunai'),
+  };
+}
+
+/** Beli: the customer agrees to buy these LM Raja Emas bars (serial numbers, frozen prices) and how they pay. */
+export function pembelianContent(tx: Transaction, metode: MetodeBayar) {
+  const total = totalTx(tx, 'final');
+  return {
+    kind: 'pembelian',
+    title: DOC_TITLE.pembelian,
+    no: docNo('pembelian', tx.no),
+    tx_no: tx.no,
+    jenis_transaksi: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
+    ...parties(tx),
+    daftar_harga: tx.hargaJual ? { sumber: tx.hargaJual.sumber, diambil: tx.hargaJual.diambil } : null,
+    keping: tx.beli.map((b) => ({ no: b.no, sku: b.sku, nama: b.nama, berat: b.berat, serial: b.serial, harga: b.harga })),
+    items: [],
+    total,
+    terbilang: terbilang(total) + ' rupiah',
+    metode_bayar: METODE_BAYAR_LABEL[metode],
+    pernyataan: pernyataanPembelian(metode),
   };
 }
 

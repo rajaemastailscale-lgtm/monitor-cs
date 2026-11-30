@@ -1,5 +1,5 @@
-import type { Item, PhaseData, TimelineEntry, Transaction, XrfPoint } from '@rajaemas/shared';
-import { STEPS, gram, hasNota, maskNik, persen } from '@rajaemas/shared';
+import type { BeliItem, Item, PhaseData, TimelineEntry, Transaction, XrfPoint } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, gram, hasNota, maskNik, persen, rupiah, stepLabel } from '@rajaemas/shared';
 import { q } from './db.ts';
 import { fileUrl } from './storage.ts';
 import { notaSlug, reportSlug } from './auth.ts';
@@ -13,6 +13,9 @@ function phase(row: any, prefix: 'awal' | 'val', xrf: XrfPoint[]): PhaseData {
     nonEmas: row[`${prefix}_non_emas`] ?? 0,
     foto: fileUrl(row[`${prefix}_foto`]),
     xrf,
+    // water-scale readings: an array (older rows may hold a single object)
+    airs: ((v) => (Array.isArray(v) ? v : v ? [{ id: 'lama', ...v }] : []))(row[`${prefix}_air`]),
+    acuan: row[`${prefix}_acuan`] ?? null,
   };
 }
 
@@ -24,7 +27,7 @@ export async function loadTx(id: string): Promise<Transaction | null> {
 export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
   if (!ids.length) return [];
   // Remote database (Layerbase): run the independent queries in parallel.
-  const [txRows, itemRows, xrfRows, logs, docRows] = await Promise.all([
+  const [txRows, itemRows, xrfRows, logs, docRows, beliRows] = await Promise.all([
     q(
       `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, c.nama AS c_nama, s.nama AS s_nama
          FROM transactions t
@@ -42,6 +45,7 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
     ),
     q('SELECT tx_id, action, data, at FROM audit_log WHERE tx_id = ANY($1::uuid[]) ORDER BY at, id', [ids]),
     q('SELECT id, tx_id, kind, no, signed_at FROM documents WHERE tx_id = ANY($1::uuid[]) ORDER BY signed_at', [ids]),
+    q('SELECT * FROM beli_items WHERE tx_id = ANY($1::uuid[]) ORDER BY no', [ids]),
   ]);
   const byId = new Map(txRows.map((t) => [t.id, t]));
   return ids.filter((id) => byId.has(id)).map((id) =>
@@ -51,11 +55,21 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
       xrfRows.filter((x) => x.tx_id === id),
       logs.filter((l) => l.tx_id === id),
       docRows.filter((d) => d.tx_id === id),
+      beliRows.filter((b) => b.tx_id === id),
     ),
   );
 }
 
-function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: any[]): Transaction {
+function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: any[], beliRows: any[]): Transaction {
+  const beli: BeliItem[] = beliRows.map((b) => ({
+    id: b.id,
+    no: b.no,
+    sku: b.sku,
+    nama: b.nama,
+    berat: Number(b.berat),
+    harga: Number(b.harga),
+    serial: b.serial,
+  }));
   const items: Item[] = itemRows.map((r) => {
     const pts = (ph: 'awal' | 'validasi') =>
       xrfRows
@@ -83,7 +97,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     };
   });
 
-  const timeline = buildTimeline(logs, items);
+  const timeline = buildTimeline(logs, items, t.jenis);
 
   return {
     id: t.id,
@@ -110,6 +124,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     receivedAt: t.received_at?.toISOString() ?? null,
     waSentAt: t.wa_sent_at?.toISOString() ?? null,
     jenis: t.jenis ?? 'jual',
+    demo: !!t.demo,
     googleReview: {
       status: t.google_review ?? 'belum',
       requestedAt: t.google_review_requested_at?.toISOString() ?? null,
@@ -117,6 +132,9 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     },
     documents: docRows.map((d) => ({ kind: d.kind, no: d.no, url: docUrl(d.id), signedAt: d.signed_at.toISOString() })),
     items,
+    beli,
+    hargaJual: t.harga_jual ?? null,
+    pembayaran: t.pembayaran ?? null,
     timeline,
     createdAt: t.created_at.toISOString(),
     completedAt: t.completed_at?.toISOString() ?? null,
@@ -133,7 +151,8 @@ export function forDisplay(tx: Transaction): Transaction {
  * Turns the audit log into plain-language lines the customer sees on the tablet,
  * including corrections (removed XRF points, changed weights) so nothing is hidden.
  */
-function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
+function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']): TimelineEntry[] {
+  const beli = jenis === 'beli';
   const noOf = (itemId?: string) => items.find((i) => i.id === itemId)?.no ?? '?';
   const fase = (p?: string) => (p === 'validasi' ? ' (validasi)' : '');
   const out: TimelineEntry[] = [];
@@ -143,7 +162,21 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
     const push = (kind: TimelineEntry['kind'], text: string, foto?: string | null) => out.push({ at, kind, text, foto });
     switch (l.action) {
       case 'tx.create':
-        push('info', `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`);
+        push(
+          'info',
+          d.jenis === 'beli'
+            ? 'Transaksi pembelian logam mulia dimulai · harga jual LM Raja Emas hari ini dikunci untuk transaksi ini'
+            : `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`,
+        );
+        break;
+      case 'beli.add':
+        push('info', `${d.jumlah} keping ${d.nama} ditambahkan · ${rupiah(Number(d.harga))}/keping`);
+        break;
+      case 'beli.serial':
+        if (d.serial) push('info', `Nomor seri keping ${d.no} dicatat: ${d.serial}`);
+        break;
+      case 'beli.delete':
+        push('koreksi', `Keping ${d.no} (${d.nama}) dihapus dari daftar`);
         break;
       case 'idv.verified':
         push(
@@ -185,25 +218,57 @@ function buildTimeline(logs: any[], items: Item[]): TimelineEntry[] {
         push('koreksi', `Satu titik XRF (Au ${persen(Number(d.au))}) dilepas petugas`);
         break;
       case 'tx.step':
-        push('info', `Tahap ${STEPS.find((s) => s.key === d.to)?.label ?? d.to}`);
+        push('info', `Tahap ${stepLabel(d.to, jenis)}`);
         break;
       case 'tx.approve':
+        if (beli) {
+          push('pelanggan', `Anda menyetujui pembelian (${rupiah(Number(d.total))}, bayar ${METODE_BAYAR_LABEL[d.metode as 'tunai'] ?? d.metode}) dan menandatangani ${d.spb}`);
+          break;
+        }
         push('pelanggan', d.skk ? `Anda menyetujui estimasi harga dan menandatangani Surat Keterangan Kepemilikan Emas (${d.skk})` : 'Anda menyetujui estimasi harga');
         break;
       case 'tx.decline':
-        push('pelanggan', 'Anda memilih tidak menjual');
+        push('pelanggan', beli ? 'Anda memilih tidak jadi membeli' : 'Anda memilih tidak menjual');
         break;
       case 'tx.finalize':
-        push('pelanggan', d.spt ? `Anda menandatangani Surat Persetujuan Transaksi (${d.spt}) dan mengisi rekening tujuan` : 'Anda menandatangani BAST dan mengisi rekening tujuan');
+        push(
+          'pelanggan',
+          `Anda menandatangani ${d.spt ? `Surat Persetujuan Transaksi (${d.spt})` : 'BAST'} dan ${d.metode === 'tunai' ? 'memilih dibayar tunai' : 'mengisi rekening tujuan'}`,
+        );
         break;
       case 'tx.paid':
-        push('info', 'Dana telah ditransfer ke rekening Anda — bukti transfer tersedia', fileUrl(d.bukti));
+        if (beli) {
+          push(
+            'info',
+            d.metode === 'tunai'
+              ? `Pembayaran tunai ${rupiah(Number(d.total))} diterima petugas${d.diterima > d.total ? ` · kembalian ${rupiah(d.diterima - d.total)}` : ''}`
+              : 'Pembayaran transfer Anda diterima — bukti transfer tersimpan',
+            fileUrl(d.bukti),
+          );
+          break;
+        }
+        push('info', d.metode === 'tunai' ? 'Dana dibayarkan tunai oleh petugas' : 'Dana telah ditransfer ke rekening Anda — bukti transfer tersedia', fileUrl(d.bukti));
+        break;
+      case 'tx.unpaid':
+        push('koreksi', `Catatan pembayaran dibatalkan finance${d.alasan ? ` — ${d.alasan}` : ''}; pembayaran diproses ulang`);
+        break;
+      case 'item.air':
+        push(
+          'timbang',
+          `Timbangan air item ${noOf(d.itemId)}${fase(d.phase)}: ${d.densitas ? `densitas ${Number(d.densitas).toLocaleString('id-ID')} g/cm³ · ` : ''}kadar ${persen(d.kadar)}${d.sumber === 'manual' ? ' (dicatat petugas)' : ''}`,
+        );
+        break;
+      case 'item.acuan':
+        push('info', `Kadar untuk harga item ${noOf(d.itemId)}${fase(d.phase)}: ${d.label}${d.kadar != null ? ` (${persen(Number(d.kadar))})` : ''}`);
+        break;
+      case 'item.air_hapus':
+        push('koreksi', `Satu hasil timbangan air item ${noOf(d.itemId)}${fase(d.phase)} dibatalkan petugas`);
         break;
       case 'tx.rating':
         push('pelanggan', `Anda memberi penilaian ${'★'.repeat(Number(d.rating) || 0)}`);
         break;
       case 'tx.receipt':
-        push('pelanggan', 'Anda menandatangani tanda terima dana — transaksi selesai');
+        push('pelanggan', beli ? 'Anda menerima logam mulia dan menandatangani serah terima — transaksi selesai' : 'Anda menandatangani tanda terima dana — transaksi selesai');
         break;
       case 'tx.whatsapp':
         push('info', 'Nota & laporan dikirim ke WhatsApp Anda');

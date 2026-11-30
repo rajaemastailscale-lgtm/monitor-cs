@@ -99,7 +99,7 @@ export default function Riwayat() {
                       )}
                       {r.documents.map((d) => (
                         <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" title={d.no}>
-                          {d.kind === 'kepemilikan' ? 'Kepemilikan' : 'Persetujuan'}
+                          {d.kind === 'kepemilikan' ? 'Kepemilikan' : d.kind === 'pembelian' ? 'Pembelian' : 'Persetujuan'}
                         </a>
                       ))}
                     </div>

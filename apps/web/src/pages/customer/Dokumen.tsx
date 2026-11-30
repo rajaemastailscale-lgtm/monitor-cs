@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { gram, persen, rupiah } from '@rajaemas/shared';
 import { api } from '../../api';
-import { Brand, Qr } from '../../components/ui';
+import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
 
 /** Frozen copy of a signed document (server: documents.ts). Rendered as stored — never recomputed. */
 interface Doc {
   id: string;
-  kind: 'kepemilikan' | 'persetujuan';
+  kind: 'kepemilikan' | 'persetujuan' | 'pembelian';
   no: string;
   signatureUrl: string;
   signedAt: string;
@@ -21,7 +21,7 @@ interface Doc {
     jenis_transaksi?: string;
     gerai: { nama: string; alamat: string };
     petugas: string;
-    pihak: { nama: string; nik: string; tgl_lahir: string | null; hp: string | null };
+    pihak: { nama: string; nik: string; tgl_lahir: string | null; umur?: number | null; hp: string | null };
     kepemilikan?: { status: string; pemilik?: string; hubungan?: string; asal: string };
     items: {
       no: number;
@@ -32,6 +32,7 @@ interface Doc {
       non_emas: number;
       berat_bersih: number | null;
       kadar: number | null;
+      kadar_dari?: string;
       karat?: number | null;
       kelas_harga?: string | null;
       harga_per_gram?: number | null;
@@ -41,8 +42,10 @@ interface Doc {
     daftar_harga?: { sumber: string; wilayah: string; wilayah_lm: string; diperbarui: string } | null;
     total?: number;
     terbilang?: string;
-    rekening?: { bank: string; norek: string; atas_nama: string };
+    rekening?: { bank: string; norek: string; atas_nama: string } | null;
     kepemilikan_no?: string | null;
+    keping?: { no: number; sku: string; nama: string; berat: number; serial: string; harga: number }[];
+    metode_bayar?: string;
     pernyataan: string[];
   };
 }
@@ -61,9 +64,11 @@ export default function Dokumen() {
   if (!d) return <div className="doc muted">Memuat…</div>;
   const c = d.content;
   const sale = d.kind === 'persetujuan';
+  const buy = d.kind === 'pembelian';
 
   return (
     <>
+      <PrintBar />
       <div className="doc">
         <div className="head">
           <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>
@@ -98,6 +103,12 @@ export default function Dokumen() {
               <dd>{c.pihak.tgl_lahir}</dd>
             </>
           )}
+          {c.pihak.umur != null && (
+            <>
+              <dt>Umur</dt>
+              <dd>{c.pihak.umur} tahun</dd>
+            </>
+          )}
           {c.pihak.hp && (
             <>
               <dt>No. HP</dt>
@@ -117,6 +128,47 @@ export default function Dokumen() {
           )}
         </dl>
 
+        {buy && c.keping && (
+          <>
+            <p style={{ fontSize: 14 }}>membeli dari Raja Emas logam mulia berikut:</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>No</th>
+                  <th>Uraian barang</th>
+                  <th>Nomor seri</th>
+                  <th style={{ textAlign: 'right' }}>Harga</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.keping.map((k) => (
+                  <tr key={k.no}>
+                    <td>{k.no}</td>
+                    <td>
+                      {k.nama}
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        {k.sku} · {gram(k.berat, k.berat < 1 ? 1 : 0)}
+                      </div>
+                    </td>
+                    <td>
+                      <b>{k.serial}</b>
+                    </td>
+                    <td style={{ textAlign: 'right' }}>{rupiah(k.harga)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="row" style={{ justifyContent: 'space-between', borderTop: '2px solid var(--ink)', marginTop: 16, paddingTop: 10 }}>
+              <b>Harga total</b>
+              <b style={{ fontSize: 20 }}>{rupiah(c.total)}</b>
+            </div>
+            <div className="muted" style={{ textAlign: 'right', fontStyle: 'italic', fontSize: 13 }}>
+              {c.terbilang}
+            </div>
+            <p style={{ fontSize: 14 }}>Harga menurut daftar harga jual LM Raja Emas. Cara pembayaran: {c.metode_bayar}.</p>
+          </>
+        )}
+        {!buy && <>
         <p style={{ fontSize: 14 }}>{sale ? 'menjual dan menyerahkan kepada Raja Emas barang berikut:' : 'atas barang berikut:'}</p>
         <table>
           <thead>
@@ -137,6 +189,7 @@ export default function Dokumen() {
                   <div className="muted" style={{ fontSize: 12 }}>
                     {it.kondisi} · berat kotor {gram(it.berat_kotor)}
                     {it.non_emas ? ` · non-emas ${gram(it.non_emas)}` : ''}
+                    {it.kadar_dari ? ` · kadar: ${it.kadar_dari}` : ''}
                     {it.kelas_harga ? ` · ${it.kelas_harga}` : it.karat != null ? ` · ${it.karat}K` : ''}
                     {sale && it.harga_per_gram != null ? ` · ${rupiah(it.harga_per_gram)}/g` : ''}
                   </div>
@@ -148,6 +201,7 @@ export default function Dokumen() {
             ))}
           </tbody>
         </table>
+        </>}
         {sale && (
           <>
             <div className="row" style={{ justifyContent: 'space-between', borderTop: '2px solid var(--ink)', marginTop: 16, paddingTop: 10 }}>
@@ -161,8 +215,7 @@ export default function Dokumen() {
               {c.daftar_harga
                 ? `Harga per gram menurut daftar harga resmi Raja Emas wilayah ${c.daftar_harga.wilayah} (diperbarui ${new Date(c.daftar_harga.diperbarui).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB), sesuai kelas karat hasil uji XRF.`
                 : `Harga emas murni ${rupiah(c.harga_murni)}/g.`}{' '}
-              Dibayar melalui transfer ke {c.rekening?.bank} {c.rekening?.norek} a.n.{' '}
-              {c.rekening?.atas_nama}.
+              {c.rekening ? `Dibayar melalui transfer ke ${c.rekening.bank} ${c.rekening.norek} a.n. ${c.rekening.atas_nama}.` : 'Dibayar tunai di gerai.'}
             </p>
           </>
         )}

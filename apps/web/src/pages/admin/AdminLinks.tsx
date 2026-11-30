@@ -2,12 +2,16 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { setToken } from '../../api';
 import { LOGO_URL } from '../../config';
 
+const COUNTER = ['cs', 'admin', 'superadmin'];
+const ADMIN = ['admin', 'superadmin'];
 const ITEMS = [
-  { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true },
-  { to: '/admin/riwayat', label: 'Riwayat', icon: 'history' },
-  { to: '/admin/kamera', label: 'Kamera', icon: 'videocam' },
-  { to: '/edge', label: 'Edge', icon: 'router', admin: true },
-  { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', admin: true },
+  { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true, roles: COUNTER },
+  { to: '/admin/riwayat', label: 'Riwayat', icon: 'history', roles: COUNTER },
+  { to: '/admin/kamera', label: 'Kamera', icon: 'videocam', roles: COUNTER },
+  { to: '/finance', label: 'Finance', icon: 'payments', roles: ['finance', 'superadmin'] },
+  { to: '/checker', label: 'Checker', icon: 'fact_check', roles: ['checker', ...ADMIN] },
+  { to: '/edge', label: 'Edge', icon: 'router', roles: ADMIN },
+  { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', roles: ADMIN },
 ];
 
 /**
@@ -37,7 +41,7 @@ export default function AdminLinks({ role }: { role?: string }) {
           <img src={LOGO_URL} alt="Raja Emas Indonesia" />
         </div>
         <div className="appnav-title">Menu</div>
-        {ITEMS.filter((i) => !(i.admin && role === 'cs')).map((i) => (
+        {ITEMS.filter((i) => i.roles.includes(role ?? 'cs')).map((i) => (
           <NavLink key={i.to} to={i.to} end={i.end} className="appnav-item">
             <span className="appnav-ind">
               <span className="ms">{i.icon}</span>

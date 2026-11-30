@@ -20,6 +20,8 @@ const Riwayat = lazy(() => import('./pages/admin/Riwayat'));
 const Pengaturan = lazy(() => import('./pages/admin/Pengaturan'));
 const Kamera = lazy(() => import('./pages/admin/Kamera'));
 const Edge = lazy(() => import('./pages/admin/Edge'));
+const Finance = lazy(() => import('./pages/admin/Finance'));
+const Checker = lazy(() => import('./pages/admin/Checker'));
 // Customer (no login: tablet uses the counter token in the URL, documents use signed links)
 const Home = lazy(() => import('./pages/customer/Home'));
 const Tablet = lazy(() => import('./pages/customer/Tablet'));
@@ -44,6 +46,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/admin/pengaturan" element={<Pengaturan />} />
           <Route path="/admin/kamera" element={<Kamera />} />
           <Route path="/edge" element={<Edge />} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/checker" element={<Checker />} />
 
           <Route path="/" element={<Home />} />
           <Route path="/tablet" element={<TabletMasuk />} />

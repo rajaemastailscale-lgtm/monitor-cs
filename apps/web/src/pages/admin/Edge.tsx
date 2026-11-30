@@ -23,10 +23,11 @@ interface EdgeStatus {
   version: string;
   platform?: string;
   uptimeSec?: number;
-  config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string }; scale?: ScaleCfg };
+  config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string }; scale?: ScaleCfg; airScale?: ScaleCfg & { alat?: string } };
   videoDevices: string[];
   serialPorts?: string[];
   scale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; stable: boolean; note: string | null; at: string | null; lines: string[] };
+  airScale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; at: string | null; lines: string[] };
   /** Tablet edge Android: sumber "tablet" = kamera belakang tablet. */
   tabletCamera?: boolean;
   battery?: { percent: number; charging: boolean };
@@ -229,6 +230,24 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
                 )}
               </div>
             )}
+            {e.airScale && e.airScale.mode === 'rs232' && (
+              <div className="edge-xrf">
+                <b>Timbangan air RS232</b>{' '}
+                <span className={e.airScale.ok ? 'ok' : 'bad'}>
+                  {e.airScale.ok ? 'terhubung' : e.airScale.state}
+                  {e.airScale.port ? ` · ${e.airScale.port}` : ''}
+                  {e.airScale.ok && e.airScale.value != null ? ` · hasil terakhir ${e.airScale.value}` : ''}
+                </span>
+                {e.airScale.lines?.length > 0 && (
+                  <details>
+                    <summary className="muted" style={{ fontSize: 12, cursor: 'pointer' }}>
+                      Data mentah dari timbangan air
+                    </summary>
+                    <pre className="edge-raw">{e.airScale.lines.join('\n')}</pre>
+                  </details>
+                )}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12 }}>
               {e.platform} · menyala {dur(e.uptimeSec)} · {e.config.fps} gbr/dtk · lebar {e.config.width}px
               {e.battery && e.battery.percent >= 0 ? ` · baterai ${e.battery.percent}%${e.battery.charging ? ' (dicas)' : ''}` : ''}
@@ -350,6 +369,7 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
   const [xrfMode, setXrfMode] = useState(e.config.xrf.mode);
   const [xrfHost, setXrfHost] = useState(e.config.xrf.host ?? '');
   const [scale, setScale] = useState<ScaleCfg>({ mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '', ...(e.config.scale ?? {}) });
+  const [airScale, setAirScale] = useState<ScaleCfg & { alat: string }>({ mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '', alat: 'auto', ...(e.config.airScale ?? {}) } as ScaleCfg & { alat: string });
   const canScale = !e.tabletCamera; // RS232 only on the Linux edge
   // Edge Linux: webcam USB yang terdeteksi; tablet edge Android: kamera belakang tablet.
   const devices = e.tabletCamera ? [] : e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
@@ -357,7 +377,7 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
   const save = () => {
     const cameras = Object.fromEntries(ROLES.map((r) => [r.key, sel[r.key] === 'rtsp' ? rtsp[r.key].trim() : sel[r.key]]));
     run(
-      () => api(`/api/edge/${c.id}/config`, { body: { cameras, fps, width, xrf: { mode: xrfMode, host: xrfHost }, scale: canScale ? scale : undefined } }).then(done),
+      () => api(`/api/edge/${c.id}/config`, { body: { cameras, fps, width, xrf: { mode: xrfMode, host: xrfHost }, scale: canScale ? scale : undefined, airScale: canScale ? airScale : undefined } }).then(done),
       'Pengaturan dikirim — edge menjalankan ulang (±5 detik)',
     );
   };
@@ -455,6 +475,58 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
               <label className="grow">
                 <span className="f">Perintah minta berat</span>
                 <input className="in" placeholder="kosong = otomatis" value={scale.poll} onChange={(ev) => setScale({ ...scale, poll: ev.target.value })} />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+      {canScale && (
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <label className="grow">
+            <span className="f">Timbangan air</span>
+            <select className="in" value={airScale.mode} onChange={(ev) => setAirScale({ ...airScale, mode: ev.target.value })}>
+              <option value="off">Tidak dipakai / input manual</option>
+              <option value="rs232">Kabel data RS232</option>
+            </select>
+          </label>
+          {airScale.mode === 'rs232' && (
+            <>
+              <label className="grow">
+                <span className="f">Alat</span>
+                <select className="in" value={airScale.alat} onChange={(ev) => setAirScale({ ...airScale, alat: ev.target.value })}>
+                  <option value="auto">Deteksi otomatis</option>
+                  <option value="alfa-mirage">Alfa Mirage</option>
+                  <option value="tws-153">Matsuhaku TWS-153</option>
+                </select>
+              </label>
+              <label className="grow">
+                <span className="f">Port</span>
+                <select className="in" value={airScale.port} onChange={(ev) => setAirScale({ ...airScale, port: ev.target.value })}>
+                  <option value="auto">Otomatis{e.serialPorts?.[1] ? ` (${e.serialPorts[1]})` : ' (adaptor kedua)'}</option>
+                  {(e.serialPorts ?? []).map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="f">Baud</span>
+                <select className="in" value={airScale.baud} onChange={(ev) => setAirScale({ ...airScale, baud: Number(ev.target.value) })}>
+                  {BAUDS.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="f">Paritas</span>
+                <select className="in" value={airScale.parity} onChange={(ev) => setAirScale({ ...airScale, parity: ev.target.value })}>
+                  <option value="none">8N1</option>
+                  <option value="even">Genap</option>
+                  <option value="odd">Ganjil</option>
+                </select>
               </label>
             </>
           )}

@@ -80,6 +80,8 @@ interface Room {
   edgeAt: number;
   /** Last weight from the scale's RS232 cable (edge Linux), preferred over the camera reading. */
   deviceScale: { value: number | null; stable: boolean; note: string | null; at: number } | null;
+  /** Last measurement from the water scale (density meter) on the edge. */
+  deviceAir: DeviceAir | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -87,7 +89,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null };
     rooms.set(counterId, r);
   }
   return r;
@@ -131,6 +133,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
   send(ws, { type: 'scale_live', reading: deviceScaleReading(r) });
+  send(ws, { type: 'air_live', reading: r.deviceAir });
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
     startXrfWatch();
@@ -152,6 +155,25 @@ export function joinAgent(counterId: string, ws: WebSocket) {
     if (msg?.type === 'edge_status' && msg.status && typeof msg.status === 'object' && String(raw).length < 50_000) {
       r.edgeStatus = msg.status;
       r.edgeAt = Date.now();
+      return;
+    }
+    if (msg?.type === 'air_device' && msg.reading && typeof msg.reading === 'object') {
+      const x = msg.reading;
+      const num = (v: unknown, a: number, z: number) => {
+        const n = Number(v);
+        return v != null && Number.isFinite(n) && n >= a && n <= z ? Math.round(n * 1000) / 1000 : null;
+      };
+      r.deviceAir = {
+        densitas: num(x.densitas, 1, 22),
+        kadar: num(x.kadar, 0, 100),
+        karat: num(x.karat, 1, 24),
+        beratUdara: num(x.beratUdara, 0.001, 5000),
+        beratAir: num(x.beratAir, 0, 5000),
+        alat: typeof x.alat === 'string' ? x.alat.slice(0, 30) : null,
+        raw: typeof x.raw === 'string' ? x.raw.slice(0, 400) : null,
+        at: new Date().toISOString(),
+      };
+      broadcast(counterId, { type: 'air_live', reading: r.deviceAir });
       return;
     }
     if (msg?.type === 'scale_device' && msg.reading && typeof msg.reading === 'object') {
@@ -241,3 +263,16 @@ export function setScale(counterId: string, reading: ScaleReading | null) {
   r.scale = reading;
   broadcast(counterId, { type: 'scale', reading, weighing: r.weighing });
 }
+
+export interface DeviceAir {
+  densitas: number | null;
+  kadar: number | null;
+  karat: number | null;
+  beratUdara: number | null;
+  beratAir: number | null;
+  alat: string | null;
+  raw: string | null;
+  at: string;
+}
+/** Last water-scale measurement of a counter (null when none since the server started). */
+export const deviceAirReading = (counterId: string): DeviceAir | null => room(counterId).deviceAir;

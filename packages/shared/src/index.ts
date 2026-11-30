@@ -11,7 +11,22 @@ export const STEPS = [
   { key: 'selesai', label: 'Selesai' },
 ] as const;
 
-export type StepKey = (typeof STEPS)[number]['key'];
+/** Customer buys LM Raja Emas bars from the counter (jenis 'beli'): no weighing/XRF, a serial number per bar. */
+export const STEPS_BELI = [
+  { key: 'welcome', label: 'Selamat datang' },
+  { key: 'produk', label: 'Pilih produk' },
+  { key: 'persetujuan', label: 'Persetujuan' },
+  { key: 'pembayaran', label: 'Pembayaran' },
+  { key: 'tanda_terima', label: 'Serah terima' },
+  { key: 'selesai', label: 'Selesai' },
+] as const;
+
+export type StepKey = (typeof STEPS)[number]['key'] | (typeof STEPS_BELI)[number]['key'];
+export type StepDef = { readonly key: StepKey; readonly label: string };
+/** The steps of a transaction: buying LM has its own, shorter flow. */
+export const stepsFor = (jenis: TxJenis | undefined | null): readonly StepDef[] => (jenis === 'beli' ? STEPS_BELI : STEPS);
+export const stepLabel = (key: string, jenis?: TxJenis | null) =>
+  stepsFor(jenis).find((s) => s.key === key)?.label ?? STEPS_BELI.find((s) => s.key === key)?.label ?? key;
 export type Phase = 'awal' | 'validasi';
 /**
  * aktif → (BAST ditandatangani) menunggu_pembayaran → (bukti transfer) dibayar
@@ -33,9 +48,14 @@ export const XRF_POINTS: Record<Phase, number> = { awal: 3, validasi: 2 };
 export const SUMBER_OPTIONS = ['Kebetulan lewat', 'Dari keluarga/teman', 'Instagram', 'TikTok', 'Google Maps', 'Lainnya'];
 export const KEPEMILIKAN_OPTIONS = ['Milik sendiri', 'Milik keluarga'];
 export const JENIS_OPTIONS = ['Perhiasan', 'Logam mulia', 'Koin', 'Lainnya'];
-/** Jenis transaksi dari sisi pelanggan. Alur counter = jual; beli & tukar hanya label (dicatat di kasir lain). */
+/**
+ * Jenis transaksi dari sisi pelanggan: jual = pelanggan menjual emas (timbang + XRF), beli = pelanggan
+ * membeli LM Raja Emas (nomor seri per keping), tukar = label saja (alur jual).
+ */
 export type TxJenis = 'jual' | 'beli' | 'tukar';
-export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', beli: 'Beli', tukar: 'Tukar tambah' };
+export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', beli: 'Beli LM Raja Emas', tukar: 'Tukar tambah' };
+export type MetodeBayar = 'tunai' | 'transfer';
+export const METODE_BAYAR_LABEL: Record<MetodeBayar, string> = { tunai: 'Tunai', transfer: 'Transfer bank' };
 /** Ulasan Google Maps: belum diminta → link diminta/dikirim → sudah mengulas (dikonfirmasi petugas). */
 export type GoogleReview = 'belum' | 'diminta' | 'sudah';
 export const GOOGLE_REVIEW_LABEL: Record<GoogleReview, string> = { belum: 'Belum diminta', diminta: 'Sudah diminta', sudah: 'Sudah mengulas' };
@@ -54,6 +74,51 @@ export interface XrfPoint {
   pdfUrl: string | null;           // original PEDX PDF
 }
 
+/**
+ * Water-scale (hydrostatic / density meter) measurement: Alfa Mirage or Matsuhaku TWS-153 over RS232,
+ * or typed by CS. Kadar is the device's own Au % when it sends one, otherwise computed from density.
+ */
+export interface AirReading {
+  id: string;
+  beratUdara: number | null; // g, weighed in air
+  beratAir: number | null; // g, weighed in water
+  densitas: number | null; // g/cm³
+  kadar: number | null; // Au %
+  karat: number | null; // as shown by the device, if sent
+  /** device = the kadar came from the device; densitas = computed from density / the two weights */
+  kadarDari: 'alat' | 'densitas';
+  sumber: 'rs232' | 'manual';
+  alat: string | null;
+  at: string;
+  /** RS232 only: when the device sent it (one device result is recorded once). */
+  deviceAt?: string;
+}
+/**
+ * Which single measurement CS chose as the kadar for the price of one item in one phase:
+ * one XRF point, one water-scale reading, or (null = default) the average of the XRF points.
+ */
+export type AcuanPilihan = { sumber: 'xrf'; id: string } | { sumber: 'air'; id: string } | null;
+
+/** Density of water at ~25 °C, used when the density is computed from the two weights. */
+export const RHO_AIR = 0.997;
+/** Density from weight in air and in water (Archimedes). */
+export function densitasDariBerat(udara: number | null | undefined, air: number | null | undefined): number | null {
+  if (!udara || air == null || !(udara > air) || air < 0) return null;
+  return Math.round(((udara * RHO_AIR) / (udara - air)) * 1000) / 1000;
+}
+/**
+ * Au % from density, two-component model: gold (19.32 g/cm³) + the rest of the alloy (Ag/Cu ≈ 10.0 g/cm³),
+ * the usual assumption of gold density testers. Stones or hollow pieces give wrong values — that is why
+ * CS chooses which measurement is the price reference.
+ */
+export function kadarDariDensitas(rho: number | null | undefined): number | null {
+  if (!rho || rho <= 0) return null;
+  const RHO_AU = 19.32;
+  const RHO_ALLOY = 10.0;
+  const x = (1 / rho - 1 / RHO_ALLOY) / (1 / RHO_AU - 1 / RHO_ALLOY);
+  return Math.round(Math.min(100, Math.max(0, x * 100)) * 100) / 100;
+}
+
 export interface PhaseData {
   berat: number | null;          // gross weight (g) from scale
   /** kamera = dibaca dari layar timbangan (AI); rs232 = dari kabel data timbangan; manual = diketik CS */
@@ -62,6 +127,10 @@ export interface PhaseData {
   nonEmas: number;               // stones / non-gold parts (g)
   foto: string | null;           // tray photo
   xrf: XrfPoint[];
+  /** Water-scale measurements for this phase (the test can be repeated). */
+  airs?: AirReading[];
+  /** The measurement CS chose for the price; null = average of the XRF points. */
+  acuan?: AcuanPilihan;
 }
 
 export interface Item {
@@ -77,6 +146,32 @@ export interface Item {
   reportCode: string;
   reportUrl: string | null;
 }
+
+/** One LM Raja Emas product from the sell-price sheet (SKU LMB-01 … LMB-1000). Harga = per keping. */
+export interface ProdukLm {
+  sku: string;
+  nama: string;
+  berat: number; // gram
+  harga: number; // Rp per keping
+}
+/** Sell prices of LM Raja Emas, frozen into a purchase when it starts. */
+export interface HargaJual {
+  sumber: string; // "google-sheet"
+  diambil: string; // ISO, when the server fetched the sheet
+  produk: ProdukLm[];
+}
+/** One bar the customer buys. Serial number is required and unique across all (not cancelled) sales. */
+export interface BeliItem {
+  id: string;
+  no: number;
+  sku: string;
+  nama: string;
+  berat: number;
+  harga: number;
+  serial: string | null;
+}
+/** Nomor seri: huruf besar, tanpa spasi berlebih. */
+export const normSerial = (v: string) => v.toUpperCase().replace(/\s+/g, ' ').trim();
 
 /** One line of the customer-visible "what happened to your gold" log. */
 export interface TimelineEntry {
@@ -109,11 +204,13 @@ export interface Ownership {
   hubungan?: string; // relationship to the seller
   asal: string; // how the gold was obtained
 }
-export type DocKind = 'kepemilikan' | 'persetujuan';
+export type DocKind = 'kepemilikan' | 'persetujuan' | 'pembelian';
 export const DOC_TITLE: Record<DocKind, string> = {
   kepemilikan: 'Surat Keterangan Kepemilikan Emas',
   persetujuan: 'Surat Persetujuan Transaksi Jual Beli Emas',
+  pembelian: 'Surat Persetujuan Pembelian Logam Mulia',
 };
+export const DOC_SHORT: Record<DocKind, string> = { kepemilikan: 'Surat kepemilikan', persetujuan: 'Surat persetujuan', pembelian: 'Surat pembelian' };
 export interface DocRef {
   kind: DocKind;
   no: string;
@@ -148,9 +245,17 @@ export interface Transaction {
   receivedAt: string | null;
   waSentAt: string | null;
   jenis: TxJenis;
+  /** Made by a demo account: gold check may be auto-filled, no KTP/Dukcapil. Not a real transaction. */
+  demo: boolean;
   googleReview: { status: GoogleReview; requestedAt: string | null; reviewedAt: string | null };
   documents: DocRef[];
   items: Item[];
+  /** Beli: bars bought, with serial numbers. Empty for jual. */
+  beli: BeliItem[];
+  /** Beli: sell-price list frozen when the transaction started. */
+  hargaJual: HargaJual | null;
+  /** Beli: how the customer pays (chosen when signing; CS records the actual payment). */
+  pembayaran: { metode: MetodeBayar; diterima?: number | null } | null;
   timeline: TimelineEntry[];
   createdAt: string;
   completedAt: string | null;
@@ -207,10 +312,33 @@ export function karatRange(k: number): [number, number] {
   return [Math.round((k / 24) * 10000) / 100, Math.floor(((k + 1) / 24) * 10000) / 100];
 }
 
-/** Which phase is authoritative: validasi once it has weight + XRF, else awal. */
+/** Which phase is authoritative: validasi once it has weight + a kadar (XRF or water scale), else awal. */
 export function finalPhase(item: Item): PhaseData {
   const v = item.validasi;
-  return v.berat != null && v.xrf.length > 0 ? v : item.awal;
+  return v.berat != null && (v.xrf.length > 0 || !!v.airs?.length) ? v : item.awal;
+}
+
+/**
+ * The kadar that sets the price: the measurement CS chose (one XRF point or one water-scale reading),
+ * else the average of the XRF points. A chosen measurement that was removed gives null (choose again).
+ */
+export function kadarAcuan(p: PhaseData): number | null {
+  const a = p.acuan;
+  if (!a) return kadar(p);
+  if (a.sumber === 'xrf') return p.xrf.find((x) => x.id === a.id)?.au ?? null;
+  return p.airs?.find((x) => x.id === a.id)?.kadar ?? null;
+}
+
+/** Short label of the chosen measurement, e.g. "XRF titik 2", "Timbangan air #1", "Rata-rata XRF (3 titik)". */
+export function labelAcuan(p: PhaseData): string {
+  const a = p.acuan;
+  if (!a) return p.xrf.length ? `Rata-rata XRF (${p.xrf.length} titik)` : 'Rata-rata XRF';
+  if (a.sumber === 'xrf') {
+    const i = p.xrf.findIndex((x) => x.id === a.id);
+    return i >= 0 ? `XRF titik ${i + 1}` : 'XRF (titik dihapus — pilih ulang)';
+  }
+  const i = (p.airs ?? []).findIndex((x) => x.id === a.id);
+  return i >= 0 ? `Timbangan air #${i + 1}` : 'Timbangan air (dihapus — pilih ulang)';
 }
 
 /**
@@ -233,7 +361,7 @@ type Priced = Pick<Transaction, 'hargaMurni' | 'hargaTabel'>;
 
 /** How an item is priced: the table row used, and its Rp/gram. */
 export function hargaItem(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: PhaseData): { kelas: string | null; perGram: number | null } {
-  const k = kadar(p);
+  const k = kadarAcuan(p);
   if (k == null) return { kelas: null, perGram: null };
   const t = tx.hargaTabel;
   if (!t) return { kelas: `${karat(k)}K`, perGram: Math.round((k / 100) * tx.hargaMurni) }; // legacy transactions
@@ -258,7 +386,10 @@ export function nilaiPhase(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: 
   return Math.round(b * g);
 }
 
+export const totalBeli = (tx: Pick<Transaction, 'beli'>) => (tx.beli ?? []).reduce((a, b) => a + b.harga, 0);
+
 export function totalTx(tx: Transaction, phase: Phase | 'final'): number {
+  if (tx.jenis === 'beli') return totalBeli(tx);
   return tx.items.reduce((sum, it) => {
     const p = phase === 'final' ? finalPhase(it) : it[phase];
     return sum + (nilaiPhase(tx, it, p) ?? 0);
@@ -312,16 +443,38 @@ export function pernyataanKepemilikan(o: Ownership): string[] {
   ];
 }
 
-export function pernyataanPersetujuan(kepemilikanNo: string | null): string[] {
+export function pernyataanPersetujuan(kepemilikanNo: string | null, metode: MetodeBayar = 'transfer'): string[] {
   return [
     'Saya telah menyaksikan sendiri penimbangan dan uji kadar emas, serta menyetujui hasil dan harganya sebagaimana tercantum dalam surat ini.',
-    'Saya menjual dan menyerahkan emas tersebut kepada Raja Emas dengan harga total di atas, yang dibayarkan melalui transfer ke rekening atas nama saya sendiri.',
+    metode === 'tunai'
+      ? 'Saya menjual dan menyerahkan emas tersebut kepada Raja Emas dengan harga total di atas, yang dibayarkan tunai kepada saya di gerai.'
+      : 'Saya menjual dan menyerahkan emas tersebut kepada Raja Emas dengan harga total di atas, yang dibayarkan melalui transfer ke rekening atas nama saya sendiri.',
     kepemilikanNo
       ? `Emas yang dijual sesuai dengan Surat Keterangan Kepemilikan Emas No. ${kepemilikanNo} yang telah saya tandatangani.`
       : 'Emas yang dijual adalah milik sah saya, bukan hasil kejahatan, dan tidak dalam sengketa atau jaminan.',
     'Saya menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.',
     'Surat ini saya tandatangani secara elektronik atas kehendak sendiri, dalam keadaan sadar dan tanpa paksaan.',
   ];
+}
+
+export function pernyataanPembelian(metode: MetodeBayar): string[] {
+  return [
+    'Saya membeli logam mulia Raja Emas sebagaimana tercantum dalam surat ini, dengan nomor seri dan harga yang telah saya periksa dan setujui.',
+    `Saya akan membayar harga total di atas secara ${metode === 'tunai' ? 'tunai di gerai' : 'transfer ke rekening resmi Raja Emas'}; logam mulia diserahkan setelah pembayaran diterima.`,
+    'Dana yang saya gunakan berasal dari sumber yang sah dan bukan hasil tindak pidana.',
+    'Saya menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.',
+    'Surat ini saya tandatangani secara elektronik atas kehendak sendiri, dalam keadaan sadar dan tanpa paksaan.',
+  ];
+}
+
+/** Age in whole years from a DD-MM-YYYY date of birth, at `at` (default now). */
+export function umur(tglLahir: string | null | undefined, at: Date = new Date()): number | null {
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(tglLahir ?? '');
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  let n = at.getFullYear() - y;
+  if (at.getMonth() + 1 < mo || (at.getMonth() + 1 === mo && at.getDate() < d)) n--;
+  return n >= 0 && n < 130 ? n : null;
 }
 
 export const maskNik = (nik: string) => (nik.length > 8 ? nik.slice(0, 4) + '••••••••' + nik.slice(-4) : nik);
@@ -336,13 +489,15 @@ export function waNumber(hp: string): string | null {
 
 /** WhatsApp message with the customer's documents. `origin` = public web URL. */
 export function waMessage(tx: Transaction, origin: string): string {
+  const beli = tx.jenis === 'beli';
   const lines = [
     `Halo ${tx.customer.nama}, terima kasih telah bertransaksi di Raja Emas Indonesia (${tx.branch.nama}).`,
     '',
     `No. transaksi: ${tx.no}`,
-    `Total dibayarkan: ${rupiah(totalTx(tx, 'final'))}`,
+    `${beli ? 'Total pembayaran' : 'Total dibayarkan'}: ${rupiah(totalTx(tx, 'final'))}`,
   ];
-  if (tx.notaUrl) lines.push('', `Nota pembelian: ${origin}${tx.notaUrl}`);
+  if (beli) for (const b of tx.beli) lines.push(`${b.no}. ${b.nama} · No. seri ${b.serial ?? '-'}`);
+  if (tx.notaUrl) lines.push('', `${beli ? 'Nota' : 'Nota pembelian'}: ${origin}${tx.notaUrl}`);
   for (const it of tx.items) if (it.reportUrl) lines.push(`Laporan uji XRF item ${it.no} (${it.nama}): ${origin}${it.reportUrl}`);
   lines.push('', 'Simpan pesan ini sebagai bukti transaksi.');
   return lines.join('\n');

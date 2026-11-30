@@ -16,6 +16,7 @@ import WebSocket from 'ws';
 import { Camera, ffmpegPath } from './camera.js';
 import { XrfPuller, DEFAULT_XRF_PATH } from './xrf.js';
 import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
+import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 
 const VERSION = '1.1.0';
 const ROLES = ['baki', 'timbangan', 'xrf'];
@@ -73,8 +74,15 @@ function configFromLink(link, old) {
       ? { mode: xd.startsWith('wifi') ? 'wifi' : xd === 'usb' ? 'usb' : 'off', host: xd.startsWith('wifi:') ? xd.slice(5) : '', path: q('xrfpath') || DEFAULT_XRF_PATH }
       : (old.xrf ?? { mode: 'off', host: '', path: DEFAULT_XRF_PATH }),
     scale: old.scale ?? DEFAULT_SCALE,
+    airScale: old.airScale ?? DEFAULT_AIR_SCALE,
     statusPort: old.statusPort ?? 8090,
   };
+}
+
+/** Timbangan air (density meter) RS232: same serial settings + which device. */
+function cleanAirScale(b, old) {
+  const c = cleanScale(b, old);
+  return { ...c, alat: b?.alat in AIR_DEVICES ? b.alat : (old?.alat ?? 'auto') };
 }
 
 /** Timbangan RS232 settings from a form / the website panel. */
@@ -113,6 +121,7 @@ function configFromForm(b, old) {
     width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
     xrf: { mode, host, path: String(b.xrf?.path ?? '').trim() || old.xrf?.path || DEFAULT_XRF_PATH },
     scale: b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE),
+    airScale: b.airScale ? cleanAirScale(b.airScale, old.airScale) : (old.airScale ?? DEFAULT_AIR_SCALE),
     statusPort: old.statusPort ?? 8090,
   };
 }
@@ -222,7 +231,7 @@ function connect() {
         const c = msg.config ?? {};
         writeConfig(
           configFromForm(
-            { serverUrl: old.serverUrl, agentToken: '', cameras: c.cameras, fps: c.fps, width: c.width, xrf: { ...c.xrf, path: old.xrf?.path }, scale: c.scale },
+            { serverUrl: old.serverUrl, agentToken: '', cameras: c.cameras, fps: c.fps, width: c.width, xrf: { ...c.xrf, path: old.xrf?.path }, scale: c.scale, airScale: c.airScale },
             old,
           ),
         );
@@ -258,6 +267,14 @@ const scale = new ScaleReader(cfg.scale, {
   },
 });
 
+// Timbangan air (Alfa Mirage / Matsuhaku TWS-153): each finished measurement goes to the server.
+const airScale = new AirScaleReader(cfg.airScale, {
+  log,
+  onReading: (r) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'air_device', reading: r }));
+  },
+});
+
 /** Status + settings (never the token) for the website panel /edge, every 5 s while connected. */
 function reportStatus() {
   if (ws?.readyState !== WebSocket.OPEN) return;
@@ -267,7 +284,7 @@ function reportStatus() {
       type: 'edge_status',
       status: {
         ...statusJson(),
-        config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host }, scale: st.scale },
+        config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host }, scale: st.scale, airScale: st.airScale },
         videoDevices: st.videoDevices,
         serialPorts: st.serialPorts,
         platform: `${os.platform()} ${os.arch()}`,
@@ -294,6 +311,7 @@ function statusJson() {
     })),
     xrf: { mode: xrf.xrf.mode, ...xrf.status },
     scale: scale.status,
+    airScale: airScale.status,
     host: os.hostname(),
     version: VERSION,
   };
@@ -319,6 +337,7 @@ function settingsJson() {
     width: c.width ?? 960,
     xrf: { mode: 'off', host: '', path: DEFAULT_XRF_PATH, ...(c.xrf ?? {}) },
     scale: { ...DEFAULT_SCALE, ...(c.scale ?? {}) },
+    airScale: { ...DEFAULT_AIR_SCALE, ...(c.airScale ?? {}) },
     serialPorts: listSerialPorts(),
     videoDevices,
     configPath,
@@ -365,6 +384,7 @@ function restartSoon() {
     cameras.forEach((c) => c.stop());
     xrf.stop();
     scale.stop();
+    airScale.stop();
     process.exit(0);
   }, 400);
 }
@@ -433,6 +453,7 @@ if (paired) {
   connect();
   xrf.start();
   scale.start();
+  airScale.start();
 }
 
 for (const sig of ['SIGINT', 'SIGTERM'])

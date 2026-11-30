@@ -32,6 +32,8 @@ export function XrfReveal({ item, phase, processing }: { item: Item | null; phas
   const done = visible.length >= need && visible.length === points.length;
   const k = done && item ? kadar(item[phase]) : null;
   const analysing = processing || shown < points.length;
+  const acuan = item?.[phase].acuan;
+  const chosenXrf = acuan?.sumber === 'xrf' ? acuan.id : null;
 
   return (
     <div className="xrf-reveal">
@@ -50,13 +52,14 @@ export function XrfReveal({ item, phase, processing }: { item: Item | null; phas
       )}
       {!analysing && !visible.length && <div className="muted-dark">Menunggu uji kadar dimulai. Petugas akan menembakkan XRF di beberapa titik.</div>}
       {visible.map((x) => (
-        <div key={x.id} className="xrf-point">
+        <div key={x.id} className={`xrf-point ${chosenXrf === x.id ? 'chosen' : ''}`}>
           <div className="xrf-head">
             <span>
               Titik {x.pointNo} <small>{fmtTime(x.measuredAt)}</small>
             </span>
             <b>Emas {persen(x.au)}</b>
           </div>
+          {chosenXrf === x.id && <div className="air-chosen">✓ dipakai untuk harga</div>}
           <div className="stack">
             {Object.entries(x.elements)
               .sort((a, b) => b[1] - a[1])
@@ -119,3 +122,53 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
     </div>
   );
 }
+
+/**
+ * Customer view of the water-scale (density) test: every measurement of this item, the device's latest
+ * result while it is being measured, and which measurement the officer chose for the price.
+ */
+export function AirReveal({ item, phase, live }: { item: Item | null; phase: Phase; live: AirLive | null }) {
+  const p = item?.[phase];
+  const airs = p?.airs ?? [];
+  const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
+  // a device result from the last 2 minutes that is not recorded yet = "sedang diukur"
+  const fresh = live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at) ? live : null;
+  return (
+    <div className="xrf-reveal air-reveal">
+      {fresh && (
+        <div className="air-now">
+          <div className="analysing">
+            <span className="dot" /> Hasil terbaru dari timbangan air
+          </div>
+          <b>{fresh.kadar != null ? `Emas ${persen(fresh.kadar)}` : fresh.densitas != null ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³` : '–'}</b>
+          <small>
+            {fresh.densitas != null && `densitas ${fresh.densitas.toLocaleString('id-ID')} g/cm³`}
+            {fresh.karat != null && ` · ${fresh.karat}K`}
+          </small>
+        </div>
+      )}
+      {!fresh && !airs.length && (
+        <div className="muted-dark">Menunggu pengukuran. Emas ditimbang di udara lalu di dalam air untuk mengukur massa jenisnya.</div>
+      )}
+      {airs.map((a, i) => (
+        <div key={a.id} className={`xrf-point ${chosen === a.id ? 'chosen' : ''}`}>
+          <div className="xrf-head">
+            <span>
+              Pengukuran {i + 1} <small>{fmtTime(a.at)}</small>
+            </span>
+            <b>Emas {persen(a.kadar)}</b>
+          </div>
+          <div className="air-meta">
+            {a.densitas != null && <>densitas {a.densitas.toLocaleString('id-ID')} g/cm³ · </>}
+            {a.kadar != null && `${karat(a.kadar)}K`}
+            {a.beratUdara != null && ` · udara ${a.beratUdara.toLocaleString('id-ID')} g`}
+            {a.beratAir != null && ` · air ${a.beratAir.toLocaleString('id-ID')} g`}
+          </div>
+          {chosen === a.id && <div className="air-chosen">✓ dipakai untuk harga</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export type AirLive = { densitas: number | null; kadar: number | null; karat: number | null; at: string };

@@ -1,8 +1,15 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import {
-  STEPS,
   XRF_POINTS,
+  normSerial,
+  stepsFor,
+  densitasDariBerat,
+  kadarDariDensitas,
+  kadarAcuan,
+  labelAcuan,
+  type AirReading,
+  type MetodeBayar,
   GOOGLE_REVIEW_LABEL,
   JENIS_TX_LABEL,
   type GoogleReview,
@@ -37,17 +44,18 @@ import {
   verify,
   type StaffSession,
 } from './auth.ts';
-import { loadTx } from './txview.ts';
+import { loadTx, loadTxMany } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
-import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, persetujuanContent } from './documents.ts';
+import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, pembelianContent, persetujuanContent } from './documents.ts';
+import { hargaJual, hargaJualStatus } from './hargajual.ts';
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -171,11 +179,21 @@ function stepGuard(tx: Transaction, to: StepKey) {
   const need = (cond: boolean, msg: string) => {
     if (!cond) throw bad(msg);
   };
+  if (tx.jenis === 'beli') {
+    if (to === 'persetujuan') {
+      need(tx.beli.length > 0, 'Tambahkan minimal 1 keping logam mulia');
+      for (const b of tx.beli) need(!!b.serial, `Keping ${b.no} (${b.nama}): nomor seri belum diisi`);
+    }
+    if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
+      throw bad('Tahap ini berjalan otomatis: pembeli menandatangani persetujuan → pembayaran dicatat → pembeli menandatangani serah terima');
+    return;
+  }
   if (to === 'persetujuan') {
     need(tx.items.length > 0, 'Tambahkan minimal 1 item');
     for (const it of tx.items) {
       need(it.awal.berat != null, `Item ${it.no}: berat belum ditetapkan`);
-      need(it.awal.xrf.length > 0, `Item ${it.no}: belum ada hasil XRF`);
+      need(it.awal.xrf.length > 0 || !!it.awal.airs?.length, `Item ${it.no}: belum ada hasil XRF / timbangan air`);
+      need(kadarAcuan(it.awal) != null, `Item ${it.no}: pilih pengukuran yang dipakai untuk harga (${labelAcuan(it.awal)})`);
       const h = hargaItem(tx, it, it.awal);
       need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
@@ -184,7 +202,8 @@ function stepGuard(tx: Transaction, to: StepKey) {
   if (to === 'tinjau') {
     for (const it of tx.items) {
       need(it.validasi.berat != null, `Item ${it.no}: berat validasi belum ditetapkan`);
-      need(it.validasi.xrf.length > 0, `Item ${it.no}: XRF validasi belum ada`);
+      need(it.validasi.xrf.length > 0 || !!it.validasi.airs?.length, `Item ${it.no}: XRF / timbangan air validasi belum ada`);
+      need(kadarAcuan(it.validasi) != null, `Item ${it.no}: pilih pengukuran validasi yang dipakai untuk harga (${labelAcuan(it.validasi)})`);
       const h = hargaItem(tx, it, it.validasi);
       need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
@@ -209,7 +228,7 @@ export async function routes(app: FastifyInstance) {
     if (s && s.active && !s.pin_hash) throw new HttpError(401, 'PIN belum diatur — minta admin cabang mengatur PIN Anda di Pengaturan');
     if (!s || !s.pin_hash || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
     if (!s.active) throw new HttpError(401, 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin');
-    return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }) };
+    return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }), role: s.role };
   });
 
   app.get('/api/me', async (req) => {
@@ -221,7 +240,7 @@ export async function routes(app: FastifyInstance) {
       s.branchId,
     ]);
     return {
-      staff: { id: s.sid, nama: s.nama, role: s.role },
+      staff: { id: s.sid, nama: s.nama, role: s.role, demo: !!(await one('SELECT demo FROM staff WHERE id = $1', [s.sid]))?.demo },
       branch: {
         ...branch,
         hargaMurni: branch.harga_murni,
@@ -232,6 +251,7 @@ export async function routes(app: FastifyInstance) {
         hargaTabel: branchTable(branch),
       },
       harga: hargaStatus(),
+      hargaJual: hargaJualStatus(),
       counters: counters.map((c) => ({
         id: c.id,
         nama: c.nama,
@@ -341,7 +361,8 @@ export async function routes(app: FastifyInstance) {
     const username = String(b.username ?? '').trim().toLowerCase();
     if (!b.nama?.trim() || !/^[a-z0-9._-]{3,30}$/.test(username)) throw bad('Nama & username (3–30 huruf/angka) wajib');
     if (!/^\d{6}$/.test(String(b.pin ?? ''))) throw bad('PIN harus 6 digit');
-    const role = b.role === 'admin' ? 'admin' : 'cs';
+    // finance = finance pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang
+    const role = ['admin', 'checker'].includes(b.role) ? b.role : b.role === 'finance' && s.role === 'superadmin' ? 'finance' : 'cs';
     const exists = await one('SELECT 1 FROM staff WHERE username = $1', [username]);
     if (exists) throw bad('Username sudah dipakai');
     await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [
@@ -586,8 +607,9 @@ export async function routes(app: FastifyInstance) {
       jenis?: string;
     };
     const jenis = body.jenis && body.jenis in JENIS_TX_LABEL ? body.jenis : 'jual';
+    const demo = !!(await one('SELECT demo FROM staff WHERE id = $1', [s.sid]))?.demo;
     const ktpPath = parseKtpRef(body.ktpRef);
-    if (!ktpPath) throw bad('Foto KTP wajib diambil dulu');
+    if (!ktpPath && !demo) throw bad('Foto KTP wajib diambil dulu');
     const cust: { nama: string; nik: string; hp: string; tglLahir?: string } = {
       nama: String(body.customer?.nama ?? '').trim().toUpperCase(),
       nik: String(body.customer?.nik ?? '').replace(/\D/g, ''),
@@ -597,7 +619,9 @@ export async function routes(app: FastifyInstance) {
     if (cust.nik.length !== 16) throw bad('NIK harus 16 digit');
     const tglLahir = cleanDob(body.customer?.tglLahir);
     let idv: Record<string, unknown> | null = null;
-    if (idvEnabled()) {
+    if (demo) {
+      idv = { result: 'override', alasan: 'Akun demo — tanpa verifikasi', by: s.nama };
+    } else if (idvEnabled()) {
       const checkId = parseIdvRef(body.idvRef ?? '');
       const check = checkId ? await one('SELECT * FROM idv_checks WHERE id = $1', [checkId]) : null;
       const known = check ? null : await one('SELECT * FROM customers WHERE nik = $1 AND verified_at IS NOT NULL', [cust.nik]);
@@ -619,14 +643,20 @@ export async function routes(app: FastifyInstance) {
     // Official price list, frozen into the transaction. With api-harga configured there is no
     // silent fallback to the old kadar x harga murni formula.
     const hargaTabel = hargaApiEnabled() ? branchTable(branch) : null;
-    if (hargaApiEnabled() && !hargaTabel) throw bad('Harga emas dari api-harga belum tersedia untuk wilayah cabang ini — cek koneksi server / pengaturan wilayah');
+    // Buying LM: the sell-price sheet, frozen the same way. The buy-price table is not needed.
+    const hj = jenis === 'beli' ? hargaJual() : null;
+    if (jenis === 'beli') {
+      if (!hj) throw bad('Harga jual LM Raja Emas belum tersedia — cek koneksi server ke Google Sheet harga');
+    } else {
+      if (hargaApiEnabled() && !hargaTabel) throw bad('Harga emas dari api-harga belum tersedia untuk wilayah cabang ini — cek koneksi server / pengaturan wilayah');
+      if (!hargaTabel && !branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
+    }
     if (hargaTabel) branch.harga_murni = hargaTabel.karat['K24*'];
-    if (!branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
     const no = await nextTxNo();
     const t = await one(
-      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis, harga_tabel)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel)],
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis, harga_tabel, harga_jual, demo)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni ?? 0, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel), hj && JSON.stringify(hj), demo],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
@@ -637,7 +667,7 @@ export async function routes(app: FastifyInstance) {
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
       [cust.nik, cust.nama, tglLahir, cust.hp],
     );
-    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
+    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
     return { id: t.id };
@@ -688,9 +718,9 @@ export async function routes(app: FastifyInstance) {
     const t = await txForStaff(s, id);
     if (t.status !== 'aktif') throw bad('Transaksi tidak aktif');
     const { step } = req.body as { step: StepKey };
-    const keys = STEPS.map((x) => x.key) as string[];
-    if (!keys.includes(step)) throw bad('Langkah tidak dikenal');
     const tx = (await loadTx(id))!;
+    const keys = stepsFor(tx.jenis).map((x) => x.key) as string[];
+    if (!keys.includes(step)) throw bad('Langkah tidak dikenal');
     if (keys.indexOf(step) > keys.indexOf(tx.step)) stepGuard(tx, step);
     stopWeighing(t.counter_id);
     await q('UPDATE transactions SET step = $1 WHERE id = $2', [step, id]);
@@ -706,6 +736,7 @@ export async function routes(app: FastifyInstance) {
     if (t.status !== 'aktif') throw bad('Transaksi tidak aktif');
     const { alasan } = (req.body ?? {}) as { alasan?: string };
     await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [id]);
+    await q('UPDATE beli_items SET aktif = false WHERE tx_id = $1', [id]); // serial numbers can be sold again
     await audit(id, s.nama, 'tx.cancel', { alasan });
     stopWeighing(t.counter_id);
     await publishTx(t.counter_id);
@@ -719,6 +750,19 @@ export async function routes(app: FastifyInstance) {
     const t = await txForStaff(s, id);
     const jenis = String((req.body as any)?.jenis ?? '');
     if (!(jenis in JENIS_TX_LABEL)) throw bad('Jenis transaksi tidak dikenal');
+    // Beli has its own flow and items: switching to or from it only before anything was recorded.
+    if ((jenis === 'beli') !== (t.jenis === 'beli')) {
+      const n = await one(
+        'SELECT (SELECT count(*) FROM items WHERE tx_id = $1)::int + (SELECT count(*) FROM beli_items WHERE tx_id = $1)::int AS n',
+        [id],
+      );
+      if (t.status !== 'aktif' || t.step !== 'welcome' || n.n > 0) throw bad('Jenis beli hanya bisa diubah di tahap sambutan, sebelum ada item');
+      if (jenis === 'beli') {
+        const hj = hargaJual();
+        if (!hj) throw bad('Harga jual LM Raja Emas belum tersedia');
+        await q('UPDATE transactions SET harga_jual = $1 WHERE id = $2', [JSON.stringify(hj), id]);
+      }
+    }
     await q('UPDATE transactions SET jenis = $1 WHERE id = $2', [jenis, id]);
     await audit(id, s.nama, 'tx.jenis', { from: t.jenis, to: jenis });
     await publishTx(t.counter_id);
@@ -749,16 +793,161 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi belum siap dibayar');
-    const { bukti } = (req.body ?? {}) as { bukti?: string };
-    const file = decodeUpload(bukti ?? '', true);
-    const buktiPath = await saveFile('bukti', file.buf, file.ext);
+    const { bukti, metode, diterima } = (req.body ?? {}) as { bukti?: string; metode?: MetodeBayar; diterima?: number };
+    if (t.jenis === 'beli') {
+      // The customer pays Raja Emas: cash at the counter, or a transfer (proof required).
+      if (metode !== 'tunai' && metode !== 'transfer') throw bad('Pilih metode pembayaran');
+      if (metode === 'transfer' && !bukti) throw bad('Unggah bukti transfer dari pembeli');
+      const total = Number(t.total);
+      let uang: number | null = null;
+      if (metode === 'tunai' && diterima != null && diterima !== ('' as any)) {
+        uang = Math.round(Number(diterima));
+        if (!Number.isFinite(uang) || uang < total) throw bad('Uang tunai yang diterima kurang dari total');
+      }
+      const f = bukti ? decodeUpload(bukti, true) : null;
+      const p = f ? await saveFile('bukti', f.buf, f.ext) : null;
+      await q(
+        `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1,
+                pembayaran = $2 WHERE id = $3 AND status = 'menunggu_pembayaran'`,
+        [p, JSON.stringify({ metode, diterima: uang }), id],
+      );
+      await audit(id, s.nama, 'tx.paid', { bukti: p, metode, total, diterima: uang });
+      await publishTx(t.counter_id);
+      return { ok: true };
+    }
+    await payout(t, s.nama, bukti);
+    return { ok: true };
+  });
+
+  /** Sell flow: Raja Emas paid the seller (transfer with proof, or cash with optional photo). */
+  async function payout(t: any, by: string, bukti?: string) {
+    const cash = t.pembayaran?.metode === 'tunai';
+    if (!cash && !bukti) throw bad('Unggah bukti transfer');
+    const file = bukti ? decodeUpload(bukti, true) : null;
+    const buktiPath = file ? await saveFile('bukti', file.buf, file.ext) : null;
     await q(
-      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1 WHERE id = $2`,
-      [buktiPath, id],
+      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1
+        WHERE id = $2 AND status = 'menunggu_pembayaran'`,
+      [buktiPath, t.id],
     );
-    await audit(id, s.nama, 'tx.paid', { bukti: buktiPath });
+    await audit(t.id, by, 'tx.paid', { bukti: buktiPath, metode: cash ? 'tunai' : 'transfer' });
+    await publishTx(t.counter_id);
+  }
+
+  // ---------- Finance pusat: payouts of every branch ----------
+  const financeOf = (req: FastifyRequest) => {
+    const s = staffOf(req);
+    if (s.role !== 'finance' && s.role !== 'superadmin') throw new HttpError(403, 'Khusus finance');
+    return s;
+  };
+
+  app.get('/api/finance/tx', async (req) => {
+    financeOf(req);
+    const f = req.query as { status?: string; branch?: string; q?: string; demo?: string };
+    const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
+    const rows = await q(
+      `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo,
+              t.paid_proof_path, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
+              s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
+         FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
+        WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
+          AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($4 OR NOT t.demo)
+          AND ($3::text IS NULL OR t.no ILIKE '%' || $3 || '%' OR t.customer->>'nama' ILIKE '%' || $3 || '%')
+        ORDER BY (t.status = 'menunggu_pembayaran') DESC, COALESCE(t.paid_at, t.created_at) DESC LIMIT 300`,
+      [status, f.branch || null, f.q?.trim() || null, f.demo === '1'],
+    );
+    const sum = await q(
+      `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
+        WHERE jenis <> 'beli' AND status IN ('menunggu_pembayaran','dibayar','lunas') AND ($1 OR NOT demo)
+          AND ($2::uuid IS NULL OR branch_id = $2) GROUP BY status`,
+      [f.demo === '1', f.branch || null],
+    );
+    return {
+      ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
+      rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: `/nota/${notaSlug(r.id)}` })),
+    };
+  });
+
+  app.get('/api/finance/branches', async (req) => {
+    financeOf(req);
+    return q(`SELECT id, nama FROM branches ORDER BY nama`);
+  });
+
+  app.post('/api/finance/tx/:id/paid', { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
+    const s = financeOf(req);
+    const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
+    if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
+    if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi tidak sedang menunggu pembayaran');
+    await payout(t, `${s.nama} (finance)`, (req.body as any)?.bukti);
+    return { ok: true };
+  });
+
+  // Undo a payout recorded by mistake (wrong proof / transfer failed) — only before the seller signed the receipt.
+  app.post('/api/finance/tx/:id/batal-bayar', async (req) => {
+    const s = financeOf(req);
+    const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
+    if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
+    if (t.status !== 'dibayar' || t.received_at) throw bad('Hanya pembayaran yang belum ditandatangani penjual yang bisa dibatalkan');
+    const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 200);
+    if (alasan.length < 5) throw bad('Tulis alasan pembatalan pembayaran');
+    await q(
+      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', paid_at = NULL, paid_proof_path = NULL WHERE id = $1 AND status = 'dibayar'`,
+      [t.id],
+    );
+    await audit(t.id, `${s.nama} (finance)`, 'tx.unpaid', { alasan, bukti: t.paid_proof_path });
     await publishTx(t.counter_id);
     return { ok: true };
+  });
+
+  // ---------- Checker emas: label termal (jenis, gramasi, kadar) untuk emas yang sudah dibeli cabang ----------
+  const checkerOf = (req: FastifyRequest) => {
+    const s = staffOf(req);
+    if (s.role !== 'checker' && !isAdmin(s.role)) throw new HttpError(403, 'Khusus checker emas');
+    return s;
+  };
+
+  app.get('/api/checker/items', async (req) => {
+    const s = checkerOf(req);
+    const f = req.query as { q?: string; status?: string };
+    const ids = await q(
+      `SELECT t.id FROM transactions t
+        WHERE t.branch_id = $1 AND t.jenis <> 'beli' AND t.status IN ('menunggu_pembayaran','dibayar','lunas')
+          AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%')
+        ORDER BY COALESCE(t.completed_at, t.created_at) DESC LIMIT 60`,
+      [s.branchId, f.q?.trim() || null],
+    );
+    const txs = await loadTxMany(ids.map((r) => r.id));
+    const printed = await q(
+      `SELECT id, label_printed_at FROM items WHERE tx_id = ANY($1::uuid[])`,
+      [ids.map((r) => r.id)],
+    );
+    const pmap = new Map(printed.map((r) => [r.id, r.label_printed_at?.toISOString() ?? null]));
+    return txs.map((tx) => ({
+      id: tx.id,
+      no: tx.no,
+      status: tx.status,
+      tanggal: tx.completedAt ?? tx.createdAt,
+      staff: tx.staff.nama,
+      branch: tx.branch.nama,
+      demo: tx.demo,
+      hargaMurni: tx.hargaMurni,
+      hargaTabel: tx.hargaTabel,
+      jenis: tx.jenis,
+      items: tx.items.map((it) => ({ ...it, labelPrintedAt: pmap.get(it.id) ?? null })),
+    }));
+  });
+
+  app.post('/api/checker/printed', async (req) => {
+    const s = checkerOf(req);
+    const itemIds = ((req.body as any)?.itemIds ?? []) as string[];
+    if (!Array.isArray(itemIds) || !itemIds.length) throw bad('Tidak ada item');
+    const rows = await q(
+      `UPDATE items i SET label_printed_at = now() FROM transactions t
+        WHERE i.tx_id = t.id AND t.branch_id = $1 AND i.id = ANY($2::uuid[]) RETURNING i.id, i.no, i.tx_id`,
+      [s.branchId, itemIds],
+    );
+    for (const r of rows) await audit(r.tx_id, `${s.nama} (checker)`, 'item.label', { itemId: r.id, no: r.no });
+    return { ok: true, n: rows.length };
   });
 
   app.post('/api/tx/:id/whatsapp', async (req) => {
@@ -783,6 +972,7 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     if (t.status !== 'aktif') throw bad('Transaksi tidak aktif');
+    if (t.jenis === 'beli') throw bad('Transaksi beli memakai daftar logam mulia, bukan item emas');
     const { jenis, nama } = (req.body ?? {}) as { jenis?: string; nama?: string };
     const n = await one('SELECT COALESCE(MAX(no),0)+1 AS no FROM items WHERE tx_id = $1', [id]);
     const code = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -843,6 +1033,225 @@ export async function routes(app: FastifyInstance) {
     await q('DELETE FROM items WHERE id = $1', [id]);
     await audit(it.tx_id, s.nama, 'item.delete', { itemId: id, no: it.no });
     await publishTx(it.counter_id);
+    return { ok: true };
+  });
+
+  // ---------- Demo: fill weight + XRF without real gold (demo accounts, demo transactions only) ----------
+  app.post('/api/items/:id/demo-fill', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const st = await one('SELECT demo FROM staff WHERE id = $1', [s.sid]);
+    const t = await one('SELECT demo, harga_tabel FROM transactions WHERE id = $1', [it.tx_id]);
+    if (!st?.demo || !t?.demo) throw new HttpError(403, 'Hanya untuk akun demo');
+    const phase = parsePhase((req.body as any)?.phase);
+    const col = phaseCols(phase);
+    const lm = it.jenis === 'Logam mulia';
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    // validasi stays close to the first check, as with real gold
+    const base = it[`awal_berat`] != null && phase === 'validasi' ? Number(it.awal_berat) : Math.round(rnd(2, 12) * 1000) / 1000;
+    const berat = phase === 'validasi' ? Math.round((base - rnd(0, 0.004)) * 1000) / 1000 : base;
+    if (it[`${col}_berat`] == null) {
+      await q(`UPDATE items SET ${col}_berat = $1, ${col}_berat_src = 'manual' WHERE id = $2`, [berat, id]);
+      await audit(it.tx_id, s.nama, 'item.weight', { itemId: id, phase, value: berat, source: 'manual', demo: true });
+    }
+    if (lm && !it.produk_lm && t.harga_tabel?.lm) {
+      const first = Object.keys(t.harga_tabel.lm)[0];
+      if (first) await q('UPDATE items SET produk_lm = $1 WHERE id = $2', [first, id]);
+    }
+    const have = await one('SELECT count(*)::int AS n FROM xrf_measurements WHERE item_id = $1 AND phase = $2 AND NOT excluded', [id, phase]);
+    const need = Math.max(0, XRF_POINTS[phase] - have.n);
+    const center = lm ? 99.95 : 75.4;
+    const points: number[] = [];
+    for (let i = 0; i < need; i++) {
+      const au = Math.min(99.99, Math.round(rnd(center - 0.35, center + 0.35) * 100) / 100);
+      const ag = lm ? 0.02 : Math.round(rnd(3, 6) * 100) / 100;
+      const elements = { Au: au, Ag: ag, Cu: Math.round((100 - au - ag) * 100) / 100 };
+      await q(
+        `INSERT INTO xrf_measurements (counter_id, item_id, phase, au, elements, method, measured_at, row_hash)
+         VALUES ($1,$2,$3,$4,$5,'DEMO',now(),$6)`,
+        [it.counter_id, id, phase, au, JSON.stringify(elements), 'demo:' + crypto.randomUUID()],
+      );
+      points.push(au);
+    }
+    if (points.length) await audit(it.tx_id, s.nama, 'xrf.upload', { itemId: id, phase, source: 'demo', points });
+    await publishTx(it.counter_id);
+    return { ok: true, berat, points };
+  });
+
+  // ---------- Timbangan air (density meter) & pilihan pengukuran untuk harga ----------
+  /** Measurements of a phase can change only while that phase is being measured. */
+  const phaseOpen = (step: string, phase: Phase) => (phase === 'awal' ? step === 'welcome' || step === 'cek' : step === 'validasi');
+
+  // Add a water-scale reading for an item (the test can be repeated): the last reading from the device
+  // (RS232), or typed by CS (weight in air + in water, or the density / Au % shown on the device).
+  app.post('/api/items/:id/air', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string };
+    const phase = parsePhase(b.phase);
+    if (!phaseOpen(it.step, phase)) throw bad(phase === 'awal' ? 'Hasil cek awal terkunci setelah tahap persetujuan' : 'Timbangan air validasi hanya di tahap validasi');
+    const col = phaseCols(phase);
+    const list: AirReading[] = ((v) => (Array.isArray(v) ? v : v ? [{ id: 'lama', ...v }] : []))(it[`${col}_air`]);
+    if (b.hapus) {
+      const next = list.filter((x) => x.id !== b.hapus);
+      if (next.length === list.length) throw bad('Hasil timbangan air tidak ditemukan');
+      const acuan = it[`${col}_acuan`];
+      const clear = acuan?.sumber === 'air' && acuan.id === b.hapus;
+      await q(`UPDATE items SET ${col}_air = $1${clear ? `, ${col}_acuan = NULL` : ''} WHERE id = $2`, [JSON.stringify(next), id]);
+      await audit(it.tx_id, s.nama, 'item.air_hapus', { itemId: id, phase, airId: b.hapus });
+      await publishTx(it.counter_id);
+      return { ok: true };
+    }
+    if (list.length >= 10) throw bad('Maksimal 10 hasil timbangan air per item');
+    const num = (v: unknown, a: number, z: number) => {
+      if (v == null || v === '') return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < a || n > z) throw bad('Angka timbangan air di luar rentang wajar');
+      return n;
+    };
+    let src: any;
+    if (b.from === 'device') {
+      const d = deviceAirReading(it.counter_id);
+      if (!d) throw bad('Belum ada hasil dari timbangan air — ukur dulu di alat');
+      if (Date.now() - new Date(d.at).getTime() > 10 * 60_000) throw bad('Hasil timbangan air sudah lebih dari 10 menit — ukur ulang');
+      if (list.some((x) => x.sumber === 'rs232' && x.deviceAt === d.at)) throw bad('Hasil alat ini sudah dicatat — ukur ulang untuk pengukuran berikutnya');
+      src = { ...d, sumber: 'rs232', deviceAt: d.at };
+    } else {
+      src = { beratUdara: num(b.beratUdara, 0.001, 5000), beratAir: num(b.beratAir, 0, 5000), densitas: num(b.densitas, 1, 22), kadar: num(b.kadar, 0, 100), karat: null, alat: null, sumber: 'manual' };
+    }
+    const densitas = src.densitas ?? densitasDariBerat(src.beratUdara, src.beratAir);
+    const kadarAlat = src.kadar ?? null;
+    const kadarVal = kadarAlat ?? kadarDariDensitas(densitas);
+    if (kadarVal == null) throw bad('Isi berat di udara & di air, densitas, atau kadar Au %');
+    const air: AirReading & { deviceAt?: string } = {
+      id: crypto.randomUUID(),
+      beratUdara: src.beratUdara ?? null,
+      beratAir: src.beratAir ?? null,
+      densitas,
+      kadar: Math.round(kadarVal * 100) / 100,
+      karat: src.karat ?? null,
+      kadarDari: kadarAlat != null ? 'alat' : 'densitas',
+      sumber: src.sumber,
+      alat: src.alat ?? null,
+      at: new Date().toISOString(),
+      ...(src.deviceAt ? { deviceAt: src.deviceAt } : {}),
+    };
+    await q(`UPDATE items SET ${col}_air = $1 WHERE id = $2`, [JSON.stringify([...list, air]), id]);
+    await audit(it.tx_id, s.nama, 'item.air', { itemId: id, phase, no: list.length + 1, densitas: air.densitas, kadar: air.kadar, sumber: air.sumber, alat: air.alat });
+    await publishTx(it.counter_id);
+    return { ok: true, air };
+  });
+
+  // CS chooses which single measurement sets the kadar for the price: one XRF point, one water-scale
+  // reading, or the XRF average (sumber "rata"). Only while that phase is being measured.
+  app.post('/api/items/:id/acuan', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const b = (req.body ?? {}) as { phase?: string; sumber?: string; id?: string };
+    const phase = parsePhase(b.phase);
+    if (!phaseOpen(it.step, phase)) throw bad('Pilihan pengukuran terkunci setelah pelanggan menyetujui hasil fase ini');
+    const tx = (await loadTx(it.tx_id))!;
+    const p = tx.items.find((x) => x.id === id)![phase];
+    let acuan: { sumber: 'xrf' | 'air'; id: string } | null = null;
+    if (b.sumber === 'xrf') {
+      if (!p.xrf.some((x) => x.id === b.id)) throw bad('Titik XRF tidak ditemukan');
+      acuan = { sumber: 'xrf', id: String(b.id) };
+    } else if (b.sumber === 'air') {
+      if (!p.airs?.some((x) => x.id === b.id)) throw bad('Hasil timbangan air tidak ditemukan');
+      acuan = { sumber: 'air', id: String(b.id) };
+    } else if (b.sumber !== 'rata') throw bad('Pilihan tidak dikenal');
+    await q(`UPDATE items SET ${phaseCols(phase)}_acuan = $1 WHERE id = $2`, [acuan && JSON.stringify(acuan), id]);
+    const chosen = { ...p, acuan };
+    await audit(it.tx_id, s.nama, 'item.acuan', { itemId: id, phase, ...(acuan ?? { sumber: 'rata' }), label: labelAcuan(chosen), kadar: kadarAcuan(chosen) });
+    await publishTx(it.counter_id);
+    return { ok: true };
+  });
+
+  // ---------- Beli: LM Raja Emas bars the customer buys ----------
+  // CS picks a product (price frozen in the transaction) and how many; one row per bar, each with its serial number.
+  app.post('/api/tx/:id/beli', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const t = await txForStaff(s, id);
+    if (t.status !== 'aktif' || t.jenis !== 'beli') throw bad('Bukan transaksi beli yang aktif');
+    if (t.step !== 'welcome' && t.step !== 'produk') throw bad('Produk hanya bisa ditambah sebelum persetujuan');
+    const { sku, jumlah } = (req.body ?? {}) as { sku?: string; jumlah?: number };
+    const p = (t.harga_jual?.produk ?? []).find((x: any) => x.sku === sku);
+    if (!p) throw bad('Produk tidak ada di daftar harga transaksi ini');
+    const n = Math.floor(Number(jumlah ?? 1));
+    if (!(n >= 1 && n <= 50)) throw bad('Jumlah keping 1–50');
+    const cur = await one('SELECT count(*)::int AS c, COALESCE(MAX(no),0) AS last FROM beli_items WHERE tx_id = $1', [id]);
+    if (cur.c + n > 100) throw bad('Maksimal 100 keping per transaksi');
+    const ids: string[] = [];
+    for (let i = 1; i <= n; i++) {
+      const r = await one('INSERT INTO beli_items (tx_id, no, sku, nama, berat, harga) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
+        id,
+        cur.last + i,
+        p.sku,
+        p.nama,
+        p.berat,
+        p.harga,
+      ]);
+      ids.push(r.id);
+    }
+    if (t.step === 'welcome') await q(`UPDATE transactions SET step = 'produk' WHERE id = $1`, [id]);
+    await audit(id, s.nama, 'beli.add', { sku: p.sku, nama: p.nama, jumlah: n, harga: p.harga });
+    await publishTx(t.counter_id);
+    return { ids };
+  });
+
+  async function beliForStaff(s: StaffSession, bid: string) {
+    const b = await one(
+      `SELECT b.*, t.counter_id, t.status, t.step FROM beli_items b JOIN transactions t ON t.id = b.tx_id WHERE b.id = $1 AND t.branch_id = $2`,
+      [bid, s.branchId],
+    );
+    if (!b) throw new HttpError(404, 'Keping tidak ditemukan');
+    if (b.status !== 'aktif') throw bad('Transaksi sudah tidak aktif');
+    if (b.step !== 'welcome' && b.step !== 'produk') throw bad('Nomor seri dan produk terkunci setelah tahap persetujuan');
+    return b;
+  }
+
+  app.patch('/api/beli/:id', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const b = await beliForStaff(s, id);
+    const raw = String((req.body as any)?.serial ?? '');
+    const serial = normSerial(raw) || null;
+    if (serial && !/^[A-Z0-9][A-Z0-9 ./-]{2,39}$/.test(serial)) throw bad('Nomor seri 3–40 karakter: huruf, angka, spasi, titik, - atau /');
+    if (serial) {
+      const dup = await one(
+        `SELECT t.no FROM beli_items b JOIN transactions t ON t.id = b.tx_id WHERE b.serial = $1 AND b.aktif AND b.id <> $2`,
+        [serial, id],
+      );
+      if (dup) throw bad(`Nomor seri ${serial} sudah tercatat terjual di transaksi ${dup.no}`);
+    }
+    try {
+      await q('UPDATE beli_items SET serial = $1 WHERE id = $2', [serial, id]);
+    } catch (e: any) {
+      if (e.code === '23505') throw bad(`Nomor seri ${serial} sudah tercatat terjual`);
+      throw e;
+    }
+    await audit(b.tx_id, s.nama, 'beli.serial', { id, no: b.no, serial });
+    await publishTx(b.counter_id);
+    return { ok: true, serial };
+  });
+
+  app.delete('/api/beli/:id', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const b = await beliForStaff(s, id);
+    await q('DELETE FROM beli_items WHERE id = $1', [id]);
+    // keep the numbering 1..n
+    await q(
+      `UPDATE beli_items x SET no = r.n FROM (SELECT id, row_number() OVER (ORDER BY no) AS n FROM beli_items WHERE tx_id = $1) r
+        WHERE x.id = r.id AND x.no <> r.n`,
+      [b.tx_id],
+    );
+    await audit(b.tx_id, s.nama, 'beli.delete', { no: b.no, nama: b.nama, serial: b.serial });
+    await publishTx(b.counter_id);
     return { ok: true };
   });
 
@@ -1167,17 +1576,22 @@ export async function routes(app: FastifyInstance) {
     };
     if (mode === 'wifi' && !config.xrf.host) throw bad('Isi IP alat XRF untuk mode Wi-Fi');
     // Timbangan RS232 (edge Linux): port, kecepatan, paritas, perintah minta-berat.
-    const sc = b.scale;
-    const scale = sc
-      ? {
-          mode: sc.mode === 'rs232' ? 'rs232' : 'off',
-          port: /^(auto|\/dev\/tty[A-Za-z0-9]+)$/.test(String(sc.port ?? 'auto')) ? String(sc.port ?? 'auto') : 'auto',
-          baud: [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(Number(sc.baud)) ? Number(sc.baud) : 9600,
-          parity: ['none', 'even', 'odd'].includes(sc.parity) ? sc.parity : 'none',
-          poll: String(sc.poll ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 20),
-        }
-      : undefined;
-    toEdge(c.id, { type: 'edge_config', config: { ...config, scale } });
+    const serial = (sc: any) =>
+      sc
+        ? {
+            mode: sc.mode === 'rs232' ? 'rs232' : 'off',
+            port: /^(auto|\/dev\/tty[A-Za-z0-9]+)$/.test(String(sc.port ?? 'auto')) ? String(sc.port ?? 'auto') : 'auto',
+            baud: [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(Number(sc.baud)) ? Number(sc.baud) : 9600,
+            parity: ['none', 'even', 'odd'].includes(sc.parity) ? sc.parity : 'none',
+            poll: String(sc.poll ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 20),
+          }
+        : undefined;
+    const scale = serial(b.scale);
+    // Timbangan air (Alfa Mirage / Matsuhaku TWS-153) on its own RS232 adapter.
+    const airScale = b.airScale ? { ...serial(b.airScale)!, alat: ['auto', 'alfa-mirage', 'tws-153'].includes(b.airScale.alat) ? b.airScale.alat : 'auto' } : undefined;
+    if (scale?.mode === 'rs232' && airScale?.mode === 'rs232' && scale.port === airScale.port && scale.port !== 'auto')
+      throw bad('Timbangan dan timbangan air tidak boleh memakai port yang sama');
+    toEdge(c.id, { type: 'edge_config', config: { ...config, scale, airScale } });
     await audit(null, s.nama, 'edge.config', { counterId: c.id, counter: c.nama, cameras: Object.fromEntries(Object.entries(config.cameras).map(([k, v]) => [k, v ? v.split(':')[0] : ''])), xrf: mode });
     return { ok: true };
   });
@@ -1333,7 +1747,38 @@ export async function routes(app: FastifyInstance) {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token);
     if (tx.step !== 'persetujuan') throw bad('Bukan tahap persetujuan');
-    const { setuju, kepemilikan, signature, pernyataan } = req.body as { setuju: boolean; kepemilikan?: unknown; signature?: string; pernyataan?: boolean };
+    const { setuju, kepemilikan, signature, pernyataan, metode } = req.body as {
+      setuju: boolean;
+      kepemilikan?: unknown;
+      signature?: string;
+      pernyataan?: boolean;
+      metode?: MetodeBayar;
+    };
+    if (tx.jenis === 'beli') {
+      const total = totalTx(tx, 'final');
+      if (setuju) {
+        if (metode !== 'tunai' && metode !== 'transfer') throw bad('Pilih cara pembayaran');
+        if (!pernyataan) throw bad('Centang pernyataan pembelian');
+        if (!tx.beli.length || tx.beli.some((b) => !b.serial)) throw bad('Daftar logam mulia belum lengkap');
+        const m = /^data:image\/png;base64,(.+)$/.exec(signature ?? '');
+        if (!m) throw bad('Tanda tangan wajib');
+        const doc = await createDocument(tx.id, pembelianContent(tx, metode), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
+          throw bad(e.message);
+        });
+        await q(
+          `UPDATE transactions SET approved_at = now(), signature_path = $1, total = $2, pembayaran = $3,
+                  step = 'pembayaran', status = 'menunggu_pembayaran' WHERE id = $4 AND status = 'aktif'`,
+          [doc.signaturePath, total, JSON.stringify({ metode }), tx.id],
+        );
+        await audit(tx.id, 'pelanggan', 'tx.approve', { total, spb: doc.no, metode, keping: tx.beli.map((b) => ({ sku: b.sku, serial: b.serial, harga: b.harga })) });
+      } else {
+        await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [tx.id]);
+        await q('UPDATE beli_items SET aktif = false WHERE tx_id = $1', [tx.id]);
+        await audit(tx.id, 'pelanggan', 'tx.decline', { total });
+      }
+      await publishTx(counter.id);
+      return { ok: true, notaUrl: setuju ? `/nota/${notaSlug(tx.id)}` : undefined };
+    }
     if (setuju) {
       if (tx.approvedAt) throw bad('Estimasi sudah disetujui');
       // Agreeing to sell = signing the Surat Keterangan Kepemilikan Emas.
@@ -1363,15 +1808,19 @@ export async function routes(app: FastifyInstance) {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token);
     if (tx.step !== 'tinjau') throw bad('Bukan tahap tinjau');
-    const b = req.body as { bank: string; norek: string; signature: string; setuju: boolean };
+    const b = req.body as { bank: string; norek: string; signature: string; setuju: boolean; metode?: MetodeBayar };
     if (!b.setuju) throw bad('Centang persetujuan BAST');
+    // Payout: transfer to the seller's own account (default) or cash at the counter.
+    const metode: MetodeBayar = b.metode === 'tunai' ? 'tunai' : 'transfer';
     const norek = String(b.norek ?? '').replace(/\D/g, '');
-    if (!b.bank) throw bad('Pilih bank');
-    if (norek.length < 6 || norek.length > 20) throw bad('Nomor rekening tidak valid');
+    if (metode === 'transfer') {
+      if (!b.bank) throw bad('Pilih bank');
+      if (norek.length < 6 || norek.length > 20) throw bad('Nomor rekening tidak valid');
+    }
     const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');
     if (!m) throw bad('Tanda tangan wajib');
     const total = totalTx(tx, 'final');
-    const bankData = { bank: b.bank, norek, atasNama: tx.customer.nama };
+    const bankData = metode === 'transfer' ? { bank: b.bank, norek, atasNama: tx.customer.nama } : null;
     // The BAST signature signs the Surat Persetujuan Transaksi (frozen copy + hash).
     const skk = tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null;
     const doc = await createDocument(tx.id, persetujuanContent(tx, bankData, skk), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
@@ -1382,9 +1831,9 @@ export async function routes(app: FastifyInstance) {
     try {
       await client.query('BEGIN');
       await client.query(
-        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'pembayaran',
+        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'pembayaran', pembayaran = $5,
                 status = 'menunggu_pembayaran' WHERE id = $4 AND status = 'aktif'`,
-        [JSON.stringify(bankData), sig, total, tx.id],
+        [bankData && JSON.stringify(bankData), sig, total, tx.id, JSON.stringify({ metode })],
       );
       await client.query('COMMIT');
     } catch (e) {
@@ -1395,6 +1844,7 @@ export async function routes(app: FastifyInstance) {
     }
     await audit(tx.id, 'pelanggan', 'tx.finalize', {
       total,
+      metode,
       spt: doc.no,
       items: tx.items.map((it) => ({ no: it.no, ...finalPhase(it), xrf: undefined })),
     });
@@ -1420,7 +1870,7 @@ export async function routes(app: FastifyInstance) {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token, ['dibayar']);
     const b = req.body as { signature: string; konfirmasi: boolean };
-    if (!b.konfirmasi) throw bad('Centang konfirmasi bahwa dana sudah diterima');
+    if (!b.konfirmasi) throw bad(tx.jenis === 'beli' ? 'Centang konfirmasi bahwa logam mulia sudah diterima' : 'Centang konfirmasi bahwa dana sudah diterima');
     const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');
     if (!m) throw bad('Tanda tangan wajib');
     const sig = await saveFile('ttd', Buffer.from(m[1], 'base64'), 'png');
@@ -1429,7 +1879,10 @@ export async function routes(app: FastifyInstance) {
               status = 'lunas', step = 'selesai' WHERE id = $2 AND status = 'dibayar'`,
       [sig, tx.id],
     );
-    await audit(tx.id, 'pelanggan', 'tx.receipt', { total: totalTx(tx, 'final') });
+    await audit(tx.id, 'pelanggan', 'tx.receipt', {
+      total: totalTx(tx, 'final'),
+      ...(tx.jenis === 'beli' ? { keping: tx.beli.map((x) => ({ sku: x.sku, serial: x.serial })) } : {}),
+    });
     await publishTx(counter.id);
     void autoWhatsApp(tx.id);
     return { ok: true };

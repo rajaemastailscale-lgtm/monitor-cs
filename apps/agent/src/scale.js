@@ -58,9 +58,10 @@ export function parseScaleLine(raw) {
 
 /** Reads the scale and calls onReading({value, stable, unit, note, at}) for every weight line. */
 export class ScaleReader {
-  constructor(cfg, { log = console, onReading }) {
+  constructor(cfg, { log = console, onReading, autoIndex = 0 }) {
     this.cfg = { ...DEFAULT_SCALE, ...(cfg ?? {}) };
-    Object.assign(this, { log, onReading });
+    // port "auto": the normal scale takes the first USB-serial adapter, the water scale the second
+    Object.assign(this, { log, onReading, autoIndex });
     this.status = { mode: this.cfg.mode, ok: false, state: this.cfg.mode === 'off' ? 'Tidak dipakai' : 'Menyambung…', port: null, value: null, stable: false, unit: null, note: null, at: null, lines: [] };
     this.stream = null;
     this.timer = null;
@@ -97,7 +98,7 @@ export class ScaleReader {
   }
 
   async open() {
-    const port = this.cfg.port === 'auto' || !this.cfg.port ? listSerialPorts()[0] : this.cfg.port;
+    const port = this.cfg.port === 'auto' || !this.cfg.port ? listSerialPorts()[this.autoIndex] : this.cfg.port;
     if (!port || !fs.existsSync(port)) return this.retry(port ? `port ${port} tidak ada — cek kabel/adaptor USB-serial` : 'adaptor USB-serial belum tercolok');
     const baud = BAUDS.includes(Number(this.cfg.baud)) ? Number(this.cfg.baud) : 9600;
     const parity = this.cfg.parity === 'even' ? ['parenb', '-parodd'] : this.cfg.parity === 'odd' ? ['parenb', 'parodd'] : ['-parenb'];

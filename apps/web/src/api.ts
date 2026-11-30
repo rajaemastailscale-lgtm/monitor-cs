@@ -45,6 +45,8 @@ export interface CounterLive {
   /** Live weight from the scale's RS232 cable (edge Linux), shown on the scale camera frame; null = none. */
   scaleLive: ScaleReading | null;
   weighing: boolean;
+  /** Last measurement from the water scale (density meter) on the edge; null = none. */
+  airLive: { densitas: number | null; kadar: number | null; karat: number | null; beratUdara: number | null; beratAir: number | null; alat: string | null; raw: string | null; at: string } | null;
   agentOnline: boolean;
   unassigned: UnassignedXrf[];
   xrfProcessing: { itemId: string; phase: string } | null;
@@ -59,6 +61,7 @@ export function useCounterLive(path: string | null): CounterLive {
     frames: {},
     scale: null,
     scaleLive: null,
+    airLive: null,
     weighing: false,
     agentOnline: false,
     unassigned: [],
@@ -95,6 +98,8 @@ export function useCounterLive(path: string | null): CounterLive {
               return { ...p, scale: m.reading, weighing: m.weighing };
             case 'scale_live':
               return { ...p, scaleLive: m.reading };
+            case 'air_live':
+              return { ...p, airLive: m.reading };
             case 'agent':
               return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
             case 'xrf_processing':

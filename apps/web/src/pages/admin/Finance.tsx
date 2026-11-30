@@ -1,0 +1,323 @@
+// Finance pusat: every branch's sell transactions once the seller signed the agreement. Finance pays
+// out (uploads the transfer proof — the customer's tablet then asks for the receipt signature), can
+// undo a payout recorded by mistake, and follows each payout until the seller signs the receipt.
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { STATUS_LABEL, rupiah, type TxStatus } from '@rajaemas/shared';
+import { api, fmtDate, getToken } from '../../api';
+import { TopBar, useToast } from '../../components/ui';
+import AdminLinks from './AdminLinks';
+
+interface Row {
+  id: string;
+  no: string;
+  status: TxStatus;
+  total: number;
+  bank: { bank: string; norek: string; atasNama: string } | null;
+  pembayaran: { metode: 'tunai' | 'transfer' } | null;
+  paid_at: string | null;
+  received_at: string | null;
+  created_at: string;
+  signed_at: string | null;
+  demo: boolean;
+  nama: string;
+  hp: string;
+  branch_id: string;
+  branch: string;
+  counter: string;
+  staff: string;
+  paidProofUrl: string | null;
+  notaUrl: string;
+}
+interface Data {
+  ringkasan: Partial<Record<TxStatus, { n: number; total: number }>>;
+  rows: Row[];
+}
+const TABS: { key: string; label: string }[] = [
+  { key: 'menunggu_pembayaran', label: 'Perlu dibayar' },
+  { key: 'dibayar', label: 'Menunggu tanda terima' },
+  { key: 'lunas', label: 'Selesai' },
+  { key: '', label: 'Semua' },
+];
+
+const fileToDataUrl = (f: File) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = rej;
+    r.readAsDataURL(f);
+  });
+
+export default function Finance() {
+  const nav = useNavigate();
+  const [me, setMe] = useState<{ staff: { nama: string; role: string } } | null>(null);
+  const [branches, setBranches] = useState<{ id: string; nama: string }[]>([]);
+  const [status, setStatus] = useState('menunggu_pembayaran');
+  const [branch, setBranch] = useState('');
+  const [query, setQuery] = useState('');
+  const [demo, setDemo] = useState(false);
+  const [data, setData] = useState<Data | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [toast, showToast] = useToast();
+
+  const load = () =>
+    api<Data>(`/api/finance/tx?status=${status}&branch=${branch}&q=${encodeURIComponent(query)}&demo=${demo ? 1 : 0}`)
+      .then(setData)
+      .catch((e) => showToast(e.message));
+
+  useEffect(() => {
+    if (!getToken()) {
+      nav('/admin/login?next=/finance');
+      return;
+    }
+    api('/api/me').then(setMe, () => nav('/admin/login?next=/finance'));
+    api<{ id: string; nama: string }[]>('/api/finance/branches').then(setBranches, () => {});
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15_000); // payouts change at the counters too
+    return () => clearInterval(t);
+  }, [status, branch, demo, query]);
+
+  const row = data?.rows.find((r) => r.id === sel) ?? null;
+  const rs = data?.ringkasan ?? {};
+
+  return (
+    <>
+      <TopBar
+        where={<b>Finance pusat</b>}
+        right={
+          <>
+            <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role} />
+          </>
+        }
+      />
+      <div className="page">
+        <div className="page-title">
+          <h1>Pembayaran ke penjual</h1>
+        </div>
+        <div className="fin-stats">
+          {(['menunggu_pembayaran', 'dibayar', 'lunas'] as TxStatus[]).map((k) => (
+            <button key={k} className={`fin-stat ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>
+              <span className="muted">{TABS.find((t) => t.key === k)!.label}</span>
+              <b>{rs[k]?.n ?? 0}</b>
+              <span>{rupiah(rs[k]?.total ?? 0)}</span>
+            </button>
+          ))}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center', margin: '16px 0' }}>
+          <div className="chips" style={{ margin: 0 }}>
+            {TABS.map((t) => (
+              <button key={t.key} className={`chip ${status === t.key ? 'on' : ''}`} onClick={() => setStatus(t.key)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <select className="in" style={{ width: 240 }} value={branch} onChange={(e) => setBranch(e.target.value)}>
+            <option value="">Semua cabang</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nama}
+              </option>
+            ))}
+          </select>
+          <input className="in" style={{ width: 240 }} placeholder="Cari no. transaksi / nama" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+            <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} /> tampilkan transaksi demo
+          </label>
+        </div>
+
+        <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
+          <div className="card" style={{ flex: 2, minWidth: 520 }}>
+            {!data ? (
+              <div className="body muted">Memuat…</div>
+            ) : !data.rows.length ? (
+              <div className="body muted">Tidak ada transaksi.</div>
+            ) : (
+              <table className="items stackable">
+                <thead>
+                  <tr>
+                    <th>Transaksi</th>
+                    <th>Penjual</th>
+                    <th>Cabang</th>
+                    <th>Dibayar ke</th>
+                    <th className="num">Jumlah</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.rows.map((r) => (
+                    <tr key={r.id} className={sel === r.id ? 'sel' : ''} onClick={() => setSel(r.id)} style={{ cursor: 'pointer' }}>
+                      <td data-label="Transaksi">
+                        <b>{r.no}</b>
+                        {r.demo && <span className="pill live" style={{ marginLeft: 6 }}>DEMO</span>}
+                        <div className="muted" style={{ fontSize: 12 }}>{fmtDate(r.signed_at ?? r.created_at)}</div>
+                      </td>
+                      <td data-label="Penjual">{r.nama}</td>
+                      <td data-label="Cabang">
+                        {r.branch}
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {r.counter} · {r.staff}
+                        </div>
+                      </td>
+                      <td data-label="Dibayar ke">
+                        {r.bank ? (
+                          <>
+                            {r.bank.bank} <b>{r.bank.norek}</b>
+                          </>
+                        ) : (
+                          <b>Tunai di counter</b>
+                        )}
+                      </td>
+                      <td className="num" data-label="Jumlah">
+                        <b>{rupiah(r.total)}</b>
+                      </td>
+                      <td data-label="Status">
+                        <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'dibayar' ? 'live' : 'bad'}`}>{STATUS_LABEL[r.status]}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+          <div style={{ flex: 1, minWidth: 340 }}>
+            {row ? <Detail row={row} onDone={(m) => (showToast(m), load())} onError={showToast} /> : <div className="card"><div className="body muted">Pilih transaksi untuk membayar atau melihat bukti.</div></div>}
+          </div>
+        </div>
+      </div>
+      {toast}
+    </>
+  );
+}
+
+function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => void; onError: (msg: string) => void }) {
+  const [bukti, setBukti] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => setBukti(null), [row.id]);
+  const act = async (fn: () => Promise<unknown>, msg: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      onDone(msg);
+    } catch (e: any) {
+      onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cash = !row.bank;
+  return (
+    <div className="card">
+      <header>
+        {row.no} <span className={`pill ${row.status === 'lunas' ? 'ok' : row.status === 'dibayar' ? 'live' : 'bad'}`}>{STATUS_LABEL[row.status]}</span>
+      </header>
+      <div className="body">
+        <div className="total-card" style={{ marginBottom: 12 }}>
+          <div className="eyebrow">Dibayarkan ke {row.nama}</div>
+          <div className="big">{rupiah(row.total)}</div>
+          {row.bank ? (
+            <div style={{ fontSize: 15 }}>
+              {row.bank.bank} · <b style={{ letterSpacing: 1 }}>{row.bank.norek}</b> a.n. {row.bank.atasNama}
+              <div>
+                <button className="btn gold sm" style={{ marginTop: 8 }} onClick={() => navigator.clipboard.writeText(row.bank!.norek)}>
+                  Salin nomor rekening
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div>Penjual memilih tunai — dibayar CS di counter {row.counter}.</div>
+          )}
+        </div>
+        <dl className="kv" style={{ fontSize: 14 }}>
+          <dt>Cabang</dt>
+          <dd>
+            {row.branch} · {row.counter}
+          </dd>
+          <dt>CS</dt>
+          <dd>{row.staff}</dd>
+          <dt>HP penjual</dt>
+          <dd>{row.hp || '–'}</dd>
+          <dt>Disetujui</dt>
+          <dd>{fmtDate(row.signed_at ?? row.created_at)}</dd>
+          {row.paid_at && (
+            <>
+              <dt>Dibayar</dt>
+              <dd>{fmtDate(row.paid_at)}</dd>
+            </>
+          )}
+          {row.received_at && (
+            <>
+              <dt>Tanda terima</dt>
+              <dd>{fmtDate(row.received_at)}</dd>
+            </>
+          )}
+        </dl>
+
+        {row.status === 'menunggu_pembayaran' && (
+          <>
+            <div
+              className="panel"
+              style={{ minHeight: 120, cursor: 'pointer', background: '#fffaf0', color: 'var(--ink)', border: '2px dashed var(--gold)', marginTop: 12 }}
+              onClick={() => fileRef.current?.click()}
+            >
+              {bukti && bukti.startsWith('data:image') ? (
+                <img src={bukti} alt="Bukti transfer" style={{ objectFit: 'contain' }} />
+              ) : (
+                <div style={{ textAlign: 'center' }}>
+                  <div style={{ fontSize: 26 }}>🧾</div>
+                  <b>{bukti ? 'PDF bukti dipilih' : cash ? 'Foto serah terima uang (opsional)' : 'Pilih bukti transfer (JPG, PNG, PDF)'}</b>
+                </div>
+              )}
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,application/pdf"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setBukti(await fileToDataUrl(f));
+                e.target.value = '';
+              }}
+            />
+            <button
+              className="btn gold"
+              style={{ marginTop: 10, width: '100%' }}
+              disabled={busy || (!cash && !bukti)}
+              onClick={() => act(() => api(`/api/finance/tx/${row.id}/paid`, { body: { bukti: bukti ?? undefined } }), 'Status: dibayar — tablet penjual meminta tanda terima')}
+            >
+              {cash ? 'Tandai sudah dibayar tunai' : 'Simpan bukti & tandai dibayar'}
+            </button>
+          </>
+        )}
+
+        {row.paidProofUrl && (
+          <p>
+            <a href={row.paidProofUrl} target="_blank">
+              Lihat bukti {cash ? 'pembayaran' : 'transfer'}
+            </a>
+          </p>
+        )}
+        {row.status === 'dibayar' && !row.received_at && (
+          <button
+            className="btn ghost sm"
+            disabled={busy}
+            onClick={() => {
+              const alasan = prompt('Alasan membatalkan status dibayar (mis. transfer gagal, salah bukti)?');
+              if (alasan) act(() => api(`/api/finance/tx/${row.id}/batal-bayar`, { body: { alasan } }), 'Kembali ke: menunggu pembayaran');
+            }}
+          >
+            Batalkan status dibayar
+          </button>
+        )}
+        <p style={{ marginBottom: 0 }}>
+          <a href={row.notaUrl} target="_blank">
+            Buka nota
+          </a>
+        </p>
+      </div>
+    </div>
+  );
+}

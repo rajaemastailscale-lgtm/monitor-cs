@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { finalPhase, gram, kadar, karat, karatRange, persen, beratBersih, type Item } from '@rajaemas/shared';
 import { api, fmtDate, fmtTime } from '../../api';
-import { Brand, Qr } from '../../components/ui';
+import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY, XRF_INSTRUMENT } from '../../config';
 import { ELEMENT_NAMES } from '../../components/customer';
 
@@ -36,6 +36,7 @@ export default function Laporan() {
 
   return (
     <>
+      <PrintBar />
       <div className="doc">
         <div className="head">
           <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>

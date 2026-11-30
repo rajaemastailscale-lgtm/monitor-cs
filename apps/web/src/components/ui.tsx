@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import QRCode from 'qrcode';
 import { LOGO_URL } from '../config';
 import {
-  STEPS,
   XRF_POINTS,
+  stepsFor,
   beratBersih,
   gram,
   hargaItem,
   kadar,
+  kadarAcuan,
+  labelAcuan,
   karat,
   nilaiPhase,
   persen,
@@ -17,6 +19,7 @@ import {
   type ScaleReading,
   type StepKey,
   type Transaction,
+  type TxJenis,
 } from '@rajaemas/shared';
 
 export function Brand() {
@@ -27,7 +30,21 @@ export function Brand() {
   );
 }
 
-export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNode; right?: ReactNode }) {
+export function TopBar({
+  step,
+  jenis,
+  where,
+  right,
+  compact,
+}: {
+  step?: StepKey;
+  jenis?: TxJenis;
+  where?: ReactNode;
+  right?: ReactNode;
+  /** Customer tablet: one pill "Cek emas · 02 / 08" in the bar instead of the full row of steps. */
+  compact?: boolean;
+}) {
+  const STEPS = stepsFor(jenis);
   const idx = step ? STEPS.findIndex((s) => s.key === step) : -1;
   // The app bar wraps to more lines on small screens; the navigation rail starts below it.
   const ref = useRef<HTMLDivElement>(null);
@@ -44,7 +61,15 @@ export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNo
     <div className="topbar" ref={ref}>
       <Brand />
       {where && <div className="where">{where}</div>}
-      {step && (
+      {step && compact && idx >= 0 && (
+        <div className="step-pill" aria-label={`Langkah ${idx + 1} dari ${STEPS.length}: ${STEPS[idx].label}`}>
+          <b>{STEPS[idx].label}</b>
+          <span>
+            {String(idx + 1).padStart(2, '0')} / {String(STEPS.length).padStart(2, '0')}
+          </span>
+        </div>
+      )}
+      {step && !compact && (
         <div className="stepper">
           {STEPS.map((s, i) => (
             <span key={s.key} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
@@ -55,7 +80,7 @@ export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNo
         </div>
       )}
       <div className="who">{right}</div>
-      {step && idx >= 0 && (
+      {step && !compact && idx >= 0 && (
         // Phones: one line + progress bar instead of the 8-step pill row.
         <div className="stepper-compact" aria-hidden>
           <span>
@@ -69,7 +94,8 @@ export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNo
 }
 
 /** Transaction steps as a row of chips in the page content (CS console; the tablet keeps them in the app bar). */
-export function StepBar({ step }: { step: StepKey }) {
+export function StepBar({ step, jenis }: { step: StepKey; jenis?: TxJenis }) {
+  const STEPS = stepsFor(jenis);
   const idx = STEPS.findIndex((s) => s.key === step);
   return (
     <div className="stepbar">
@@ -150,7 +176,7 @@ export function ItemTable({
               <th className="num">Berat</th>
               <th className="num">Non-emas</th>
               <th className="num">Berat bersih</th>
-              <th className="num">Kadar XRF</th>
+              <th className="num">Kadar</th>
               <th>Karat</th>
               <th className="num">Harga / g</th>
               <th className="num">Estimasi</th>
@@ -168,7 +194,7 @@ export function ItemTable({
       <tbody>
         {tx.items.map((it) => {
           const p = it[phase];
-          const k = kadar(p);
+          const k = kadarAcuan(p);
           return (
             <tr
               key={it.id}
@@ -189,10 +215,10 @@ export function ItemTable({
                   <td className="num" data-label="Berat bersih">
                     <b>{gram(beratBersih(p))}</b>
                   </td>
-                  <td className="num" data-label="Kadar XRF">
+                  <td className="num" data-label="Kadar">
                     {k != null ? persen(k) : '–'}
                     <div className="arrow">
-                      {p.xrf.length}/{XRF_POINTS.awal} titik
+                      {p.xrf.length || p.airs?.length ? labelAcuan(p) : `XRF 0/${XRF_POINTS.awal} titik`}
                     </div>
                   </td>
                   <td data-label="Kelas harga">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
@@ -210,9 +236,9 @@ export function ItemTable({
                     {renderNonEmas && <div style={{ marginTop: 4 }}>non-emas {renderNonEmas(it)}</div>}
                   </td>
                   <td className="num" data-label="Kadar">
-                    <span className="arrow">{persen(kadar(it.awal))} → </span>
+                    <span className="arrow">{persen(kadarAcuan(it.awal))} → </span>
                     <b>{k != null ? persen(k) : `XRF ${p.xrf.length}/${XRF_POINTS.validasi}`}</b>
-                    <Delta a={kadar(it.awal)} b={k} unit="%" />
+                    <Delta a={kadarAcuan(it.awal)} b={k} unit="%" />
                   </td>
                   <td data-label="Kelas harga">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
                   <td className="num" data-label="Nilai">
@@ -229,9 +255,10 @@ export function ItemTable({
 }
 
 export function CamPanel({ src, empty, children }: { src?: string; empty: string; children?: ReactNode }) {
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <div className="panel">
-      {src ? <img src={src} alt="" /> : <div className="empty">{empty}</div>}
+      {src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : <div className="empty">{empty}</div>}
       {children && <div className="overlay">{children}</div>}
     </div>
   );
@@ -306,6 +333,28 @@ export function XrfPoints({ p, phase }: { p: Item['awal'] | null; phase: Phase }
           ? p.xrf.map((x) => persen(x.au)).join(' · ')
           : 'Menunggu uji XRF dimulai'}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Print bar above a printable document (report, nota, letter). Opened with `?print=1` (from the CS
+ * console "Cetak" buttons) it opens the print dialog by itself once the document is on screen.
+ */
+export function PrintBar({ label = 'Cetak / simpan PDF' }: { label?: string }) {
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('print') !== '1') return;
+    const t = setTimeout(() => window.print(), 600); // images (signatures, QR) load first
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="noprint printbar">
+      <button className="btn gold" onClick={() => window.print()}>
+        <span className="ms" aria-hidden>
+          print
+        </span>
+        {label}
+      </button>
     </div>
   );
 }

@@ -7,7 +7,7 @@ export default function Login() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   // Kembali ke halaman asal (mis. /edge) setelah masuk; hanya path di situs ini.
-  const next = /^\/(admin|edge)(\/|$)/.test(params.get('next') ?? '') ? params.get('next')! : '/admin';
+  const next = /^\/(admin|edge|finance|checker)(\/|$)/.test(params.get('next') ?? '') ? params.get('next')! : null;
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -18,9 +18,10 @@ export default function Login() {
     setBusy(true);
     setErr('');
     try {
-      const r = await api<{ token: string }>('/api/login', { body: { username, pin }, auth: false });
+      const r = await api<{ token: string; role: string }>('/api/login', { body: { username, pin }, auth: false });
       setToken(r.token);
-      nav(next);
+      // Each role lands on its own page.
+      nav(next ?? (r.role === 'finance' ? '/finance' : r.role === 'checker' ? '/checker' : '/admin'));
     } catch (e: any) {
       setErr(e.message);
     } finally {

@@ -350,3 +350,50 @@ CREATE TABLE IF NOT EXISTS crm_outlets (
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS telepon text;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS kota text;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS crm_synced_at timestamptz;
+
+-- v12: pelanggan membeli LM Raja Emas (jenis 'beli'). Harga jual dari Google Sheet (SKU LMB-01 … LMB-1000),
+-- dibekukan saat transaksi dimulai. Satu baris per keping; nomor seri wajib dan unik di semua penjualan
+-- yang tidak dibatalkan (aktif = false saat transaksi batal, nomor seri bisa dipakai lagi).
+CREATE TABLE IF NOT EXISTS harga_jual_api (
+  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  data jsonb NOT NULL,
+  fetched_at timestamptz NOT NULL
+);
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS harga_jual jsonb;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS pembayaran jsonb;   -- {metode: tunai|transfer, diterima?}
+CREATE TABLE IF NOT EXISTS beli_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tx_id uuid NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  no int NOT NULL,
+  sku text NOT NULL,
+  nama text NOT NULL,
+  berat numeric(10,3) NOT NULL,
+  harga bigint NOT NULL,
+  serial text,
+  aktif boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS beli_items_tx_idx ON beli_items (tx_id);
+CREATE UNIQUE INDEX IF NOT EXISTS beli_items_serial_uq ON beli_items (serial) WHERE aktif AND serial IS NOT NULL;
+DROP TRIGGER IF EXISTS crm_beli_items_tx ON beli_items;
+CREATE TRIGGER crm_beli_items_tx AFTER INSERT OR UPDATE OR DELETE ON beli_items FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();
+
+-- v13: akun demo — boleh tanpa foto KTP / verifikasi Dukcapil, dan bisa mengisi berat + XRF otomatis
+-- (tanpa emas sungguhan) untuk peragaan. Transaksinya ditandai demo.
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS demo boolean NOT NULL DEFAULT false;
+
+-- v14: role finance (finance pusat, semua cabang) & checker (pemeriksa emas cabang, cetak label termal).
+ALTER TABLE items ADD COLUMN IF NOT EXISTS label_printed_at timestamptz;
+
+-- v15: timbangan air (Alfa Mirage / Matsuhaku TWS-153, RS232 atau input manual) per item per fase,
+-- dan acuan kadar untuk harga per transaksi: xrf (default) atau air.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS awal_air jsonb;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS val_air jsonb;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS acuan_kadar text NOT NULL DEFAULT 'xrf';
+
+-- v16: pengujian bisa diulang — awal_air / val_air berisi daftar hasil timbangan air (array), dan CS memilih
+-- satu pengukuran sebagai acuan kadar harga per item per fase: {sumber: xrf|air, id} (null = rata-rata XRF).
+-- transactions.acuan_kadar (v15) tidak dipakai lagi.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS awal_acuan jsonb;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS val_acuan jsonb;
