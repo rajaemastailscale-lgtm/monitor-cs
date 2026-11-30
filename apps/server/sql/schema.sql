@@ -327,3 +327,20 @@ ALTER TABLE branches ADD COLUMN IF NOT EXISTS harga_wilayah_beli text NOT NULL D
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS harga_tabel jsonb;
 -- Logam mulia: produk di tabel Harga Kami Beli (mis. LM ANTAM BARU).
 ALTER TABLE items ADD COLUMN IF NOT EXISTS produk_lm text;
+
+-- v10: data CS dari RajaEmas CRM (API v1: /outlets, /customer-services).
+-- Cabang ditautkan ke satu outlet CRM; CS outlet itu disinkronkan ke tabel staff.
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS crm_outlet_id int UNIQUE;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS crm_cs_id int UNIQUE;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true;  -- false = tidak ada lagi di CRM / pindah outlet
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS crm_synced_at timestamptz;
+CREATE INDEX IF NOT EXISTS staff_email_idx ON staff (lower(email));
+-- Salinan daftar outlet CRM (untuk pilihan tautan cabang) + status sinkron terakhir.
+CREATE TABLE IF NOT EXISTS crm_outlets (
+  id int PRIMARY KEY,
+  name text NOT NULL,
+  city text,
+  province text,
+  synced_at timestamptz NOT NULL DEFAULT now()
+);

@@ -8,7 +8,33 @@ import AdminLinks from './AdminLinks';
 interface Overview {
   today: { n: number; deal: number; batal: number; nilai: number; rating_avg: number | null; rating_n: number };
   counters: { id: string; nama: string; displayToken: string; agentToken: string; busy: boolean; agentOnline: boolean }[];
-  staff: { id: string; nama: string; username: string; role: string; rating_avg: number | null; rating_n: number }[];
+  staff: {
+    id: string;
+    nama: string;
+    username: string;
+    role: string;
+    email: string | null;
+    active: boolean;
+    crm_cs_id: number | null;
+    has_pin: boolean;
+    rating_avg: number | null;
+    rating_n: number;
+  }[];
+}
+interface CrmStaff {
+  enabled: boolean;
+  url: string | null;
+  outletId: number | null;
+  outlets: { id: number; name: string; city: string | null; province: string | null; linked_branch: string | null }[];
+  lastSync: {
+    at: string | null;
+    ok: boolean;
+    error: string | null;
+    outlets: number;
+    cs: number;
+    changes: { added: string[]; updated: string[]; deactivated: string[] } | null;
+  };
+  everyMinutes: number;
 }
 interface ApiKeyRow {
   id: string;
@@ -77,6 +103,9 @@ export default function Pengaturan() {
   const [keyName, setKeyName] = useState('');
   const [keyBranchOnly, setKeyBranchOnly] = useState(false);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [crm, setCrm] = useState<CrmStaff | null>(null);
+  const [crmOutlet, setCrmOutlet] = useState('');
+  const [pinFor, setPinFor] = useState<{ id: string; pin: string } | null>(null);
 
   const load = async () => {
     const m = await api<Me>('/api/me');
@@ -87,6 +116,9 @@ export default function Pengaturan() {
     if (m.staff.role === 'admin') {
       setOv(await api<Overview>('/api/admin/overview'));
       setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
+      const c = await api<CrmStaff>('/api/admin/crm-staff');
+      setCrm(c);
+      setCrmOutlet(c.outletId != null ? String(c.outletId) : '');
     }
   };
   useEffect(() => {
@@ -474,20 +506,121 @@ export default function Pengaturan() {
           )}
         </div>
 
+        {crm?.enabled && (
+          <div className="card" style={{ marginTop: 16 }}>
+            <header>
+              Data CS dari CRM <small>RajaEmas CRM · sinkron otomatis tiap {crm.everyMinutes} menit</small>
+            </header>
+            <div className="body">
+              <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <select className="in" style={{ maxWidth: 420 }} value={crmOutlet} onChange={(e) => setCrmOutlet(e.target.value)}>
+                  <option value="">— Cabang ini belum ditautkan ke outlet CRM —</option>
+                  {crm.outlets.map((o) => (
+                    <option key={o.id} value={o.id} disabled={!!o.linked_branch && String(o.id) !== String(crm.outletId)}>
+                      {o.name}
+                      {o.city ? ` · ${o.city}` : ''}
+                      {o.linked_branch && String(o.id) !== String(crm.outletId) ? ` (cabang ${o.linked_branch})` : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn"
+                  disabled={crmOutlet === (crm.outletId != null ? String(crm.outletId) : '')}
+                  onClick={() =>
+                    run(async () => {
+                      const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/outlet', {
+                        method: 'PUT',
+                        body: { outletId: crmOutlet || null },
+                      });
+                      if (!r.ok) throw new Error(`Tautan disimpan, tetapi sinkron gagal: ${r.error}`);
+                    }, 'Outlet ditautkan, CS disinkronkan')
+                  }
+                >
+                  Simpan outlet
+                </button>
+                <button
+                  className="btn ghost"
+                  onClick={() =>
+                    run(async () => {
+                      const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/sync', { method: 'POST' });
+                      if (!r.ok) throw new Error(`Sinkron gagal: ${r.error}`);
+                    }, 'CS disinkronkan dari CRM')
+                  }
+                >
+                  Sinkronkan sekarang
+                </button>
+              </div>
+              <p className="muted" style={{ fontSize: 13 }}>
+                {crm.lastSync.at
+                  ? crm.lastSync.ok
+                    ? `Sinkron terakhir ${new Date(crm.lastSync.at).toLocaleString('id-ID')}: ${crm.lastSync.cs} CS di ${crm.lastSync.outlets} outlet. `
+                    : `Sinkron terakhir gagal (${new Date(crm.lastSync.at).toLocaleString('id-ID')}): ${crm.lastSync.error}. Data petugas tidak diubah. `
+                  : 'Belum pernah sinkron sejak server jalan. '}
+                CS outlet yang ditautkan otomatis menjadi petugas cabang ini (nama & email mengikuti CRM). CS baru belum punya PIN — atur PIN-nya di
+                daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap.
+              </p>
+            </div>
+          </div>
+        )}
+
         <div className="card" style={{ marginTop: 16 }}>
           <header>Petugas cabang</header>
           <table className="items">
             <tbody>
               {ov?.staff.map((s) => (
-                <tr key={s.id}>
+                <tr key={s.id} style={s.active ? undefined : { opacity: 0.55 }}>
                   <td>
                     <b>{s.nama}</b>
+                    <div style={{ marginTop: 2, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {s.crm_cs_id != null && <span className="pill wait">CRM</span>}
+                      {!s.active && <span className="pill bad">Nonaktif</span>}
+                      {s.active && !s.has_pin && <span className="pill bad">PIN belum diatur</span>}
+                    </div>
                   </td>
-                  <td className="muted">{s.username}</td>
+                  <td className="muted">
+                    {s.username}
+                    {s.email && <div style={{ fontSize: 12 }}>{s.email}</div>}
+                  </td>
                   <td>{s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
                   <td style={{ color: 'var(--gold)' }}>
                     {s.rating_avg != null ? `★ ${s.rating_avg.toLocaleString('id-ID')}` : <span className="muted">belum ada rating</span>}
                     {s.rating_n > 0 && <span className="muted"> ({s.rating_n})</span>}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {pinFor?.id === s.id ? (
+                      <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                        <input
+                          className="in"
+                          style={{ maxWidth: 130, padding: '6px 8px' }}
+                          placeholder="PIN 6 digit"
+                          inputMode="numeric"
+                          autoFocus
+                          value={pinFor.pin}
+                          onChange={(e) => setPinFor({ id: s.id, pin: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                        />
+                        <button
+                          className="btn sm"
+                          disabled={pinFor.pin.length !== 6}
+                          onClick={() =>
+                            run(async () => {
+                              await api(`/api/admin/staff/${s.id}/pin`, { body: { pin: pinFor.pin } });
+                              setPinFor(null);
+                            }, `PIN ${s.nama} disimpan`)
+                          }
+                        >
+                          Simpan
+                        </button>
+                        <button className="btn ghost sm" onClick={() => setPinFor(null)}>
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      s.active && (
+                        <button className="btn ghost sm" onClick={() => setPinFor({ id: s.id, pin: '' })}>
+                          {s.has_pin ? 'Ganti PIN' : 'Atur PIN'}
+                        </button>
+                      )
+                    )}
                   </td>
                 </tr>
               ))}

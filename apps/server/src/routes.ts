@@ -46,6 +46,7 @@ import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './sc
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
+import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, persetujuanContent } from './documents.ts';
 
 class HttpError extends Error {
@@ -199,8 +200,12 @@ export async function routes(app: FastifyInstance) {
   // ---------- Auth ----------
   app.post('/api/login', async (req) => {
     const { username, pin } = req.body as { username: string; pin: string };
-    const s = await one('SELECT * FROM staff WHERE username = $1', [String(username ?? '').toLowerCase()]);
-    if (!s || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
+    // CS from the CRM can also log in with their CRM email.
+    const login = String(username ?? '').trim().toLowerCase();
+    const s = await one('SELECT * FROM staff WHERE username = $1 OR (email IS NOT NULL AND lower(email) = $1) ORDER BY username = $1 DESC LIMIT 1', [login]);
+    if (s && s.active && !s.pin_hash) throw new HttpError(401, 'PIN belum diatur — minta admin cabang mengatur PIN Anda di Pengaturan');
+    if (!s || !s.pin_hash || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
+    if (!s.active) throw new HttpError(401, 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin');
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }) };
   });
 
@@ -285,10 +290,10 @@ export async function routes(app: FastifyInstance) {
     const s = adminOf(req);
     const counters = await q('SELECT id, nama, display_token, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
     const staff = await q(
-      `SELECT s.id, s.nama, s.username, s.role,
+      `SELECT s.id, s.nama, s.username, s.role, s.email, s.active, s.crm_cs_id, s.crm_synced_at, (s.pin_hash <> '') AS has_pin,
               round(avg(t.rating)::numeric, 2)::float AS rating_avg, count(t.rating)::int AS rating_n
          FROM staff s LEFT JOIN transactions t ON t.staff_id = s.id
-        WHERE s.branch_id = $1 GROUP BY s.id ORDER BY s.nama`,
+        WHERE s.branch_id = $1 GROUP BY s.id ORDER BY s.active DESC, s.nama`,
       [s.branchId],
     );
     const today = await one(
@@ -346,6 +351,38 @@ export async function routes(app: FastifyInstance) {
     await audit(null, s.nama, 'staff.create', { username, role });
     return { ok: true };
   });
+
+  // PIN for a staff member of this branch — needed first for CS synced from the CRM (they arrive without one).
+  app.post('/api/admin/staff/:id/pin', async (req) => {
+    const s = adminOf(req);
+    const { id } = req.params as { id: string };
+    const pin = String((req.body as any)?.pin ?? '');
+    if (!/^\d{6}$/.test(pin)) throw bad('PIN harus 6 digit');
+    const r = await one('UPDATE staff SET pin_hash = $1 WHERE id = $2 AND branch_id = $3 RETURNING nama, username', [hashPin(pin), id, s.branchId]);
+    if (!r) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
+    await audit(null, s.nama, 'staff.pin', { id, username: r.username });
+    return { ok: true };
+  });
+
+  // ---------- Admin: CS data from the RajaEmas CRM (crmsource.ts) ----------
+  app.get('/api/admin/crm-staff', async (req) => crmStaffStatus(adminOf(req).branchId));
+
+  app.put('/api/admin/crm-staff/outlet', async (req) => {
+    const s = adminOf(req);
+    if (!crmSourceEnabled()) throw bad('Integrasi CRM belum diatur (CRM_API_URL / CRM_API_KEY)');
+    const raw = (req.body as any)?.outletId;
+    const outletId = raw == null || raw === '' ? null : Number(raw);
+    if (outletId != null) {
+      if (!Number.isInteger(outletId) || !(await one('SELECT 1 FROM crm_outlets WHERE id = $1', [outletId]))) throw bad('Outlet CRM tidak dikenal');
+      const taken = await one('SELECT kode FROM branches WHERE crm_outlet_id = $1 AND id <> $2', [outletId, s.branchId]);
+      if (taken) throw bad(`Outlet ini sudah ditautkan ke cabang ${taken.kode}`);
+    }
+    await q('UPDATE branches SET crm_outlet_id = $1 WHERE id = $2', [outletId, s.branchId]);
+    await audit(null, s.nama, 'branch.crm_outlet', { outletId });
+    return syncCrmStaff(s.nama);
+  });
+
+  app.post('/api/admin/crm-staff/sync', async (req) => syncCrmStaff(adminOf(req).nama));
 
   // ---------- Admin: API keys for the CRM team (docs/CRM-API.md) ----------
   app.get('/api/admin/api-keys', async (req) => {
