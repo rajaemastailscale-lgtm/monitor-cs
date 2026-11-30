@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Raja Emas Edge</title>
+<style>
+:root{--ungu:#3a1b47;--ungu2:#4a2358;--gelap:#1f1424;--kartu:#2c1d33;--garis:rgba(255,255,255,.1);--emas:#e6c770;--emas2:#c9a24a;--teks:#fff;--redup:#b9afc0;--ok:#5fd38d;--bad:#ff8a80}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--gelap);color:var(--teks);font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
+input,select,textarea{-webkit-user-select:text;user-select:text}
+.app{min-height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:16px;padding:14px 20px;background:linear-gradient(90deg,var(--ungu),var(--ungu2));border-bottom:1px solid var(--garis);flex-wrap:wrap}
+.brand{font-weight:700;letter-spacing:.12em;color:var(--emas);font-size:18px;white-space:nowrap}
+.brand small{display:block;color:var(--redup);letter-spacing:.02em;font-weight:400;font-size:12px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;flex:1}
+.chip{border-radius:999px;padding:6px 12px;font-size:14px;background:rgba(255,255,255,.08);display:inline-flex;align-items:center;gap:6px}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--redup);display:inline-block}
+.chip.ok i{background:var(--ok)}.chip.bad i{background:var(--bad)}.chip.gold{background:rgba(230,199,112,.18);color:var(--emas)}.chip.gold i{background:var(--emas)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button,.btn{appearance:none;border:0;border-radius:999px;padding:11px 20px;font:600 15px Roboto,system-ui,sans-serif;cursor:pointer;min-height:44px}
+.gold-btn{background:linear-gradient(135deg,var(--emas),var(--emas2));color:#281a2d}
+.ghost{background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.35)}
+.danger{background:transparent;color:var(--bad);border:1.5px solid rgba(255,138,128,.5)}
+button:disabled{opacity:.5;cursor:default}
+main{flex:1;padding:20px;display:flex;flex-direction:column;gap:16px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.cam{background:var(--kartu);border:1px solid var(--garis);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.cam .view{position:relative;aspect-ratio:16/9;background:#000;display:grid;place-items:center}
+.cam .view img{width:100%;height:100%;object-fit:contain;display:block}
+.cam .view .ph{color:var(--redup);font-size:14px;padding:16px;text-align:center}
+.cam .meta{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
+.cam .role{font-weight:600;text-transform:capitalize}
+.st{font-size:13px;color:var(--redup);text-align:right}.st.ok{color:var(--ok)}.st.bad{color:var(--bad)}
+.panel{background:var(--kartu);border:1px solid var(--garis);border-radius:16px;padding:16px 18px}
+.panel h3{margin:0 0 6px;font-size:16px}
+.muted{color:var(--redup);font-size:14px;line-height:1.5}
+footer{padding:10px 20px;color:var(--redup);font-size:12px;border-top:1px solid var(--garis);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+/* settings */
+.form{max-width:820px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.form h2{margin:0;font-size:22px}
+label{display:block;font-size:13px;color:var(--redup);margin:10px 0 6px}
+input,select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#fff;font:15px Roboto,system-ui,sans-serif}
+select option{color:#000}
+textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:180px}
+.camrow{display:grid;grid-template-columns:150px 220px 1fr;gap:10px;align-items:center;margin-top:8px}
+.camrow b{text-transform:capitalize}
+@media (max-width:700px){.camrow{grid-template-columns:1fr}}
+.msg{padding:10px 14px;border-radius:12px;font-size:14px}
+.msg.err{background:rgba(255,138,128,.14);color:#ffd2cc}.msg.ok{background:rgba(95,211,141,.14);color:#c9f3d9}
+.overlay{position:fixed;inset:0;background:rgba(20,12,24,.85);display:grid;place-items:center;z-index:9;text-align:center;font-size:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand" id="brand" title="Tahan 2 detik untuk Pengaturan">RAJA EMAS · EDGE<small id="sub">Kamera counter & alat XRF</small></div>
+    <div class="chips" id="chips"></div>
+    <div class="actions" id="topActions">
+      <button class="gold-btn" id="testBtn" hidden></button>
+      <button class="ghost" id="settingsBtn" hidden>⚙ Pengaturan</button>
+    </div>
+  </header>
+
+  <!-- Layar utama -->
+  <main id="home">
+    <div class="msg err" id="remoteNote" hidden>Halaman status dari jaringan. Pratinjau kamera dan pengaturan hanya tersedia di aplikasi Raja Emas Edge pada perangkat ini.</div>
+    <div class="grid" id="cams"></div>
+    <div class="panel" id="xrfPanel" hidden>
+      <h3>Alat XRF TrueX</h3>
+      <div class="muted" id="xrfText"></div>
+    </div>
+    <div class="panel" id="idleNote">
+      <div class="muted">Gambar kamera dikirim ke server hanya saat counter melayani pelanggan atau saat <b>Uji kamera</b>. Pratinjau di layar ini tidak dikirim.</div>
+    </div>
+  </main>
+
+  <!-- Pengaturan -->
+  <main id="settings" hidden>
+    <div class="form">
+      <div class="row" style="align-items:center">
+        <h2 style="flex:2">Pengaturan</h2>
+        <div class="actions" style="justify-content:flex-end;flex:1"><button class="ghost" id="backBtn">← Kembali</button></div>
+      </div>
+      <div class="msg err" id="setErr" hidden></div>
+      <div class="msg ok" id="unpairedNote" hidden>Edge ini belum dipasangkan ke counter. Cara tercepat: tempel link pemasangan di bawah.</div>
+
+      <div class="panel">
+        <h3>Pasang cepat dengan link</h3>
+        <div class="muted">Di laptop admin: <b>Pengaturan → baris counter → Pasang tablet edge</b>, isi kamera &amp; alat XRF, lalu salin linknya (<code>rajaemas-edge://setup?…</code>; dari "Salin perintah Linux" cukup ambil bagian di dalam tanda kutip).</div>
+        <label for="link">Link pemasangan</label>
+        <textarea id="link" placeholder="rajaemas-edge://setup?server=https://monitor-cs.rajaemas.cloud&token=…"></textarea>
+        <div class="actions" style="margin-top:12px"><button class="gold-btn" id="linkBtn">Pasang dari link</button></div>
+      </div>
+
+      <div class="panel">
+        <h3>Atur manual</h3>
+        <label for="serverUrl">Alamat server</label>
+        <input id="serverUrl" placeholder="https://monitor-cs.rajaemas.cloud" inputmode="url" autocomplete="off">
+        <label for="agentToken">Token counter</label>
+        <input id="agentToken" type="password" autocomplete="off">
+
+        <label>Kamera</label>
+        <div id="camRows"></div>
+
+        <div class="row">
+          <div><label for="fps">Gambar per detik</label><input id="fps" type="number" min="0.2" max="5" step="0.5"></div>
+          <div><label for="width">Lebar gambar (px)</label><input id="width" type="number" min="320" max="1920" step="10"></div>
+        </div>
+
+        <label for="xrfMode">Alat XRF TrueX</label>
+        <div class="row">
+          <select id="xrfMode">
+            <option value="usb">Kabel USB</option>
+            <option value="wifi">Wi-Fi ADB</option>
+            <option value="off">Tidak dipakai</option>
+          </select>
+          <input id="xrfHost" placeholder="IP alat XRF, mis. 192.168.1.50:5555">
+        </div>
+
+        <div class="actions" style="margin-top:16px">
+          <button class="gold-btn" id="saveBtn">Simpan &amp; mulai</button>
+          <button class="danger" id="restartBtn">Jalankan ulang</button>
+        </div>
+        <div class="muted" style="margin-top:10px" id="cfgPath"></div>
+      </div>
+    </div>
+  </main>
+
+  <footer><span id="foot"></span><span id="ver"></span></footer>
+</div>
+<div class="overlay" id="overlay" hidden><div><div id="overlayText">Menjalankan ulang…</div><div class="muted" style="margin-top:8px">Tunggu beberapa detik</div></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ROLES = [['baki', 'Baki'], ['timbangan', 'Timbangan'], ['xrf', 'XRF']];
+let S = null;         // last /api/state
+let view = 'home';
+let formLoaded = false;
+const urls = {};      // role → object URL of the current preview
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', 'x-edge-app': '1' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const chip = (t, c) => `<span class="chip ${c || ''}"><i></i>${esc(t)}</span>`;
+const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+function show(v) {
+  view = v;
+  $('home').hidden = v !== 'home';
+  $('settings').hidden = v !== 'settings';
+  $('topActions').hidden = v !== 'home';
+  if (v === 'settings') fillForm();
+}
+
+function render() {
+  const s = S;
+  let h = '';
+  if (!s.paired) h += chip('Belum dipasangkan ke counter', 'bad');
+  else {
+    h += chip(s.connected ? 'Server terhubung' : 'Server terputus', s.connected ? 'ok' : 'bad');
+    h += chip(s.active ? 'Melayani pelanggan' : s.testing ? 'Uji kamera · ' + mmss(s.testLeftSec) : 'Standby', s.active || s.testing ? 'gold' : '');
+    if (s.xrf.mode !== 'off') h += chip(s.xrf.ok ? 'Alat XRF terhubung' + (s.xrf.lastReading != null ? ' · #' + s.xrf.lastReading : '') : 'Alat XRF: ' + s.xrf.state, s.xrf.ok ? 'ok' : 'bad');
+  }
+  $('chips').innerHTML = h;
+
+  $('remoteNote').hidden = s.local;
+  $('settingsBtn').hidden = !s.local;
+  const tb = $('testBtn');
+  tb.hidden = !s.paired || s.active || !s.cameras.length;
+  tb.textContent = s.testing ? '■ Hentikan uji' : '▶ Uji kamera (5 menit)';
+
+  // camera cards (keep existing <img> elements so previews do not flicker)
+  const box = $('cams');
+  if (!s.cameras.length) {
+    box.innerHTML = `<div class="panel" style="grid-column:1/-1"><div class="muted">${s.paired ? 'Belum ada kamera diatur.' : 'Pasangkan edge ini ke counter lewat Pengaturan.'}${s.local ? ' Buka <b>⚙ Pengaturan</b>.' : ''}</div></div>`;
+  } else {
+    for (const c of s.cameras) {
+      let el = document.getElementById('cam-' + c.role);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'cam';
+        el.id = 'cam-' + c.role;
+        el.innerHTML = `<div class="view"><img alt="" hidden><div class="ph"></div></div><div class="meta"><span class="role"></span><span class="st"></span></div>`;
+        box.appendChild(el);
+      }
+      el.querySelector('.role').textContent = (ROLES.find((r) => r[0] === c.role) || [, c.role])[1];
+      const st = el.querySelector('.st');
+      st.className = 'st ' + (c.status === 'Live' ? 'ok' : c.status.startsWith('Putus') ? 'bad' : '');
+      st.textContent = c.status + (c.lastSentSecAgo != null && (s.active || s.testing) ? ' · terkirim ' + c.lastSentSecAgo + ' dtk lalu' : '');
+      if (!s.local) el.querySelector('.ph').textContent = 'Pratinjau hanya di aplikasi pada perangkat ini';
+    }
+    for (const el of [...box.children]) if (el.id && !s.cameras.some((c) => 'cam-' + c.role === el.id)) el.remove();
+    for (const el of [...box.children]) if (!el.id) el.remove();
+  }
+
+  $('xrfPanel').hidden = !s.paired || s.xrf.mode === 'off';
+  $('xrfText').textContent = s.xrf.mode === 'off' ? '' : (s.xrf.ok ? 'Terhubung' : s.xrf.state) + (s.xrf.lastReading != null ? ` · pembacaan terakhir #${s.xrf.lastReading}` : '') + (s.xrf.sent ? ` · ${s.xrf.sent} terkirim sejak aplikasi menyala` : '') + (s.xrf.mode === 'usb' ? ' (kabel USB)' : ` (Wi-Fi ${s.xrf.host || ''})`);
+  $('foot').textContent = s.host + (s.server ? ' · ' + s.server : '');
+  $('ver').textContent = 'Raja Emas Edge ' + s.version;
+  $('sub').textContent = s.active ? 'Melayani pelanggan' : 'Kamera counter & alat XRF';
+}
+
+async function refresh() {
+  try {
+    S = await api('/api/state');
+    render();
+    if (S.local && !S.paired && view === 'home' && !formLoaded) show('settings');
+  } catch {}
+}
+
+async function previews() {
+  if (!S || !S.local || view !== 'home') return;
+  await Promise.all(
+    S.cameras.map(async (c) => {
+      const el = document.getElementById('cam-' + c.role);
+      if (!el) return;
+      const img = el.querySelector('img'), ph = el.querySelector('.ph');
+      try {
+        const r = await fetch('/api/preview/' + c.role + '.jpg?t=' + Date.now());
+        if (r.status !== 200) {
+          img.hidden = true;
+          ph.hidden = false;
+          ph.textContent = c.status === 'Live' ? 'Menunggu gambar…' : c.status.startsWith('Putus') ? c.status : 'Menyalakan kamera…';
+          return;
+        }
+        const u = URL.createObjectURL(await r.blob());
+        img.src = u;
+        img.hidden = false;
+        ph.hidden = true;
+        if (urls[c.role]) URL.revokeObjectURL(urls[c.role]);
+        urls[c.role] = u;
+      } catch {}
+    }),
+  );
+}
+
+// ---------- settings ----------
+function camSelect(role, value, devices) {
+  const isRtsp = /^rtsp:/i.test(value), isV = /^v4l2:/i.test(value);
+  const opts = [['', 'Mati'], ['rtsp', 'Kamera Tapo (RTSP)']]
+    .concat((devices.length ? devices : ['/dev/video0']).map((d) => ['v4l2:' + d, 'Webcam USB ' + d]));
+  if (value && !isRtsp && !opts.some((o) => o[0] === value)) opts.push([value, value]);
+  const sel = isRtsp ? 'rtsp' : value;
+  return `<div class="camrow"><b>${role[1]}</b>
+    <select data-role="${role[0]}" class="camsel">${opts.map((o) => `<option value="${esc(o[0])}" ${o[0] === sel ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>
+    <input data-role="${role[0]}" class="camurl" placeholder="rtsp://akun:sandi@192.168.1.21:554/stream1" value="${isRtsp ? esc(value) : ''}" ${isRtsp ? '' : 'hidden'}></div>`;
+}
+
+function fillForm() {
+  if (!S || !S.settings) return;
+  const c = S.settings;
+  formLoaded = true;
+  $('unpairedNote').hidden = S.paired;
+  $('serverUrl').value = c.serverUrl;
+  $('agentToken').value = '';
+  $('agentToken').placeholder = c.hasToken ? `Tersimpan (${c.tokenHint}) — kosongkan bila tidak diganti` : 'Token counter dari Pengaturan admin';
+  $('camRows').innerHTML = ROLES.map((r) => camSelect(r, c.cameras[r[0]] || '', c.videoDevices)).join('');
+  for (const s of document.querySelectorAll('.camsel'))
+    s.onchange = () => {
+      const i = document.querySelector(`.camurl[data-role="${s.dataset.role}"]`);
+      i.hidden = s.value !== 'rtsp';
+      if (!i.hidden) i.focus();
+    };
+  $('fps').value = c.fps;
+  $('width').value = c.width;
+  $('xrfMode').value = c.xrf.mode;
+  $('xrfHost').value = c.xrf.host || '';
+  $('xrfHost').hidden = c.xrf.mode !== 'wifi';
+  $('cfgPath').textContent = 'Config: ' + c.configPath;
+  $('setErr').hidden = true;
+}
+$('xrfMode').onchange = () => ($('xrfHost').hidden = $('xrfMode').value !== 'wifi');
+
+function formBody() {
+  const cameras = {};
+  for (const s of document.querySelectorAll('.camsel')) {
+    cameras[s.dataset.role] = s.value === 'rtsp' ? document.querySelector(`.camurl[data-role="${s.dataset.role}"]`).value.trim() : s.value;
+  }
+  return {
+    serverUrl: $('serverUrl').value.trim(),
+    agentToken: $('agentToken').value.trim(),
+    cameras,
+    fps: Number($('fps').value),
+    width: Number($('width').value),
+    xrf: { mode: $('xrfMode').value, host: $('xrfHost').value.trim(), path: S.settings.xrf.path },
+  };
+}
+
+async function submit(path, body, label) {
+  $('setErr').hidden = true;
+  try {
+    await api(path, body);
+    $('overlayText').textContent = label;
+    $('overlay').hidden = false;
+    // wait for the service to come back (systemd restarts it), then reload the window
+    await new Promise((r) => setTimeout(r, 2500));
+    for (let i = 0; i < 40; i++) {
+      try {
+        const r = await fetch('/api/state', { cache: 'no-store' });
+        if (r.ok) return location.reload();
+      } catch {}
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    $('overlayText').textContent = 'Layanan belum kembali. Jalankan: sudo rajaemas-edge restart';
+  } catch (e) {
+    $('setErr').textContent = e.message;
+    $('setErr').hidden = false;
+    scrollTo(0, 0);
+  }
+}
+$('linkBtn').onclick = () => submit('/api/setup-link', { link: $('link').value.replace(/^.*?(rajaemas-edge:\/\/[^'"\s]+).*$/s, '$1') }, 'Memasang & menjalankan ulang…');
+$('saveBtn').onclick = () => submit('/api/config', formBody(), 'Menyimpan & menjalankan ulang…');
+$('restartBtn').onclick = () => submit('/api/restart', {}, 'Menjalankan ulang…');
+$('settingsBtn').onclick = () => show('settings');
+$('backBtn').onclick = () => show('home');
+$('testBtn').onclick = async () => {
+  await fetch(S.testing ? '/test/stop' : '/test/start', { method: 'POST' });
+  refresh();
+};
+// Like the Android edge: long-press the title for Settings.
+let hold;
+$('brand').onpointerdown = () => (hold = setTimeout(() => S && S.local && show('settings'), 2000));
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('brand').addEventListener(ev, () => clearTimeout(hold));
+document.addEventListener('contextmenu', (e) => e.target.closest('input,textarea') || e.preventDefault());
+
+refresh();
+setInterval(refresh, 2000);
+setInterval(previews, 1000);
+</script>
+</body>
+</html>

@@ -464,6 +464,11 @@ sudo rajaemas-edge setup 'rajaemas-edge://setup?server=…&token=…'
 Di laptop (macOS/Windows/Linux) untuk uji: `cd apps/agent && npm install && npm start`
 (config `config.json`, lihat tabel di apps/agent/README.md).
 
+Di Orange Pi dengan monitor + desktop, edge Linux dipakai **seperti aplikasi edge Android**: aplikasi
+**Raja Emas Edge** (menu / `rajaemas-edge gui`, terbuka otomatis layar penuh saat login) dengan
+pratinjau kamera, status, Uji kamera, dan Pengaturan (pasang dengan link, server, kamera, alat XRF).
+Detail: [apps/agent/README.md](apps/agent/README.md).
+
 ### Tablet pelanggan
 
 Tablet pelanggan **terikat ke akun CS**, bukan ke link per counter:

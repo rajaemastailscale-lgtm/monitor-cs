@@ -7,8 +7,12 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
 - **Alat XRF TrueX** → server: tarik database hasil ukur alat lewat **ADB** (kabel USB atau
   Wi-Fi), buka (SQLCipher v3), kirim setiap pembacaan baru + fotonya ke
   `POST /api/agent/xrf-readings`. Server hanya menerima data alat dari edge.
-- **Halaman status** di jaringan lokal: `http://<ip-orange-pi>:8090` (status server, kamera,
-  alat XRF, tombol *Uji kamera*). Tidak menampilkan token.
+- **Aplikasi Raja Emas Edge** (seperti aplikasi edge Android): jendela aplikasi di desktop Orange Pi
+  dengan pratinjau kamera langsung, status server / standby / melayani, alat XRF, **Uji kamera**, dan
+  **Pengaturan** (pasang dengan link, server, token, sumber tiap kamera, alat XRF). Terbuka otomatis
+  layar penuh setelah login desktop.
+- **Halaman status** untuk komputer lain di jaringan: `http://<ip-orange-pi>:8090` (status saja: tanpa
+  pratinjau, tanpa pengaturan, tanpa token).
 
 ## Perangkat yang disarankan
 
@@ -21,7 +25,8 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
 | Alat XRF | Kabel USB-C/USB-A ke port USB Orange Pi; di alat: *Opsi pengembang → USB debugging* |
 | Daya | Adaptor resmi (5V/4A untuk Orange Pi 5); idealnya UPS kecil |
 
-Tidak perlu layar. Pemasangan cukup lewat SSH.
+Tanpa layar pun bisa (pemasangan lewat SSH). Dengan monitor + desktop (mis. Armbian/Ubuntu desktop),
+edge dipakai seperti aplikasi: ikon **Raja Emas Edge** di menu dan terbuka otomatis saat login.
 
 ## Pasang
 
@@ -36,7 +41,29 @@ systemd **`rajaemas-edge`** (menyala saat boot, jalan ulang otomatis bila berhen
 `rajaemas-edge`. Modul SQLCipher membawa biner siap pakai untuk linux-arm64/x64 — tidak ada
 kompilasi di papan.
 
+### Aplikasi Raja Emas Edge (GUI)
+
+Bila Orange Pi memakai desktop, installer memasang aplikasi **Raja Emas Edge**:
+
+- **Menu aplikasi → Raja Emas Edge**, atau dari terminal: `rajaemas-edge gui`
+  (`rajaemas-edge gui --kiosk` = layar penuh).
+- **Terbuka otomatis layar penuh** setelah login desktop. Supaya hanya di menu:
+  `RAJAEMAS_EDGE_AUTOSTART=0 sudo -E bash apps/agent/linux/install.sh`. Tutup jendela layar penuh: Alt+F4.
+- Jendela aplikasi memakai Chromium (dipasang installer bila belum ada); aplikasinya sendiri tetap
+  layanan `rajaemas-edge`, jadi kamera & XRF jalan terus walau jendela ditutup.
+
+| Layar | Isi |
+|---|---|
+| **Utama** | Pratinjau langsung tiap kamera (selama jendela terbuka; tidak dikirim ke server), status server, *Standby / Melayani pelanggan / Uji kamera*, alat XRF + pembacaan terakhir, tombol **▶ Uji kamera (5 menit)** |
+| **⚙ Pengaturan** (juga: tahan judul *RAJA EMAS · EDGE* 2 detik) | **Pasang cepat**: tempel link `rajaemas-edge://setup?…`; atau atur manual alamat server, token counter (tersimpan, tidak pernah ditampilkan), sumber tiap kamera (*Mati*, *Kamera Tapo (RTSP)*, *Webcam USB /dev/videoN*), gambar/detik, lebar gambar, alat XRF (*Kabel USB / Wi-Fi ADB / Tidak dipakai*). **Simpan & mulai** menjalankan ulang layanan dengan pengaturan baru. |
+
+Edge yang belum dipasangkan langsung membuka layar Pengaturan. Pengaturan, pratinjau, dan
+jalankan-ulang hanya bisa dari jendela aplikasi di Orange Pi itu sendiri; dari komputer lain halaman
+`:8090` hanya menampilkan status.
+
 ### Pasangkan ke counter
+
+Cara 1 — **di aplikasi**: ⚙ Pengaturan → tempel link → **Pasang dari link**. Cara 2 — lewat terminal / SSH:
 
 1. Admin buka **/admin/pengaturan → Counter → Pasang tablet edge**. Isi kamera bila perlu
    (`rtsp://…`, `tablet` = webcam USB `/dev/video0`, atau `v4l2:/dev/video1`) dan pilih **Alat XRF**
@@ -55,6 +82,7 @@ kompilasi di papan.
 ```bash
 rajaemas-edge status     # status layanan + JSON status
 rajaemas-edge logs       # log berjalan (journalctl)
+rajaemas-edge gui        # buka aplikasi (jendela); --kiosk = layar penuh
 sudo rajaemas-edge restart
 sudo rajaemas-edge setup '<link>'   # pasang ulang / pindah counter
 ```
@@ -73,7 +101,7 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `xrf.mode` | `usb` \| `wifi` \| `off` | Sambungan ke alat XRF TrueX |
 | `xrf.host` | `192.168.1.50:5555` | Untuk `wifi` (alat dalam mode `adb tcpip 5555`) |
 | `xrf.path` | `/mnt/media_rw/extsd/TrueX` | Folder TrueX di kartu SD alat |
-| `statusPort` | `8090` | Halaman status lokal; `0` = mati |
+| `statusPort` | `8090` | Aplikasi (localhost) + halaman status di jaringan; `0` = mati. Env `RAJAEMAS_EDGE_PORT` menimpa |
 
 ## Catatan
 

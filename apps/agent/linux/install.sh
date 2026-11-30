@@ -6,7 +6,9 @@
 #   sudo bash apps/agent/linux/install.sh 'rajaemas-edge://setup?server=…&token=…'   # + pair
 #
 # Installs: Node.js 22 (if missing), ffmpeg, adb; the edge to /opt/rajaemas-edge; a systemd
-# service "rajaemas-edge" that starts on boot and restarts on failure; the `rajaemas-edge` command.
+# service "rajaemas-edge" that starts on boot and restarts on failure; the `rajaemas-edge` command;
+# and, on boards with a desktop, the "Raja Emas Edge" app (menu icon + opens full screen at login).
+#   RAJAEMAS_EDGE_AUTOSTART=0 sudo -E bash …   → app in the menu only, not opened at login
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Jalankan dengan sudo: sudo bash $0 $*"; exit 1; }
@@ -85,7 +87,7 @@ UNIT
 
 cat > /usr/local/bin/rajaemas-edge <<CLI
 #!/usr/bin/env bash
-# rajaemas-edge setup '<link>' | status | logs | restart | stop | start
+# rajaemas-edge setup '<link>' | status | logs | restart | stop | start | gui [--kiosk]
 set -e
 case "\${1:-status}" in
   setup)
@@ -93,12 +95,71 @@ case "\${1:-status}" in
     sudo -u $USER_NAME RAJAEMAS_EDGE_CONFIG=$ETC/config.json $(command -v node) $APP/src/index.js setup "\$2"
     systemctl restart rajaemas-edge && echo "Layanan dijalankan ulang." ;;
   status)  systemctl --no-pager status rajaemas-edge | head -5; echo; curl -fsS http://127.0.0.1:8090/status 2>/dev/null && echo ;;
+  gui)     shift; exec /usr/local/bin/rajaemas-edge-gui "\$@" ;;
   logs)    journalctl -u rajaemas-edge -f -n 100 ;;
   restart|stop|start) systemctl "\$1" rajaemas-edge ;;
-  *) echo "rajaemas-edge setup '<link>' | status | logs | restart | stop | start"; exit 1 ;;
+  *) echo "rajaemas-edge setup '<link>' | status | logs | restart | stop | start | gui [--kiosk]"; exit 1 ;;
 esac
 CLI
 chmod 0755 /usr/local/bin/rajaemas-edge
+
+echo "==> Aplikasi desktop Raja Emas Edge"
+cat > /usr/local/bin/rajaemas-edge-gui <<'GUI'
+#!/usr/bin/env bash
+# Opens the Raja Emas Edge app window (served by the rajaemas-edge service on localhost:8090).
+#   rajaemas-edge-gui            window
+#   rajaemas-edge-gui --kiosk    full screen (used at login); close with Alt+F4
+URL=http://localhost:8090/
+KIOSK=0; [ "${1:-}" = "--kiosk" ] && KIOSK=1
+for _ in $(seq 1 60); do curl -fsS -o /dev/null "${URL}status" 2>/dev/null && break; sleep 1; done
+PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/rajaemas-edge-app"
+for b in chromium chromium-browser google-chrome-stable google-chrome microsoft-edge; do
+  if command -v "$b" >/dev/null 2>&1; then
+    args=(--app="$URL" --user-data-dir="$PROFILE" --class=RajaEmasEdge --no-first-run --no-default-browser-check
+      --disable-translate --noerrdialogs --disable-session-crashed-bubble --disable-infobars
+      --check-for-update-interval=31536000 --password-store=basic --overscroll-history-navigation=0)
+    if [ "$KIOSK" = 1 ]; then args+=(--kiosk); else args+=(--window-size=1280,800); fi
+    exec "$b" "${args[@]}"
+  fi
+done
+if command -v firefox >/dev/null 2>&1; then
+  if [ "$KIOSK" = 1 ]; then exec firefox --kiosk "$URL"; else exec firefox --new-window "$URL"; fi
+fi
+exec xdg-open "$URL"
+GUI
+chmod 0755 /usr/local/bin/rajaemas-edge-gui
+install -D -m 0644 "$SRC/linux/icon.png" /usr/share/icons/hicolor/512x512/apps/rajaemas-edge.png
+install -d /usr/share/applications
+cat > /usr/share/applications/rajaemas-edge.desktop <<'DESK'
+[Desktop Entry]
+Type=Application
+Name=Raja Emas Edge
+Comment=Kamera counter & alat XRF Raja Emas
+Exec=/usr/local/bin/rajaemas-edge-gui
+Icon=rajaemas-edge
+Terminal=false
+Categories=Utility;
+StartupWMClass=RajaEmasEdge
+DESK
+has_desktop=0
+ls /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop >/dev/null 2>&1 && has_desktop=1
+if [ "$has_desktop" = 1 ]; then
+  if ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null && ! command -v google-chrome-stable >/dev/null && ! command -v firefox >/dev/null; then
+    echo "    memasang Chromium untuk jendela aplikasi"
+    apt-get install -y -qq chromium >/dev/null 2>&1 || apt-get install -y -qq chromium-browser >/dev/null 2>&1 || echo "    (Chromium tidak bisa dipasang otomatis — pasang browser lalu jalankan: rajaemas-edge gui)"
+  fi
+  if [ "${RAJAEMAS_EDGE_AUTOSTART:-1}" != 0 ]; then
+    install -d /etc/xdg/autostart
+    sed -e 's#^Exec=.*#Exec=/usr/local/bin/rajaemas-edge-gui --kiosk#' -e 's#^Name=.*#Name=Raja Emas Edge (layar penuh)#' \
+      /usr/share/applications/rajaemas-edge.desktop > /etc/xdg/autostart/rajaemas-edge.desktop
+    echo "    aplikasi terbuka otomatis (layar penuh) setelah login desktop"
+  else
+    rm -f /etc/xdg/autostart/rajaemas-edge.desktop
+  fi
+else
+  echo "    tanpa desktop: buka aplikasi dari komputer lain lewat http://<ip>:8090 (status), atau pasang desktop"
+fi
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 
 systemctl daemon-reload
 systemctl enable rajaemas-edge >/dev/null
@@ -113,7 +174,8 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 cat <<DONE
 
 Selesai. Raja Emas Edge berjalan sebagai layanan (otomatis menyala saat boot).
-  Halaman status : http://${IP:-<ip-orange-pi>}:8090
+  Aplikasi       : menu "Raja Emas Edge", atau: rajaemas-edge gui
+  Halaman status : http://${IP:-<ip-orange-pi>}:8090 (dari komputer lain)
   Pasang counter : sudo rajaemas-edge setup '<link dari /admin/pengaturan → Pasang tablet edge → Salin perintah Linux>'
   Log            : rajaemas-edge logs
   Config         : $ETC/config.json
