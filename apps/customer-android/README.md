@@ -35,6 +35,25 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
   mencoba lagi otomatis setiap 15 detik.
 - Tidak butuh izin kamera atau izin lain selain internet.
 
+## Versi & APK
+
+| Versi | Isi |
+|---|---|
+| **1.1** (versionCode 2) | Tablet dipasang lewat **login CS** dan pilih counter cabang, tanpa QR. Langsung membuka `https://monitor-cs.rajaemas.cloud`. Tidak meminta izin kamera. |
+| 1.0 (versionCode 1) | Pemasangan lewat pindai QR atau link per counter (sudah tidak dipakai). |
+
+APK siap pasang: `release/rajaemas-pelanggan-1.1-debug.apk`. Folder `release/` tidak di-commit; buat
+ulang dengan `npm run build:debug`.
+
+APK ini **build debug**, ditandatangani kunci debug Android Studio di laptop yang membuatnya. Ini
+cukup untuk uji coba dan pemasangan manual. Untuk dipasang massal di 130-an cabang, pakai APK rilis
+bertanda tangan (lihat di bawah). Kunci debug berbeda di tiap laptop, jadi APK debug dari laptop lain
+tidak bisa dipasang di atas APK ini: hapus aplikasinya dulu, lalu pasang lagi. Tablet perlu dipasang
+ulang lewat login CS setelah aplikasi dihapus.
+
+Layar pelanggan dan layar masuk CS diambil dari server, jadi perubahan tampilan cukup dengan
+deploy server. APK baru hanya perlu dibuat bila halaman pembuka (`www/`) atau bagian native berubah.
+
 ## Build
 
 Yang dibutuhkan: Node 22 atau lebih baru, JDK 21, dan Android SDK 36 (Android Studio sudah menyediakannya).

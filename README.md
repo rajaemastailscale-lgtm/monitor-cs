@@ -17,7 +17,7 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 3. [Arsitektur](#3-arsitektur)
 4. [Teknologi yang dipakai](#4-teknologi-yang-dipakai)
 5. [Alur teknologi dari kamera sampai transaksi selesai](#5-alur-teknologi-dari-kamera-sampai-transaksi-selesai)
-6. [Alur kerja di counter (6 tahap)](#6-alur-kerja-di-counter-6-tahap)
+6. [Alur kerja di counter (8 tahap)](#6-alur-kerja-di-counter-8-tahap)
 7. [Aturan bisnis: berat, kadar, karat, harga](#7-aturan-bisnis-berat-kadar-karat-harga)
 8. [Perangkat edge: pilihan & pemasangan](#8-perangkat-edge-pilihan--pemasangan)
 9. [Tablet edge Android (multi-kamera)](#9-tablet-edge-android-multi-kamera)
@@ -41,7 +41,8 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 | Bagian | Fungsi | Teknologi |
 |---|---|---|
 | **Konsol CS / admin** (`/admin`) | Membuat transaksi, menimbang, upload PDF XRF, mengatur harga, counter & petugas | Vite + React (TypeScript) |
-| **Tablet pelanggan** (`/tablet/<token>`) | Tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan BAST | Vite + React, WebSocket |
+| **Tablet pelanggan** (`/tablet`, `/tablet/<token>`) | Dipasang lewat login CS (pilih counter cabangnya), lalu tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan | Vite + React, WebSocket |
+| **Aplikasi Raja Emas Pelanggan** (`apps/customer-android`) | APK tablet pelanggan: membuka layar di atas dalam mode kios (layar menyala, layar penuh, Back mati, aplikasi Home) | Capacitor 8 (Android) |
 | **Laporan XRF & nota** (`/laporan/…`, `/nota/…`) | Dokumen publik yang dibuka dari QR, bisa dicetak/PDF | Vite + React |
 | **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan (AI) | Node.js, Fastify, PostgreSQL |
 | **Edge** (per counter) | Mengambil gambar dari kamera dan mengirim ke server | Node.js + ffmpeg **atau** aplikasi Android (Kotlin) |
@@ -92,7 +93,7 @@ flowchart LR
     E["Edge<br/>(agent Node + ffmpeg<br/>atau tablet Android)"]
     PEDX["PC XRF + PEDX"] -. export PDF .-> CS
     CS["Laptop CS<br/>konsol /admin"]
-    TAB["Tablet pelanggan<br/>/tablet/&lt;token&gt;"]
+    TAB["Tablet pelanggan<br/>aplikasi Raja Emas Pelanggan<br/>/tablet/&lt;token&gt;"]
   end
   E -- "WebSocket /ws/agent<br/>JPEG ±1 fps per kamera" --> S
   CS -- "HTTPS REST + WS /ws/staff" --> S
@@ -574,7 +575,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | Metode | Path | Keterangan |
 |---|---|---|
 | GET | `/api/health` | Cek server |
-| POST | `/api/login` | `{username, pin}` → `{token}` |
+| POST | `/api/login` | `{username, pin}` → `{token}` (username atau email CRM) |
 | GET | `/api/public/laporan/:slug` | Data laporan XRF (link bertanda tangan) |
 | GET | `/api/public/nota/:slug` | Data nota (hanya transaksi menunggu pembayaran / lunas) |
 
@@ -583,6 +584,8 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | Metode | Path | Keterangan |
 |---|---|---|
 | GET | `/api/me` | Profil, cabang, harga, daftar counter |
+| GET | `/api/tablet/counters` | Pemasangan tablet: cabang petugas + counternya `{id, nama, melayani}` (tanpa token) |
+| POST | `/api/tablet/pair` | `{counterId}` → `{displayToken, counter, branch}`; hanya counter cabang petugas, dicatat `tablet.pair` |
 | GET | `/api/transactions` | 100 transaksi terakhir cabang |
 | POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp}}` |
 | POST | `/api/counters/:cid/close` | Kosongkan counter setelah selesai/batal |
@@ -618,6 +621,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 
 | Metode | Path | Keterangan |
 |---|---|---|
+| GET | `/api/display/:token/info` | `{counter, branch}`; 404 bila counter dihapus (tablet kembali ke layar masuk) |
 | POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
 | POST | `/api/display/:token/approve` | `{setuju}` |
 | POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` (TTD BAST) |
@@ -688,11 +692,16 @@ Status transaksi: `aktif` → `menunggu_pembayaran` → `dibayar` → `lunas`, a
 ```
 apps/
   server/          API Fastify, realtime, pembaca PDF XRF & timbangan, skema SQL, seed
+    data/cabang-rajaemas.json   132 outlet Raja Emas (untuk `seed:cabang`)
+    crm-api/                    Spesifikasi OpenAPI API CRM
   web/             Vite + React
-    src/pages/admin/     Login, Konsol, Riwayat, Pengaturan
-    src/pages/customer/  Tablet, Laporan, Nota, Home
+    src/pages/admin/     Login, Konsol, Riwayat, Pengaturan, Kamera
+    src/pages/customer/  Tablet, TabletMasuk (login CS & pilih counter), Laporan, Nota, Dokumen, Home
   agent/           Edge Node.js + ffmpeg (laptop / mini PC / SBC)
-  edge-android/    Edge Android (Kotlin) untuk tablet khusus
+  edge-android/    Edge Android (Kotlin) untuk tablet kamera/XRF
+  customer-android/ Aplikasi Android tablet pelanggan (Capacitor)
+design/figma/      Layar aplikasi dalam SVG untuk Figma
+docs/              Dokumentasi API CRM
 packages/
   shared/          Tipe & rumus bersama (harga, karat, format)
 ```
@@ -801,7 +810,10 @@ fallback ke `index.html` — rute halaman bukan file sungguhan.
    ke `apps/web/public/`.
 5. Kirim beberapa PDF asli PEDX untuk menyetel parser `apps/server/src/xrfpdf.ts`.
 6. Cocokkan pita karat dengan SNI 8880:2025.
-7. Buat APK rilis bertanda tangan untuk tablet edge dan distribusikan lewat MDM.
+7. Buat APK rilis bertanda tangan untuk tablet edge dan tablet pelanggan
+   (`apps/customer-android`, lihat README-nya), lalu distribusikan lewat MDM.
+7a. Impor cabang (`npm -w apps/server run seed:cabang -- --out=…`) dan bagikan PIN admin cabang dari
+   file CSV-nya. Admin cabang lalu membuat akun CS (atau CS masuk otomatis dari sinkron CRM).
 8. Ganti API key AI yang pernah dibagikan di luar penyimpanan rahasia.
 9. Arahkan edge agent dan tablet edge ke alamat produksi (`wss://domain/ws/agent`).
 
