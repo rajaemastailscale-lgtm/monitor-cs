@@ -1,4 +1,7 @@
-# Raja Emas Pelanggan: aplikasi Android tablet pelanggan
+# Raja Emas Tablet Pelanggan: aplikasi Android tablet pelanggan
+
+APK: **`rajaemas-tablet-pelanggan.apk`** (`release/`). Pasangannya untuk CS: **`rajaemas-monitoring-cs.apk`**
+([apps/cs-android](../cs-android/README.md)).
 
 Aplikasi Android (Capacitor) untuk **tablet pelanggan di meja CS**. Aplikasi ini membuka layar
 pelanggan counter dalam mode kios. Isi layarnya sama dengan versi
@@ -15,10 +18,12 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
 
 ## Fitur
 
+- **Pasang dengan pindai QR.** Tablet yang belum dipasang membuka **kamera pemindai**. Di aplikasi
+  **Raja Emas CS**, CS menekan **Pasang tablet (QR)** dan memilih counter; tablet memindai QR itu dan
+  langsung terpasang ke CS yang bertugas di counter tersebut. QR sekali pakai, berlaku 3 menit.
+  Cadangan: **Masuk dengan username & PIN**, lalu pilih cabang dan counter.
 - **Tablet milik akun CS.** Aplikasi membuka server Raja Emas (bawaan
-  `https://monitor-cs.rajaemas.cloud`). Tablet yang belum dipasang menampilkan **Pasang tablet
-  pelanggan**: CS masuk dengan akunnya, **memilih cabang** (cabangnya sendiri otomatis, semua cabang
-  bisa dicari), lalu **memilih counter**. Tablet menjadi milik akun itu. Konsol CS di laptop mana pun
+  `https://monitor-cs.rajaemas.cloud`). Tablet menjadi milik akun itu. Konsol CS di laptop mana pun
   otomatis memakai counter tablet tersebut, sehingga transaksi CS selalu tampil di tabletnya. Sesi
   petugas tidak disimpan di tablet. Semua cabang memakai APK dan server yang sama.
 - **Ganti counter atau cabang:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi.
@@ -35,16 +40,17 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
   - Terkunci penuh (*lock task*) bila diizinkan MDM.
 - **Server tidak terjangkau.** Aplikasi menampilkan halaman "Tidak bisa terhubung ke server" dan
   mencoba lagi otomatis setiap 15 detik.
-- Tidak butuh izin kamera atau izin lain selain internet.
+- Izin: internet dan **kamera** (hanya untuk memindai QR pemasangan).
 
 ## Versi & APK
 
 | Versi | Isi |
 |---|---|
-| **1.1** (versionCode 2) | Tablet dipasang lewat **login CS** dan pilih counter cabang, tanpa QR. Langsung membuka `https://monitor-cs.rajaemas.cloud`. Tidak meminta izin kamera. |
+| **1.2** (versionCode 3) | **Pasang dengan pindai QR** dari aplikasi Raja Emas CS (izin kamera). Nama aplikasi *Raja Emas Tablet Pelanggan*, APK `rajaemas-tablet-pelanggan.apk`. Login CS tetap ada sebagai cadangan. |
+| 1.1 (versionCode 2) | Tablet dipasang lewat **login CS** dan pilih counter cabang, tanpa QR. Langsung membuka `https://monitor-cs.rajaemas.cloud`. Tidak meminta izin kamera. |
 | 1.0 (versionCode 1) | Pemasangan lewat pindai QR atau link per counter (sudah tidak dipakai). |
 
-APK siap pasang: `release/rajaemas-pelanggan-1.1-debug.apk`. Folder `release/` tidak di-commit; buat
+APK siap pasang: `release/rajaemas-tablet-pelanggan.apk`. Folder `release/` tidak di-commit; buat
 ulang dengan `npm run build:debug`.
 
 APK ini **build debug**, ditandatangani kunci debug Android Studio di laptop yang membuatnya. Ini

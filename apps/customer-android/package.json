@@ -1,6 +1,6 @@
 {
   "name": "@rajaemas/customer-android",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Aplikasi Android tablet pelanggan (Capacitor) \u2014 CS login di tablet lalu memilih counter; layar pelanggan dalam mode kios",
   "scripts": {

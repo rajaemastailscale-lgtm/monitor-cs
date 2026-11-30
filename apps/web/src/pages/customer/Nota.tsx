@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, gram, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -76,6 +76,16 @@ export default function Nota() {
                     <div className="muted" style={{ fontSize: 12 }}>
                       {it.kondisi} · kadar {persen(kadarAcuan(p))} · {hargaItem(tx, it, p).kelas} {rupiah(hargaItem(tx, it, p).perGram)}/g · berat kotor {gram(p.berat)}
                     </div>
+                    {(it.parts ?? []).length > 0 && (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {(it.parts ?? []).map((pt, i) => (
+                        <div key={pt.id}>
+                          ↳ {subNo(it.no, i)} {pt.nama}
+                          {pt.berat != null ? ` · ${gram(pt.berat)}` : ''} <i>(termasuk berat item)</i>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   </td>
                   <td style={{ textAlign: 'right' }}>{gram(Math.max(0, (p.berat ?? 0) - p.nonEmas))}</td>
                   <td style={{ textAlign: 'right' }}>{rupiah(nilaiPhase(tx, it, p))}</td>

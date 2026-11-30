@@ -133,9 +133,20 @@ export interface PhaseData {
   acuan?: AcuanPilihan;
 }
 
+/** Sub item: a named part of an item (e.g. "Pengait cincin") whose weight is part of the item's weight. No own test or price. */
+export interface ItemPart {
+  id: string;
+  nama: string;
+  berat: number | null; // g, included in the parent item's weight
+}
+/** 1.a, 1.b, … — sub item number under item `no`. */
+export const subNo = (no: number, i: number) => `${no}.${String.fromCharCode(97 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ''}`;
+
 export interface Item {
   id: string;
   no: number;
+  /** Sub items (detail only, weight included in this item). */
+  parts?: ItemPart[];
   jenis: string;
   /** Logam mulia only: product from the "Harga Kami Beli" table (e.g. LM ANTAM BARU). */
   produkLm?: string | null;

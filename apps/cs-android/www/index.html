@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Raja Emas CS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <main class="wrap">
+    <img class="logo" src="logo.png" alt="Raja Emas Indonesia" />
+
+    <!-- Membuka server: konsol CS/admin (/admin) -->
+    <section id="launch" hidden>
+      <h1>Membuka konsol CS…</h1>
+      <p class="muted" id="launch-host"></p>
+      <div class="count" id="count">3</div>
+      <div class="actions">
+        <button class="btn gold" id="go-now">Buka sekarang</button>
+        <button class="btn ghost" id="change">Ganti server</button>
+      </div>
+    </section>
+
+    <!-- Alamat server (hanya bila memakai server selain bawaan) -->
+    <section id="setup" hidden>
+      <h1>Alamat server</h1>
+      <p class="muted">Biarkan alamat bawaan kecuali tim IT meminta alamat lain.</p>
+      <form id="form">
+        <input id="server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <div class="actions">
+          <button class="btn gold" type="submit">Simpan &amp; buka</button>
+          <button class="btn ghost" type="button" id="reset">Pakai alamat bawaan</button>
+        </div>
+      </form>
+      <p class="err" id="err" role="alert"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

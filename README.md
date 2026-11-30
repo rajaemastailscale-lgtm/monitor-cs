@@ -61,7 +61,8 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 |---|---|---|
 | **Konsol CS / admin** (`/admin`) | Membuat transaksi, menimbang, upload PDF XRF, mengatur harga, counter & petugas | Vite + React (TypeScript) |
 | **Tablet pelanggan** (`/tablet`, `/tablet/<token>`) | Milik akun CS: dipasang lewat login CS (pilih cabang lalu counter), lalu tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan | Vite + React, WebSocket |
-| **Aplikasi Raja Emas Pelanggan** (`apps/customer-android`) | APK tablet pelanggan: membuka layar di atas dalam mode kios (layar menyala, layar penuh, Back mati, aplikasi Home) | Capacitor 8 (Android) |
+| **Raja Emas Tablet Pelanggan** (`apps/customer-android`, `rajaemas-tablet-pelanggan.apk`) | APK tablet pelanggan: mode kios (layar menyala, layar penuh, Back mati, aplikasi Home). Dipasang dengan **memindai QR** dari aplikasi CS | Capacitor 8 (Android) |
+| **Raja Emas CS** (`apps/cs-android`, `rajaemas-monitoring-cs.apk`) | APK untuk CS/admin: membuka konsol `/admin`; menampilkan **QR Pasang tablet** untuk tablet pelanggan | Capacitor 8 (Android) |
 | **Finance pusat** (`/finance`) | Pembayaran ke penjual semua cabang: daftar, unggah bukti transfer, batalkan status dibayar, rekap per petugas finance | Vite + React |
 | **Checker emas** (`/checker`) | Emas yang dibeli cabang per item + cetak label termal 58 mm | Vite + React |
 | **Laporan XRF & nota** (`/laporan/…`, `/nota/…`, `/dokumen/…`) | Dokumen publik yang dibuka dari QR atau tombol *Lihat* di tablet; tombol cetak/PDF (`?print=1` langsung membuka dialog cetak) | Vite + React |
@@ -657,8 +658,13 @@ online/offline saja. Setiap perintah dari panel dicatat di audit log (`edge.conf
 
 Tablet pelanggan **terikat ke akun CS**, bukan ke link per counter:
 
-1. Di tablet, buka aplikasi **Raja Emas Pelanggan** ([apps/customer-android](apps/customer-android/README.md))
-   atau `https://<web>/tablet` di browser.
+**Cara utama — pindai QR:** CS membuka **Raja Emas CS** ([apps/cs-android](apps/cs-android/README.md)),
+menekan **Pasang tablet (QR)** dan memilih counter. Di tablet, aplikasi **Raja Emas Tablet Pelanggan**
+membuka kamera pemindai; setelah QR dipindai, tablet langsung terpasang ke CS itu di counter tersebut
+(QR sekali pakai, berlaku 3 menit). Cara cadangan di bawah memakai login:
+
+1. Di tablet, buka aplikasi **Raja Emas Tablet Pelanggan** ([apps/customer-android](apps/customer-android/README.md))
+   atau `https://<web>/tablet` di browser, lalu tekan **Masuk dengan username & PIN**.
 2. CS masuk dengan username/email dan PIN-nya.
 3. CS **memilih cabang**. Cabangnya sendiri terpilih otomatis, dan semua cabang bisa dicari lewat
    **Ganti cabang**. Setelah itu CS **memilih counter**.

@@ -88,6 +88,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
       no: r.no,
       jenis: r.jenis,
       produkLm: r.produk_lm ?? null,
+      parts: Array.isArray(r.parts) ? r.parts : [],
       nama: r.nama,
       kondisi: r.kondisi,
       reportCode: r.report_code,
@@ -189,6 +190,9 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         break;
       case 'item.add':
         push('info', `Item ${d.no} dicatat`);
+        break;
+      case 'item.part':
+        push('info', d.hapus ? `Sub item ${d.label} dihapus` : `Sub item ${d.label} ${d.nama}${d.berat != null ? ` · ${gram(Number(d.berat))}` : ''} (bagian dari item ${String(d.label).split('.')[0]})`);
         break;
       case 'item.photo':
         push('info', `Foto item ${noOf(d.itemId)} diambil${fase(d.phase)}`, fileUrl(d.foto));

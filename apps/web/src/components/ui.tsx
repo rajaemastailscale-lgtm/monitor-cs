@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { LOGO_URL } from '../config';
 import {
@@ -10,6 +10,7 @@ import {
   kadar,
   kadarAcuan,
   labelAcuan,
+  subNo,
   karat,
   nilaiPhase,
   persen,
@@ -196,6 +197,7 @@ export function ItemTable({
           const p = it[phase];
           const k = kadarAcuan(p);
           return (
+            <Fragment key={it.id}>
             <tr
               key={it.id}
               className={selectedId === it.id ? 'sel' : ''}
@@ -247,6 +249,33 @@ export function ItemTable({
                 </>
               )}
             </tr>
+            {(it.parts ?? []).map((pt, pi) => (
+              <tr key={pt.id} className="sub-item">
+                <td data-label="No">{subNo(it.no, pi)}</td>
+                <td className="muted" data-label="Jenis">
+                  sub item
+                </td>
+                <td data-label="Sub item" className="m-title">
+                  {pt.nama}
+                </td>
+                <td />
+                {phase === 'awal' ? (
+                  <>
+                    <td className="num" data-label="Berat">
+                      {gram(pt.berat)}
+                    </td>
+                    <td colSpan={6} className="muted sub-note">
+                      termasuk dalam berat item {it.no}
+                    </td>
+                  </>
+                ) : (
+                  <td colSpan={4} className="muted sub-note">
+                    {pt.berat != null ? `${gram(pt.berat)} · ` : ''}termasuk dalam berat item {it.no}
+                  </td>
+                )}
+              </tr>
+            ))}
+            </Fragment>
           );
         })}
       </tbody>

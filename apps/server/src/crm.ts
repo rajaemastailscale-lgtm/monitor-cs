@@ -22,6 +22,7 @@ import {
   kadar,
   kadarAcuan,
   labelAcuan,
+  subNo,
   karat,
   nilaiPhase,
   totalTx,
@@ -175,6 +176,8 @@ function itemOut(it: Item, tx: Transaction) {
     bar_product: it.produkLm ?? null,
     name: it.nama,
     condition: it.kondisi,
+    // sub items: named parts whose weight is included in this item (no own test or price)
+    sub_items: (it.parts ?? []).map((pt, i) => ({ no: subNo(it.no, i), name: pt.nama, weight_g: pt.berat })),
     report_code: it.reportCode,
     report_url: abs(it.reportUrl),
     final_phase: f === it.validasi ? 'validasi' : 'awal',

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Brand } from '../../components/ui';
+import { QrScanner } from '../../components/QrScanner';
 import { TABLET_KEY } from './Home';
 
 interface BranchOpt {
@@ -46,7 +47,8 @@ export default function TabletMasuk() {
   const [staffNama, setStaffNama] = useState('');
   const [branches, setBranches] = useState<BranchOpt[] | null>(null);
   const [home, setHome] = useState<string | null>(null);
-  const [step, setStep] = useState<'login' | 'cabang' | 'counter'>('login');
+  // QR first: the CS shows "Pasang tablet" from the CS app; typing username + PIN stays as a fallback.
+  const [step, setStep] = useState<'scan' | 'login' | 'cabang' | 'counter'>('scan');
   const [cari, setCari] = useState('');
   const [branch, setBranch] = useState<{ id: string; nama: string } | null>(null);
   const [counters, setCounters] = useState<CounterOpt[]>([]);
@@ -61,6 +63,25 @@ export default function TabletMasuk() {
       .then(setCurrent)
       .catch(() => setCurrent(null));
   }, [saved]);
+
+  // Scanned QR (or …/tablet?pasang=CODE opened directly) → tablet tied to that CS + counter.
+  async function pasangQr(text: string) {
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await call<{ displayToken: string }>('/api/tablet/pair-code', null, { code: text });
+      localStorage.setItem(TABLET_KEY, r.displayToken);
+      nav(`/tablet/${r.displayToken}`, { replace: true });
+    } catch (e: any) {
+      setErr(e.message);
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    const k = params.get('pasang');
+    if (k) void pasangQr(k);
+  }, []);
 
   async function bukaCabang(token: string, id: string) {
     const r = await call<{ branch: { id: string; nama: string }; counters: CounterOpt[] }>(`/api/tablet/counters?branchId=${encodeURIComponent(id)}`, token);
@@ -125,7 +146,7 @@ export default function TabletMasuk() {
     setCounters([]);
     setUsername('');
     setErr('');
-    setStep('login');
+    setStep('scan');
   }
 
   const hasilCari = useMemo(() => {
@@ -142,6 +163,46 @@ export default function TabletMasuk() {
           <Brand />
         </header>
         <div className="body">
+          {step === 'scan' && (
+            <div>
+              <h2 style={{ marginTop: 0 }}>Pasang tablet pelanggan</h2>
+              <p className="muted" style={{ marginTop: -4 }}>
+                Di aplikasi <b>Raja Emas CS</b>, tekan <b>Pasang tablet (QR)</b>, lalu arahkan QR-nya ke kamera ini. Tablet langsung terpasang ke
+                CS dan counter yang bertugas.
+              </p>
+              {current && saved && (
+                <div className="tm-current">
+                  <div>
+                    Sekarang terpasang di <b>{current.counter}</b> · {namaCabang(current.branch)}
+                    {current.cs && (
+                      <>
+                        <br />
+                        Milik akun <b>{current.cs}</b>
+                      </>
+                    )}
+                  </div>
+                  <button type="button" className="btn ghost sm" onClick={() => nav(`/tablet/${saved}`, { replace: true })}>
+                    Kembali ke layar pelanggan
+                  </button>
+                </div>
+              )}
+              <QrScanner onCode={pasangQr} paused={busy} />
+              {busy && <div className="muted" style={{ textAlign: 'center', marginTop: 8 }}>Memasang tablet…</div>}
+              {err && <div className="error">{err}</div>}
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ width: '100%', marginTop: 16 }}
+                onClick={() => {
+                  setErr('');
+                  setStep('login');
+                }}
+              >
+                Masuk dengan username & PIN
+              </button>
+            </div>
+          )}
+
           {step === 'login' && (
             <form onSubmit={login}>
               <h2 style={{ marginTop: 0 }}>Pasang tablet pelanggan</h2>
@@ -171,6 +232,17 @@ export default function TabletMasuk() {
               {err && <div className="error">{err}</div>}
               <button className="btn" style={{ width: '100%', marginTop: 16 }} disabled={busy || !username || !pin}>
                 {busy ? 'Memeriksa…' : 'Masuk'}
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                style={{ width: '100%', marginTop: 8 }}
+                onClick={() => {
+                  setErr('');
+                  setStep('scan');
+                }}
+              >
+                ← Pindai QR dari aplikasi CS
               </button>
             </form>
           )}

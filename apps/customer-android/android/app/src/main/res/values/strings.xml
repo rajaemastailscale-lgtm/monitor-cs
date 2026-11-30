@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Raja Emas Pelanggan</string>
-    <string name="title_activity_main">Raja Emas Pelanggan</string>
+    <string name="app_name">Raja Emas Tablet Pelanggan</string>
+    <string name="title_activity_main">Raja Emas Tablet Pelanggan</string>
     <string name="package_name">id.rajaemas.pelanggan</string>
     <string name="custom_url_scheme">id.rajaemas.pelanggan</string>
 </resources>

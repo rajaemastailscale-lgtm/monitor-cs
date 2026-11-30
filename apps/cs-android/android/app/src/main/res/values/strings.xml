@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Raja Emas CS</string>
+    <string name="title_activity_main">Raja Emas CS</string>
+    <string name="package_name">id.rajaemas.cs</string>
+    <string name="custom_url_scheme">id.rajaemas.cs</string>
+</resources>

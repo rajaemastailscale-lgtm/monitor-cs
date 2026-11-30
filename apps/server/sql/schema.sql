@@ -402,3 +402,18 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS val_acuan jsonb;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS paid_by uuid REFERENCES staff(id);
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS paid_by_nama text;
 CREATE INDEX IF NOT EXISTS transactions_paid_by_idx ON transactions (paid_by) WHERE paid_by IS NOT NULL;
+
+-- v18: sub item — rincian bagian sebuah item (mis. 1.a Pengait cincin) dengan berat sendiri yang sudah
+-- termasuk dalam berat item induk; tanpa uji & harga sendiri. [{id, nama, berat}]
+ALTER TABLE items ADD COLUMN IF NOT EXISTS parts jsonb NOT NULL DEFAULT '[]';
+
+-- v19: pasang tablet pelanggan dengan pindai QR dari aplikasi CS. Kode sekali pakai, berlaku 3 menit,
+-- terikat ke akun CS yang login dan counter yang dipilih di konsol.
+CREATE TABLE IF NOT EXISTS tablet_pair_codes (
+  code text PRIMARY KEY,
+  staff_id uuid NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  counter_id uuid NOT NULL REFERENCES counters(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz
+);

@@ -1361,3 +1361,29 @@ nav.appnav.appnav { box-shadow: var(--glass-shadow); }
 nav.appnav.appnav .appnav-item { color: rgba(255, 255, 255, .8); }
 nav.appnav.appnav .appnav-item.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 6px 14px rgba(162, 46, 163, .35); }
 :root { --glass-bar: linear-gradient(120deg, rgba(104, 52, 146, .74) 0%, rgba(62, 26, 86, .8) 50%, rgba(150, 40, 152, .66) 100%); }
+/* sub item rows (1.a …): lighter, indented, part of the item above */
+table.items tr.sub-item td { padding-top: 6px; padding-bottom: 6px; font-size: 13px; background: transparent; }
+table.items tr.sub-item td:first-child { padding-left: 28px; color: var(--c-text-2); }
+table.items tr.sub-item td.m-title { padding-left: 28px; position: relative; color: var(--c-text); }
+table.items tr.sub-item td.m-title::before { content: '↳'; position: absolute; left: 10px; color: var(--c-border-strong); }
+table.items tr.sub-item .sub-note { font-size: 12px; }
+.parts-editor { border-top: 1px solid var(--c-border); display: flex; flex-direction: column; gap: var(--s2); }
+.parts-editor .parts-head { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); align-items: baseline; margin-bottom: 4px; }
+.parts-editor .parts-head .muted { font-size: 12px; }
+.part-row { align-items: center; gap: var(--s2); flex-wrap: nowrap; }
+.part-row .in { flex: 1; min-width: 0; margin: 0; }
+.part-no { width: 36px; flex: none; font-weight: 600; color: var(--c-accent); }
+.part-row .in[inputmode="decimal"] { flex: 0 0 140px; width: 140px !important; }
+/* QR scanner (tablet pairing) */
+.qr-scanner { position: relative; width: 100%; aspect-ratio: 4 / 3; max-height: 52vh; margin: 12px 0 4px; border-radius: var(--r-xl); overflow: hidden; background: var(--c-primary-dark); }
+.qr-scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qr-frame { position: absolute; inset: 18% 26%; border: 3px solid rgba(255, 255, 255, .9); border-radius: 18px; box-shadow: 0 0 0 999px rgba(30, 12, 40, .35); }
+.qr-err { position: absolute; inset: auto 12px 12px; padding: 10px 12px; border-radius: 12px; background: rgba(253, 236, 239, .95); color: var(--c-error); font-size: 13px; }
+/* CS app: QR to pair the customer tablet */
+.pair-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(30, 12, 40, .45); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.pair-dialog { width: min(420px, 100%); max-height: 92vh; overflow: auto; }
+.pair-dialog > header { display: flex; justify-content: space-between; align-items: center; }
+.pair-qr { display: grid; place-items: center; margin: 16px 0 8px; padding: 16px; background: #fff; border-radius: var(--r-xl); border: 1px solid var(--c-border); min-height: 272px; }
+.pair-code { display: flex; justify-content: center; gap: 12px; align-items: baseline; margin-bottom: 8px; }
+.pair-code b { font-size: 20px; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+.pair-steps { margin: 8px 0 16px; padding-left: 20px; font-size: 14px; line-height: 22px; color: var(--c-text-2); }

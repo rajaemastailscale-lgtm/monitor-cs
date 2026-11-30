@@ -33,6 +33,7 @@ interface Doc {
       berat_bersih: number | null;
       kadar: number | null;
       kadar_dari?: string;
+      sub_item?: { no: string; nama: string; berat: number | null }[];
       karat?: number | null;
       kelas_harga?: string | null;
       harga_per_gram?: number | null;
@@ -193,6 +194,16 @@ export default function Dokumen() {
                     {it.kelas_harga ? ` · ${it.kelas_harga}` : it.karat != null ? ` · ${it.karat}K` : ''}
                     {sale && it.harga_per_gram != null ? ` · ${rupiah(it.harga_per_gram)}/g` : ''}
                   </div>
+                  {(it.sub_item ?? []).length > 0 && (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {(it.sub_item ?? []).map((pt) => (
+                        <div key={pt.no}>
+                          ↳ {pt.no} {pt.nama}
+                          {pt.berat != null ? ` · ${gram(pt.berat)}` : ''} <i>(termasuk berat item)</i>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td style={{ textAlign: 'right' }}>{gram(it.berat_bersih)}</td>
                 <td style={{ textAlign: 'right' }}>{persen(it.kadar)}</td>

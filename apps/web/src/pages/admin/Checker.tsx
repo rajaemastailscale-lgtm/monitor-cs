@@ -3,7 +3,7 @@
 // thermal printer installed on this PC; the page is sized 58 mm wide.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { STATUS_LABEL, beratBersih, finalPhase, gram, hargaItem, kadar, kadarAcuan, karat, persen, type Item, type PriceTable, type TxStatus } from '@rajaemas/shared';
+import { STATUS_LABEL, beratBersih, finalPhase, gram, hargaItem, kadar, kadarAcuan, karat, subNo, persen, type Item, type PriceTable, type TxStatus } from '@rajaemas/shared';
 import { api, fmtDate, getToken } from '../../api';
 import { Qr, TopBar, useToast } from '../../components/ui';
 import BranchSwitch from '../../components/BranchSwitch';
@@ -150,6 +150,12 @@ export default function Checker() {
                         <div className="muted" style={{ fontSize: 12 }}>
                           {it.jenis} · {it.kondisi}
                         </div>
+                        {(it.parts ?? []).map((pt, i) => (
+                          <div key={pt.id} className="muted" style={{ fontSize: 12 }}>
+                            ↳ {subNo(it.no, i)} {pt.nama}
+                            {pt.berat != null ? ` · ${gram(pt.berat)}` : ''}
+                          </div>
+                        ))}
                       </td>
                       <td className="num" data-label="Berat bersih">
                         <b>{gram(beratBersih(p))}</b>
@@ -236,6 +242,14 @@ function ThermalLabel({ tx, it }: Label) {
         <span>Kondisi</span>
         <b>{it.kondisi}</b>
       </div>
+      {(it.parts ?? []).map((pt, i) => (
+        <div className="tl-row" key={pt.id}>
+          <span>
+            {subNo(it.no, i)} {pt.nama}
+          </span>
+          <b>{pt.berat != null ? gram(pt.berat) : '–'}</b>
+        </div>
+      ))}
       <div className="tl-row">
         <span>Petugas</span>
         <b>{tx.staff}</b>

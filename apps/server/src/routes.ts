@@ -9,6 +9,8 @@ import {
   kadarAcuan,
   labelAcuan,
   type AirReading,
+  type ItemPart,
+  subNo,
   type MetodeBayar,
   GOOGLE_REVIEW_LABEL,
   JENIS_TX_LABEL,
@@ -1053,6 +1055,66 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- Sub items: named parts of an item, weight included in the item (detail only) ----------
+  async function partsFor(s: StaffSession, id: string) {
+    const it = await itemForStaff(s, id);
+    if (it.step !== 'welcome' && it.step !== 'cek') throw bad('Sub item hanya bisa diubah sebelum pelanggan menyetujui estimasi');
+    return { it, parts: (Array.isArray(it.parts) ? it.parts : []) as ItemPart[] };
+  }
+  function cleanPart(b: any, parentBerat: number | null, others: ItemPart[]) {
+    const nama = String(b?.nama ?? '').trim().slice(0, 60);
+    if (!nama) throw bad('Nama sub item wajib');
+    let berat: number | null = null;
+    if (b?.berat != null && b.berat !== '') {
+      berat = Number(b.berat);
+      if (!Number.isFinite(berat) || berat <= 0 || berat > 5000) throw bad('Berat sub item tidak valid');
+      berat = Math.round(berat * 1000) / 1000;
+      const sum = others.reduce((a, p) => a + (p.berat ?? 0), 0) + berat;
+      if (parentBerat != null && sum > parentBerat + 1e-9) throw bad(`Total berat sub item (${sum.toLocaleString('id-ID')} g) melebihi berat item (${parentBerat.toLocaleString('id-ID')} g)`);
+    }
+    return { nama, berat };
+  }
+  const partLabel = (no: number, parts: ItemPart[], id: string) => subNo(no, Math.max(0, parts.findIndex((p) => p.id === id)));
+
+  app.post('/api/items/:id/parts', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const { it, parts } = await partsFor(s, id);
+    if (parts.length >= 26) throw bad('Maksimal 26 sub item per item');
+    const p: ItemPart = { id: crypto.randomUUID(), ...cleanPart(req.body, it.awal_berat != null ? Number(it.awal_berat) : null, parts) };
+    const next = [...parts, p];
+    await q('UPDATE items SET parts = $1 WHERE id = $2', [JSON.stringify(next), id]);
+    await audit(it.tx_id, s.nama, 'item.part', { itemId: id, label: partLabel(it.no, next, p.id), nama: p.nama, berat: p.berat });
+    await publishTx(it.counter_id);
+    return { ok: true, id: p.id };
+  });
+
+  app.patch('/api/items/:id/parts/:pid', async (req) => {
+    const s = staffOf(req);
+    const { id, pid } = req.params as { id: string; pid: string };
+    const { it, parts } = await partsFor(s, id);
+    const cur = parts.find((p) => p.id === pid);
+    if (!cur) throw new HttpError(404, 'Sub item tidak ditemukan');
+    const upd = cleanPart({ nama: cur.nama, berat: cur.berat, ...(req.body as object) }, it.awal_berat != null ? Number(it.awal_berat) : null, parts.filter((p) => p.id !== pid));
+    const next = parts.map((p) => (p.id === pid ? { ...p, ...upd } : p));
+    await q('UPDATE items SET parts = $1 WHERE id = $2', [JSON.stringify(next), id]);
+    await audit(it.tx_id, s.nama, 'item.part', { itemId: id, label: partLabel(it.no, next, pid), nama: upd.nama, berat: upd.berat });
+    await publishTx(it.counter_id);
+    return { ok: true };
+  });
+
+  app.delete('/api/items/:id/parts/:pid', async (req) => {
+    const s = staffOf(req);
+    const { id, pid } = req.params as { id: string; pid: string };
+    const { it, parts } = await partsFor(s, id);
+    if (!parts.some((p) => p.id === pid)) throw new HttpError(404, 'Sub item tidak ditemukan');
+    const label = partLabel(it.no, parts, pid);
+    await q('UPDATE items SET parts = $1 WHERE id = $2', [JSON.stringify(parts.filter((p) => p.id !== pid)), id]);
+    await audit(it.tx_id, s.nama, 'item.part', { itemId: id, label, hapus: true });
+    await publishTx(it.counter_id);
+    return { ok: true };
+  });
+
   // ---------- Demo: fill weight + XRF without real gold (demo accounts, demo transactions only) ----------
   app.post('/api/items/:id/demo-fill', async (req) => {
     const s = staffOf(req);
@@ -1678,10 +1740,8 @@ export async function routes(app: FastifyInstance) {
     };
   });
 
-  app.post('/api/tablet/pair', async (req) => {
-    const s = staffOf(req);
-    const me = await staffRow(s);
-    const { counterId } = (req.body ?? {}) as { counterId?: string };
+  /** Ties a tablet to a CS account and a counter (the account's old tablet and the counter's tablet are released). */
+  async function pairTablet(me: { id: string; nama: string }, counterId: string, via: 'login' | 'qr') {
     const c = await one('SELECT c.id, c.nama, b.id AS branch_id, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.id = $1', [
       String(counterId ?? ''),
     ]);
@@ -1702,8 +1762,56 @@ export async function routes(app: FastifyInstance) {
     } finally {
       client.release();
     }
-    await audit(null, me.nama, 'tablet.pair', { counterId: c.id, counter: c.nama, branch: c.branch_nama, menggantikanTabletCs: replaced });
-    return { displayToken: token, counter: c.nama, branch: c.branch_nama };
+    await audit(null, me.nama, 'tablet.pair', { counterId: c.id, counter: c.nama, branch: c.branch_nama, menggantikanTabletCs: replaced, via });
+    return { displayToken: token, counter: c.nama, branch: c.branch_nama, cs: me.nama };
+  }
+
+  app.post('/api/tablet/pair', async (req) => {
+    const s = staffOf(req);
+    const me = await staffRow(s);
+    const { counterId } = (req.body ?? {}) as { counterId?: string };
+    return pairTablet(me, String(counterId ?? ''), 'login');
+  });
+
+  // QR pairing. The CS app (console) asks for a one-time code for a counter of its branch and shows it
+  // as a QR; the customer tablet scans it and is tied to that CS + counter without anyone typing a PIN.
+  const PAIR_TTL_MS = 3 * 60_000;
+  const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+  app.post('/api/staff/pair-code', async (req) => {
+    const s = staffOf(req);
+    const me = await staffRow(s);
+    const { counterId } = (req.body ?? {}) as { counterId?: string };
+    const c = await counterForStaff(s, String(counterId ?? ''));
+    await q('DELETE FROM tablet_pair_codes WHERE staff_id = $1 OR expires_at < now() - interval \'1 day\'', [me.id]);
+    const code = Array.from(crypto.randomBytes(10), (b) => PAIR_ALPHABET[b % PAIR_ALPHABET.length]).join('');
+    const expires = new Date(Date.now() + PAIR_TTL_MS);
+    await q('INSERT INTO tablet_pair_codes (code, staff_id, counter_id, expires_at) VALUES ($1,$2,$3,$4)', [code, me.id, c.id, expires]);
+    return { code, counter: c.nama, expiresAt: expires.toISOString() };
+  });
+
+  // CS app: has my QR been scanned yet? (the dialog closes itself when the tablet is paired)
+  app.get('/api/staff/pair-code/:code', async (req) => {
+    const s = staffOf(req);
+    const r = await one('SELECT used_at, expires_at FROM tablet_pair_codes WHERE code = $1 AND staff_id = $2', [(req.params as any).code, s.sid]);
+    if (!r) throw new HttpError(404, 'Kode tidak ditemukan');
+    return { used: !!r.used_at, expired: !r.used_at && r.expires_at < new Date() };
+  });
+
+  // Tablet (no login): exchange a scanned code for its display token. One use, 3 minutes.
+  app.post('/api/tablet/pair-code', async (req) => {
+    const raw = String((req.body as any)?.code ?? '').trim();
+    // the QR holds a link …/tablet?pasang=CODE; a bare code works too
+    const code = (/[?&]pasang=([A-Z0-9]+)/i.exec(raw)?.[1] ?? raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 6) throw bad('QR tidak dikenali — pindai QR "Pasang tablet" dari aplikasi CS');
+    const row = await one(
+      `UPDATE tablet_pair_codes SET used_at = now() WHERE code = $1 AND used_at IS NULL AND expires_at > now()
+        RETURNING staff_id, counter_id`,
+      [code],
+    );
+    if (!row) throw bad('QR sudah kedaluwarsa atau sudah dipakai — buat QR baru di aplikasi CS');
+    const me = await one('SELECT id, nama, active FROM staff WHERE id = $1', [row.staff_id]);
+    if (!me?.active) throw new HttpError(401, 'Akun CS nonaktif');
+    return pairTablet(me, row.counter_id, 'qr');
   });
 
   // Konsol: tablet milik akun ini. Bila sesi belum sesuai cabang tablet, server memberi sesi baru:

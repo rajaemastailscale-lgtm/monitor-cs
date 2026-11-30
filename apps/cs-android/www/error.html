@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Raja Emas CS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <main class="wrap">
+    <img class="logo" src="logo.png" alt="Raja Emas Indonesia" />
+    <h1>Tidak bisa terhubung ke server</h1>
+    <p class="muted">Periksa koneksi internet. Aplikasi akan mencoba lagi otomatis dalam <b id="count">15</b> detik.</p>
+    <div class="actions">
+      <button class="btn gold" id="retry">Coba lagi</button>
+      <a class="btn ghost" href="index.html?ubah=1">Ganti server</a>
+    </div>
+  </main>
+  <script>
+    (function () {
+      function retry() { location.replace('index.html'); }
+      document.getElementById('retry').onclick = retry;
+      var n = 15;
+      setInterval(function () {
+        n -= 1;
+        document.getElementById('count').textContent = String(Math.max(n, 0));
+        if (n <= 0) retry();
+      }, 1000);
+    })();
+  </script>
+</body>
+</html>

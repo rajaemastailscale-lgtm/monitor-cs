@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { finalPhase, gram, kadar, karat, karatRange, persen, beratBersih, type Item } from '@rajaemas/shared';
+import { subNo, finalPhase, gram, kadar, karat, karatRange, persen, beratBersih, type Item } from '@rajaemas/shared';
 import { api, fmtDate, fmtTime } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY, XRF_INSTRUMENT } from '../../config';
@@ -100,6 +100,19 @@ export default function Laporan() {
           <dd>
             {d.item.jenis} · {d.item.nama}
           </dd>
+          {(d.item.parts ?? []).length > 0 && (
+            <>
+              <dt>Sub item</dt>
+              <dd>
+                {(d.item.parts ?? []).map((pt, i) => (
+                  <div key={pt.id}>
+                    {subNo(d.item.no, i)} {pt.nama}
+                    {pt.berat != null ? ` · ${gram(pt.berat)}` : ''} <span className="muted">(termasuk berat item)</span>
+                  </div>
+                ))}
+              </dd>
+            </>
+          )}
           <dt>Berat · bersih</dt>
           <dd>
             {gram(p.berat)} · {gram(beratBersih(p))}

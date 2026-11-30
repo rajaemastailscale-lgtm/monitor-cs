@@ -10,6 +10,7 @@ import {
   DOC_SHORT,
   hasNota,
   stepsFor,
+  subNo,
   XRF_POINTS,
   waMessage,
   waNumber,
@@ -30,7 +31,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, ItemTable, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
+import { CamPanel, ItemTable, Qr, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { AcuanPicker, AirScalePanel } from './AirScale';
@@ -81,6 +82,7 @@ export default function Console() {
   const [counterId, setCounterId] = useState<string | null>(localStorage.getItem('re_counter'));
   const [myTablet, setMyTablet] = useState<MyTablet | null>(null);
   const [toast, showToast] = useToast();
+  const [pairOpen, setPairOpen] = useState(false);
 
   // Konsol mengikuti tablet milik akun ini: counter-nya dipakai otomatis, dan bila tablet ada di cabang
   // lain server memberi sesi untuk cabang itu. Dicek lagi saat jendela kembali aktif (tablet bisa dipasang ulang).
@@ -165,6 +167,12 @@ export default function Console() {
         {tx && tx.status !== 'batal' && <StepBar step={tx.step} jenis={tx.jenis} />}
         <div className="infobar">
           <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
+          <button className="btn sm" onClick={() => setPairOpen(true)}>
+            <span className="ms" aria-hidden>
+              qr_code_2
+            </span>{' '}
+            Pasang tablet (QR)
+          </button>
           {myTablet?.tablet ? (
             <span className="pill ok" title="Transaksi Anda tampil di tablet pelanggan ini. Untuk pindah counter, tahan logo di tablet 3 detik lalu pilih counter lain.">
               Tablet Anda: {myTablet.tablet.counter}
@@ -191,8 +199,104 @@ export default function Console() {
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
       </div>
+      {pairOpen && counterId && (
+        <PairTabletDialog
+          counters={me.counters}
+          counterId={counterId}
+          onClose={() => setPairOpen(false)}
+          onPaired={() => {
+            setPairOpen(false);
+            showToast('✓ Tablet pelanggan terpasang ke akun Anda');
+            load().catch(() => {});
+          }}
+        />
+      )}
       {toast}
     </>
+  );
+}
+
+/**
+ * CS app: one-time QR (3 minutes) that the customer tablet scans to be tied to this CS account and the
+ * chosen counter. Closes itself as soon as the tablet has scanned it.
+ */
+function PairTabletDialog({
+  counters,
+  counterId,
+  onClose,
+  onPaired,
+}: {
+  counters: { id: string; nama: string }[];
+  counterId: string;
+  onClose: () => void;
+  onPaired: () => void;
+}) {
+  const [cid, setCid] = useState(counterId);
+  const [kode, setKode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [err, setErr] = useState('');
+  const [now, setNow] = useState(Date.now());
+  const buat = () => {
+    setErr('');
+    setKode(null);
+    api<{ code: string; expiresAt: string }>('/api/staff/pair-code', { body: { counterId: cid } }).then(setKode, (e) => setErr(e.message));
+  };
+  useEffect(buat, [cid]);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!kode) return;
+    const t = setInterval(() => {
+      api<{ used: boolean }>(`/api/staff/pair-code/${kode.code}`).then((r) => r.used && onPaired(), () => {});
+    }, 2000);
+    return () => clearInterval(t);
+  }, [kode]);
+  const sisa = kode ? Math.max(0, Math.round((new Date(kode.expiresAt).getTime() - now) / 1000)) : 0;
+  return (
+    <div className="pair-overlay" role="dialog" aria-label="Pasang tablet pelanggan" onClick={onClose}>
+      <div className="card pair-dialog" onClick={(e) => e.stopPropagation()}>
+        <header>
+          Pasang tablet pelanggan
+          <button className="icon-btn" aria-label="Tutup" onClick={onClose}>
+            ✕
+          </button>
+        </header>
+        <div className="body">
+          <label className="f">Counter</label>
+          <select className="in" value={cid} onChange={(e) => setCid(e.target.value)}>
+            {counters.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nama}
+              </option>
+            ))}
+          </select>
+          <div className="pair-qr">
+            {kode && sisa > 0 ? (
+              <Qr value={`${location.origin}/tablet?pasang=${kode.code}`} size={240} />
+            ) : (
+              <div className="muted" style={{ padding: 40 }}>{err || (kode ? 'QR kedaluwarsa' : 'Membuat QR…')}</div>
+            )}
+          </div>
+          {kode && sisa > 0 && (
+            <div className="pair-code">
+              <b>{kode.code}</b>
+              <span className="muted">
+                berlaku {Math.floor(sisa / 60)}:{String(sisa % 60).padStart(2, '0')}
+              </span>
+            </div>
+          )}
+          <ol className="pair-steps">
+            <li>Buka aplikasi <b>Raja Emas Tablet Pelanggan</b> di tablet.</li>
+            <li>Arahkan kamera tablet ke QR ini.</li>
+            <li>Tablet langsung terpasang ke akun Anda di counter terpilih.</li>
+          </ol>
+          <button className="btn ghost" style={{ width: '100%' }} onClick={buat}>
+            Buat QR baru
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -743,6 +847,7 @@ function ActiveTx({
           )}
         />
         {(tx.step === 'welcome' || tx.step === 'cek') && <AddItem txId={tx.id} run={run} />}
+        {(tx.step === 'welcome' || tx.step === 'cek') && item && <PartsEditor item={item} run={run} />}
         {tx.step === 'persetujuan' && (
           <div className="body" style={{ textAlign: 'right' }}>
             Estimasi total: <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'awal'))}</b>
@@ -981,6 +1086,70 @@ function NonEmas({ it, phase, run }: { it: Item; phase: Phase; run: (fn: () => P
           run(() => api(`/api/items/${it.id}`, { method: 'PATCH', body: { [phase === 'awal' ? 'awalNonEmas' : 'validasiNonEmas']: Number(v) || 0 } }));
       }}
     />
+  );
+}
+
+/** Sub items of the selected item (1.a, 1.b …): name + weight, included in the item's weight. */
+function PartsEditor({ item, run }: { item: Item; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const parts = item.parts ?? [];
+  const [nama, setNama] = useState('');
+  const [berat, setBerat] = useState('');
+  const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
+  const total = parts.reduce((a, p) => a + (p.berat ?? 0), 0);
+  return (
+    <div className="body parts-editor">
+      <div className="parts-head">
+        <b>
+          Sub item · item {item.no} {item.nama}
+        </b>
+        <span className="muted">
+          rincian bagian (mis. pengait), beratnya termasuk dalam berat item
+          {item.awal.berat != null && parts.length > 0 && ` · ${gram(total)} dari ${gram(item.awal.berat)}`}
+        </span>
+      </div>
+      {parts.map((p, i) => (
+        <div className="row part-row" key={p.id}>
+          <span className="part-no">{subNo(item.no, i)}</span>
+          <input
+            className="in"
+            defaultValue={p.nama}
+            aria-label="Nama sub item"
+            onBlur={(e) => e.target.value.trim() !== p.nama && run(() => api(`/api/items/${item.id}/parts/${p.id}`, { method: 'PATCH', body: { nama: e.target.value } }))}
+          />
+          <input
+            className="in"
+            style={{ width: 120 }}
+            inputMode="decimal"
+            placeholder="berat (g)"
+            defaultValue={p.berat ?? ''}
+            aria-label="Berat sub item"
+            onBlur={(e) => num(e.target.value) !== p.berat && run(() => api(`/api/items/${item.id}/parts/${p.id}`, { method: 'PATCH', body: { berat: num(e.target.value) } }))}
+          />
+          <button className="btn ghost sm" onClick={() => run(() => api(`/api/items/${item.id}/parts/${p.id}`, { method: 'DELETE' }), 'Sub item dihapus')}>
+            Hapus
+          </button>
+        </div>
+      ))}
+      <form
+        className="row part-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!nama.trim()) return;
+          run(async () => {
+            await api(`/api/items/${item.id}/parts`, { body: { nama, berat: num(berat) } });
+            setNama('');
+            setBerat('');
+          }, `Sub item ${subNo(item.no, parts.length)} ditambahkan`);
+        }}
+      >
+        <span className="part-no">{subNo(item.no, parts.length)}</span>
+        <input className="in" placeholder="Nama sub item, mis. Pengait cincin" value={nama} onChange={(e) => setNama(e.target.value)} />
+        <input className="in" style={{ width: 120 }} inputMode="decimal" placeholder="berat (g)" value={berat} onChange={(e) => setBerat(e.target.value)} />
+        <button className="btn sm" disabled={!nama.trim()}>
+          + Sub item
+        </button>
+      </form>
+    </div>
   );
 }
 
