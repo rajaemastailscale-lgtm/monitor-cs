@@ -37,17 +37,22 @@ export default function Tablet() {
   }, [token]);
   // Counter dihapus / token diganti → kembali ke layar masuk petugas untuk memasang ulang.
   const nav = useNavigate();
-  const [where, setWhere] = useState<{ counter: string; branch: string } | null>(null);
+  const [where, setWhere] = useState<{ counter: string; branch: string; cs: string | null } | null>(null);
+  // Dicek berkala: tablet bisa dilepas (akun CS memasang tablet lain, counter dipakai tablet lain).
   useEffect(() => {
     if (!token) return;
-    fetch(`/api/display/${encodeURIComponent(token)}/info`)
-      .then(async (r) => {
-        if (r.status === 404) {
-          localStorage.removeItem(TABLET_KEY);
-          nav('/tablet?alasan=tidak-dikenal', { replace: true });
-        } else if (r.ok) setWhere(await r.json());
-      })
-      .catch(() => {});
+    const check = () =>
+      fetch(`/api/display/${encodeURIComponent(token)}/info`)
+        .then(async (r) => {
+          if (r.status === 404) {
+            localStorage.removeItem(TABLET_KEY);
+            nav('/tablet?alasan=tidak-dikenal', { replace: true });
+          } else if (r.ok) setWhere(await r.json());
+        })
+        .catch(() => {});
+    check();
+    const t = window.setInterval(check, 60_000);
+    return () => clearInterval(t);
   }, [token, nav]);
   // Tahan logo 3 detik di layar sambutan → layar masuk petugas (ganti counter; butuh login CS).
   const hold = useRef<number | undefined>(undefined);
@@ -85,6 +90,7 @@ export default function Tablet() {
           {where && (
             <div className="tablet-where">
               {where.branch} · {where.counter}
+              {where.cs ? ` · ${where.cs}` : ''}
             </div>
           )}
         </div>

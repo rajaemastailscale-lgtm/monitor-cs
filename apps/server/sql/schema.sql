@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS staff (
   role text NOT NULL DEFAULT 'cs'                  -- cs | admin
 );
 
+-- Tablet pelanggan terikat ke akun CS: satu tablet per akun, satu tablet per counter.
+-- CS memasang tablet dengan login lalu memilih cabang + counter; konsol CS itu ikut counter tablet.
+CREATE TABLE IF NOT EXISTS tablets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token text UNIQUE NOT NULL,                      -- dipakai tablet di /tablet/<token>
+  staff_id uuid NOT NULL UNIQUE REFERENCES staff(id) ON DELETE CASCADE,
+  counter_id uuid NOT NULL UNIQUE REFERENCES counters(id) ON DELETE CASCADE,
+  paired_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS doc_sequences (
   year int PRIMARY KEY,
   last int NOT NULL DEFAULT 0

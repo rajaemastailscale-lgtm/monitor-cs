@@ -41,7 +41,7 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 | Bagian | Fungsi | Teknologi |
 |---|---|---|
 | **Konsol CS / admin** (`/admin`) | Membuat transaksi, menimbang, upload PDF XRF, mengatur harga, counter & petugas | Vite + React (TypeScript) |
-| **Tablet pelanggan** (`/tablet`, `/tablet/<token>`) | Dipasang lewat login CS (pilih counter cabangnya), lalu tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan | Vite + React, WebSocket |
+| **Tablet pelanggan** (`/tablet`, `/tablet/<token>`) | Milik akun CS: dipasang lewat login CS (pilih cabang lalu counter), lalu tampilan pengujian real-time untuk penjual, persetujuan, rekening, tanda tangan | Vite + React, WebSocket |
 | **Aplikasi Raja Emas Pelanggan** (`apps/customer-android`) | APK tablet pelanggan: membuka layar di atas dalam mode kios (layar menyala, layar penuh, Back mati, aplikasi Home) | Capacitor 8 (Android) |
 | **Laporan XRF & nota** (`/laporan/…`, `/nota/…`) | Dokumen publik yang dibuka dari QR, bisa dicetak/PDF | Vite + React |
 | **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan (AI) | Node.js, Fastify, PostgreSQL |
@@ -466,20 +466,34 @@ Di laptop (macOS/Windows/Linux) untuk uji: `cd apps/agent && npm install && npm 
 
 ### Tablet pelanggan
 
-Tablet dipasang dengan **login petugas**, bukan dengan link per counter:
+Tablet pelanggan **terikat ke akun CS**, bukan ke link per counter:
 
 1. Di tablet, buka aplikasi **Raja Emas Pelanggan** ([apps/customer-android](apps/customer-android/README.md))
    atau `https://<web>/tablet` di browser.
-2. CS masuk dengan username/email dan PIN-nya, lalu memilih counter di cabangnya.
-3. Tablet menyimpan counter itu dan langsung membuka layar pelanggan. **Sesi petugas tidak disimpan**
-   di tablet, jadi pelanggan tidak bisa membuka halaman petugas dari tablet. Setiap pemasangan
-   dicatat di audit log (`tablet.pair`).
+2. CS masuk dengan username/email dan PIN-nya.
+3. CS **memilih cabang**. Cabangnya sendiri terpilih otomatis, dan semua cabang bisa dicari lewat
+   **Ganti cabang**. Setelah itu CS **memilih counter**.
+4. Tablet menjadi **tablet milik akun itu** dan langsung membuka layar pelanggan. Sesi petugas tidak
+   disimpan di tablet. Setiap pemasangan dicatat di audit log (`tablet.pair`).
 
-**Ganti counter:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi dan memilih
-counter. Bila counter dihapus, tablet otomatis kembali ke layar masuk.
+**Konsol mengikuti tablet.** Saat CS login di laptop mana pun, konsol otomatis memakai counter tablet
+milik akunnya. Pilihan counter dikunci, dan tampil penanda *Tablet Anda: Counter N*. Transaksi CS itu
+pun selalu muncul di tablet miliknya. CS yang belum punya tablet tetap bisa memilih counter sendiri.
+
+**Aturan:**
+- **Satu tablet per akun, satu tablet per counter.** Bila akun memasang tablet baru, tablet lamanya
+  terlepas. Bila CS memilih counter yang sedang dipakai tablet CS lain, tablet itu terlepas setelah
+  konfirmasi. Tablet yang terlepas kembali ke layar masuk dalam ±1 menit.
+- **Cabang lain:** bila tablet dipasang di cabang yang bukan cabang akunnya, CS **bertugas di cabang
+  tablet**. Konsol, harga, dan riwayat yang dipakai adalah milik cabang itu, dengan hak **CS saja**:
+  akun admin pun tidak bisa mengubah pengaturan cabang lain. Sesi berpindah otomatis saat konsol
+  dibuka atau jendelanya kembali aktif.
+- **Ganti counter atau cabang:** di layar sambutan tablet, tahan logo selama 3 detik, lalu login lagi.
+  Akun nonaktif atau counter yang dihapus juga membuat tablet kembali ke layar masuk.
+- Layar sambutan menampilkan *cabang · counter · nama CS*.
 
 Link `https://<web>/tablet/<display_token>` di *Pengaturan* tetap berfungsi, misalnya untuk dibuka di
-laptop.
+laptop. Link ini tidak terikat ke akun.
 
 ## 9. Tablet edge Android (multi-kamera)
 
@@ -584,8 +598,10 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | Metode | Path | Keterangan |
 |---|---|---|
 | GET | `/api/me` | Profil, cabang, harga, daftar counter |
-| GET | `/api/tablet/counters` | Pemasangan tablet: cabang petugas + counternya `{id, nama, melayani}` (tanpa token) |
-| POST | `/api/tablet/pair` | `{counterId}` → `{displayToken, counter, branch}`; hanya counter cabang petugas, dicatat `tablet.pair` |
+| GET | `/api/tablet/branches` | Pemasangan tablet: semua cabang `{id, kode, nama}` + `home` (cabang akun) |
+| GET | `/api/tablet/counters?branchId=` | Counter cabang itu `{id, nama, melayani, tablet: {cs, milikSaya}}` (default cabang akun) |
+| POST | `/api/tablet/pair` | `{counterId}` (cabang mana pun) → `{displayToken, counter, branch}`; tablet jadi milik akun, tablet lama akun / tablet lain di counter itu dilepas; dicatat `tablet.pair` |
+| GET | `/api/staff/tablet` | Tablet milik akun `{tablet: {counterId, counter, branchId, branch}, diLuarCabang, token?}`. `token` = sesi baru bila cabang tablet ≠ cabang sesi (hak CS di luar cabang akun) |
 | GET | `/api/transactions` | 100 transaksi terakhir cabang |
 | POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp}}` |
 | POST | `/api/counters/:cid/close` | Kosongkan counter setelah selesai/batal |
@@ -621,7 +637,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 
 | Metode | Path | Keterangan |
 |---|---|---|
-| GET | `/api/display/:token/info` | `{counter, branch}`; 404 bila counter dihapus (tablet kembali ke layar masuk) |
+| GET | `/api/display/:token/info` | `{counter, branch, cs}`; 404 bila tablet dilepas, akun CS nonaktif, atau counter dihapus (tablet kembali ke layar masuk) |
 | POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
 | POST | `/api/display/:token/approve` | `{setuju}` |
 | POST | `/api/display/:token/finalize` | `{bank, norek, signature(PNG dataURL), setuju}` (TTD BAST) |
@@ -674,6 +690,7 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `branches` | Cabang, alamat, harga emas murni per gram |
 | `counters` | Counter per cabang, `display_token` (tablet), `agent_token` (edge), transaksi aktif |
 | `staff` | Petugas, peran (`cs`/`admin`), hash PIN |
+| `tablets` | Tablet pelanggan milik akun CS: `token`, `staff_id` (unik), `counter_id` (unik), waktu pasang |
 | `transactions` | Nomor `RE/<tahun>/<urut>`, tahap, status, data pelanggan, survei, harga terkunci, rekening, tanda tangan, total |
 | `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto — untuk fase awal & validasi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |

@@ -662,3 +662,6 @@ label.f { margin: var(--s3) 0 var(--s1); }
 .tm-counter:active, .tm-counter:hover { border-color: var(--maroon); background: #fbf6fd; }
 .tm-counter:disabled { opacity: .6; }
 .tablet-where { position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center; font-size: 13px; letter-spacing: .04em; color: rgba(255, 255, 255, .55); }
+.tm-scroll { max-height: min(52dvh, 460px); overflow-y: auto; padding-right: 2px; }
+.tm-branch { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #f6eefb; border-radius: 12px; padding: 10px 14px; margin: 4px 0 8px; }
+.tm-note { font-size: 13px; line-height: 1.5; background: var(--gold-soft, #fbf3dc); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; }

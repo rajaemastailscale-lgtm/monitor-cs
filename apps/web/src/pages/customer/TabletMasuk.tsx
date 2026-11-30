@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Brand } from '../../components/ui';
 import { TABLET_KEY } from './Home';
 
+interface BranchOpt {
+  id: string;
+  kode: string;
+  nama: string;
+}
 interface CounterOpt {
   id: string;
   nama: string;
   melayani: boolean;
+  tablet: { cs: string; milikSaya: boolean } | null;
 }
 
 async function call<T>(path: string, token: string | null, body?: unknown): Promise<T> {
@@ -19,10 +25,17 @@ async function call<T>(path: string, token: string | null, body?: unknown): Prom
   return data as T;
 }
 
+/** "RAJA EMAS - JAKARTA BARAT - CENGKARENG" → "Jakarta Barat - Cengkareng" */
+const namaCabang = (n: string) =>
+  n
+    .replace(/^RAJA EMAS\s*-\s*/i, '')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+
 /**
- * Memasang tablet pelanggan ke counter: petugas CS masuk dengan akunnya, lalu memilih counter
- * di cabangnya. Tablet hanya menyimpan token tampilan counter; sesi petugas dibuang (tidak disimpan),
- * jadi pelanggan tidak bisa membuka halaman petugas dari tablet ini.
+ * Memasang tablet pelanggan ke akun CS: CS masuk, memilih cabang (semua cabang, cabangnya sendiri
+ * terpilih otomatis) lalu counter. Tablet terikat ke akun itu; konsol CS mengikuti counter tablet-nya.
+ * Sesi petugas hanya dipakai di layar ini dan tidak disimpan di tablet.
  */
 export default function TabletMasuk() {
   const nav = useNavigate();
@@ -30,18 +43,32 @@ export default function TabletMasuk() {
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [staffToken, setStaffToken] = useState<string | null>(null);
-  const [info, setInfo] = useState<{ staff: { nama: string }; branch: { nama: string }; counters: CounterOpt[] } | null>(null);
-  const [current, setCurrent] = useState<{ counter: string; branch: string } | null>(null);
-  const [err, setErr] = useState(params.get('alasan') === 'tidak-dikenal' ? 'Counter tablet ini sudah tidak berlaku. Masuk untuk memasang ulang.' : '');
+  const [staffNama, setStaffNama] = useState('');
+  const [branches, setBranches] = useState<BranchOpt[] | null>(null);
+  const [home, setHome] = useState<string | null>(null);
+  const [step, setStep] = useState<'login' | 'cabang' | 'counter'>('login');
+  const [cari, setCari] = useState('');
+  const [branch, setBranch] = useState<{ id: string; nama: string } | null>(null);
+  const [counters, setCounters] = useState<CounterOpt[]>([]);
+  const [current, setCurrent] = useState<{ counter: string; branch: string; cs: string | null } | null>(null);
+  const [err, setErr] = useState(params.get('alasan') === 'tidak-dikenal' ? 'Tablet ini sudah tidak terpasang (dipindah, akun nonaktif, atau counter dihapus). Masuk untuk memasang ulang.' : '');
   const [busy, setBusy] = useState(false);
   const saved = localStorage.getItem(TABLET_KEY);
 
   useEffect(() => {
     if (!saved) return;
-    call<{ counter: string; branch: string }>(`/api/display/${encodeURIComponent(saved)}/info`, null)
+    call<{ counter: string; branch: string; cs: string | null }>(`/api/display/${encodeURIComponent(saved)}/info`, null)
       .then(setCurrent)
       .catch(() => setCurrent(null));
   }, [saved]);
+
+  async function bukaCabang(token: string, id: string) {
+    const r = await call<{ branch: { id: string; nama: string }; counters: CounterOpt[] }>(`/api/tablet/counters?branchId=${encodeURIComponent(id)}`, token);
+    setBranch(r.branch);
+    setCounters(r.counters);
+    setStep('counter');
+    if (!r.counters.length) setErr('Cabang ini belum punya counter. Minta admin cabang menambahkannya di Pengaturan.');
+  }
 
   async function login(e: React.FormEvent) {
     e.preventDefault();
@@ -49,11 +76,13 @@ export default function TabletMasuk() {
     setErr('');
     try {
       const r = await call<{ token: string }>('/api/login', null, { username, pin });
-      const list = await call<NonNullable<typeof info>>('/api/tablet/counters', r.token);
+      const b = await call<{ staff: { nama: string }; home: string; branches: BranchOpt[] }>('/api/tablet/branches', r.token);
       setPin('');
       setStaffToken(r.token);
-      setInfo(list);
-      if (!list.counters.length) setErr('Cabang Anda belum punya counter. Minta admin menambahkannya di Pengaturan.');
+      setStaffNama(b.staff.nama);
+      setBranches(b.branches);
+      setHome(b.home);
+      await bukaCabang(r.token, b.home);
     } catch (e: any) {
       setErr(e.message);
     } finally {
@@ -61,7 +90,21 @@ export default function TabletMasuk() {
     }
   }
 
-  async function pilih(c: CounterOpt) {
+  async function pilihCabang(b: BranchOpt) {
+    setBusy(true);
+    setErr('');
+    try {
+      await bukaCabang(staffToken!, b.id);
+      setCari('');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pilihCounter(c: CounterOpt) {
+    if (c.tablet && !c.tablet.milikSaya && !window.confirm(`${c.nama} sedang dipakai tablet milik ${c.tablet.cs}. Pindahkan counter ini ke akun Anda? Tablet ${c.tablet.cs} akan terlepas.`)) return;
     setBusy(true);
     setErr('');
     try {
@@ -77,9 +120,20 @@ export default function TabletMasuk() {
 
   function keluar() {
     setStaffToken(null);
-    setInfo(null);
+    setBranches(null);
+    setBranch(null);
+    setCounters([]);
     setUsername('');
+    setErr('');
+    setStep('login');
   }
+
+  const hasilCari = useMemo(() => {
+    const k = cari.trim().toLowerCase();
+    const list = branches ?? [];
+    const f = k ? list.filter((b) => b.nama.toLowerCase().includes(k) || b.kode.toLowerCase().includes(k)) : list;
+    return [...f].sort((a, b) => (a.id === home ? -1 : b.id === home ? 1 : a.nama.localeCompare(b.nama)));
+  }, [branches, cari, home]);
 
   return (
     <div className="idle tablet-masuk">
@@ -88,16 +142,22 @@ export default function TabletMasuk() {
           <Brand />
         </header>
         <div className="body">
-          {!info ? (
+          {step === 'login' && (
             <form onSubmit={login}>
               <h2 style={{ marginTop: 0 }}>Pasang tablet pelanggan</h2>
               <p className="muted" style={{ marginTop: -4 }}>
-                Masuk dengan akun petugas CS, lalu pilih counter tempat tablet ini dipasang.
+                Masuk dengan akun CS. Tablet ini akan menjadi tablet pelanggan milik akun Anda.
               </p>
               {current && saved && (
                 <div className="tm-current">
                   <div>
-                    Sekarang terpasang di <b>{current.counter}</b> · {current.branch}
+                    Sekarang terpasang di <b>{current.counter}</b> · {namaCabang(current.branch)}
+                    {current.cs && (
+                      <>
+                        <br />
+                        Milik akun <b>{current.cs}</b>
+                      </>
+                    )}
                   </div>
                   <button type="button" className="btn ghost sm" onClick={() => nav(`/tablet/${saved}`, { replace: true })}>
                     Kembali ke layar pelanggan
@@ -113,25 +173,82 @@ export default function TabletMasuk() {
                 {busy ? 'Memeriksa…' : 'Masuk'}
               </button>
             </form>
-          ) : (
+          )}
+
+          {step === 'cabang' && (
+            <div>
+              <h2 style={{ marginTop: 0 }}>Pilih cabang</h2>
+              <p className="muted" style={{ marginTop: -4 }}>
+                Masuk sebagai <b>{staffNama}</b>
+              </p>
+              <input className="in" placeholder="Cari cabang, mis. Cengkareng" value={cari} onChange={(e) => setCari(e.target.value)} autoFocus />
+              <div className="tm-list tm-scroll">
+                {hasilCari.map((b) => (
+                  <button key={b.id} className="tm-counter" disabled={busy} onClick={() => pilihCabang(b)}>
+                    <span className="material-symbols-rounded" aria-hidden>
+                      storefront
+                    </span>
+                    <b>{namaCabang(b.nama)}</b>
+                    {b.id === home && <span className="pill ok">Cabang Anda</span>}
+                  </button>
+                ))}
+                {!hasilCari.length && <div className="muted">Tidak ada cabang yang cocok.</div>}
+              </div>
+              {err && <div className="error">{err}</div>}
+              <div className="row" style={{ gap: 8, marginTop: 16 }}>
+                {branch && (
+                  <button className="btn ghost grow" onClick={() => setStep('counter')} disabled={busy}>
+                    ← Kembali
+                  </button>
+                )}
+                <button className="btn ghost grow" onClick={keluar} disabled={busy}>
+                  Keluar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {step === 'counter' && branch && (
             <div>
               <h2 style={{ marginTop: 0 }}>Pilih counter</h2>
-              <p className="muted" style={{ marginTop: -4 }}>
-                {info.branch.nama} · masuk sebagai <b>{info.staff.nama}</b>
-              </p>
+              <div className="tm-branch">
+                <div>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    Cabang
+                  </div>
+                  <b>{namaCabang(branch.nama)}</b>
+                </div>
+                <button
+                  className="btn ghost sm"
+                  onClick={() => {
+                    setErr('');
+                    setStep('cabang');
+                  }}
+                  disabled={busy}
+                >
+                  Ganti cabang
+                </button>
+              </div>
+              {branch.id !== home && (
+                <div className="tm-note">Ini bukan cabang akun Anda. Selama tablet di sini, Anda bertugas di cabang ini dengan hak CS.</div>
+              )}
               <div className="tm-list">
-                {info.counters.map((c) => (
-                  <button key={c.id} className="tm-counter" disabled={busy} onClick={() => pilih(c)}>
+                {counters.map((c) => (
+                  <button key={c.id} className="tm-counter" disabled={busy} onClick={() => pilihCounter(c)}>
                     <span className="material-symbols-rounded" aria-hidden>
                       point_of_sale
                     </span>
                     <b>{c.nama}</b>
+                    {c.tablet && <span className={`pill ${c.tablet.milikSaya ? 'ok' : ''}`}>{c.tablet.milikSaya ? 'Tablet Anda' : `Tablet ${c.tablet.cs}`}</span>}
                     {c.melayani && <span className="pill live">Melayani</span>}
                   </button>
                 ))}
               </div>
               {err && <div className="error">{err}</div>}
-              <button className="btn ghost" style={{ width: '100%', marginTop: 16 }} onClick={keluar} disabled={busy}>
+              <p className="muted" style={{ fontSize: 13 }}>
+                Masuk sebagai <b>{staffNama}</b>. Transaksi yang Anda mulai di konsol akan tampil di tablet ini.
+              </p>
+              <button className="btn ghost" style={{ width: '100%' }} onClick={keluar} disabled={busy}>
                 Bukan saya — keluar
               </button>
             </div>

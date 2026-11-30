@@ -26,7 +26,7 @@ import {
   type Transaction,
   type TxJenis,
 } from '@rajaemas/shared';
-import { api, fmtTime, getToken, useCounterLive, type UnassignedXrf } from '../../api';
+import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, ItemTable, ScaleBadge, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
@@ -43,21 +43,42 @@ interface Me {
   idv: boolean;
 }
 
+/** Tablet pelanggan milik akun ini (dipasang lewat login CS di tablet). */
+interface MyTablet {
+  tablet: { counterId: string; counter: string; branchId: string; branch: string } | null;
+  diLuarCabang: boolean;
+  token?: string;
+}
+
 export default function Console() {
   const nav = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [counterId, setCounterId] = useState<string | null>(localStorage.getItem('re_counter'));
+  const [myTablet, setMyTablet] = useState<MyTablet | null>(null);
   const [toast, showToast] = useToast();
 
+  // Konsol mengikuti tablet milik akun ini: counter-nya dipakai otomatis, dan bila tablet ada di cabang
+  // lain server memberi sesi untuk cabang itu. Dicek lagi saat jendela kembali aktif (tablet bisa dipasang ulang).
+  async function load() {
+    const t = await api<MyTablet>('/api/staff/tablet');
+    if (t.token) setToken(t.token);
+    setMyTablet(t);
+    const m = await api<Me>('/api/me');
+    setMe(m);
+    setCounterId((cur) => {
+      if (t.tablet && m.counters.some((c) => c.id === t.tablet!.counterId)) return t.tablet.counterId;
+      return cur && m.counters.some((c) => c.id === cur) ? cur : (m.counters[0]?.id ?? null);
+    });
+  }
   useEffect(() => {
     if (!getToken()) {
       nav('/admin/login');
       return;
     }
-    api<Me>('/api/me').then((m) => {
-      setMe(m);
-      if (!m.counters.some((c) => c.id === counterId)) setCounterId(m.counters[0]?.id ?? null);
-    });
+    load().catch((e) => showToast(e.message));
+    const onFocus = () => load().catch(() => {});
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, []);
   useEffect(() => {
     if (counterId) localStorage.setItem('re_counter', counterId);
@@ -88,6 +109,8 @@ export default function Console() {
             <select
               value={counterId ?? ''}
               onChange={(e) => setCounterId(e.target.value)}
+              disabled={!!myTablet?.tablet}
+              title={myTablet?.tablet ? 'Mengikuti tablet pelanggan Anda. Pindahkan tablet untuk ganti counter.' : undefined}
               style={{ background: 'transparent', color: '#fff', border: 0 }}
             >
               {me.counters.map((c) => (
@@ -109,6 +132,16 @@ export default function Console() {
       <div className="page">
         <div className="infobar">
           <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
+          {myTablet?.tablet ? (
+            <span className="pill ok" title="Transaksi Anda tampil di tablet pelanggan ini. Untuk pindah counter, tahan logo di tablet 3 detik lalu pilih counter lain.">
+              Tablet Anda: {myTablet.tablet.counter}
+              {myTablet.diLuarCabang ? ` · ${myTablet.tablet.branch}` : ''}
+            </span>
+          ) : (
+            <span className="pill bad" title="Login di aplikasi Raja Emas Pelanggan di tablet, lalu pilih cabang dan counter.">
+              Belum ada tablet pelanggan untuk akun Anda
+            </span>
+          )}
           {counter && (
             <a className="btn ghost sm" href={fmtCounterUrl(counter.displayToken)} target="_blank" title={location.origin + fmtCounterUrl(counter.displayToken)}>
               Buka tablet pelanggan ↗

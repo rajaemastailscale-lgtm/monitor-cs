@@ -15,13 +15,15 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
 
 ## Fitur
 
-- **Dipasang dengan login CS, tanpa link per counter.** Aplikasi membuka server Raja Emas
-  (bawaan `https://monitor-cs.rajaemas.cloud`). Tablet yang belum dipasang menampilkan
-  **Pasang tablet pelanggan**: CS masuk dengan akunnya, lalu memilih counter di cabangnya. Tablet
-  menyimpan counter itu, sedangkan sesi petugas tidak disimpan. Cocok untuk banyak cabang: semua
-  tablet memakai APK dan server yang sama.
-- **Ganti counter:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi.
-  Bila counter dihapus, tablet otomatis kembali ke layar masuk.
+- **Tablet milik akun CS.** Aplikasi membuka server Raja Emas (bawaan
+  `https://monitor-cs.rajaemas.cloud`). Tablet yang belum dipasang menampilkan **Pasang tablet
+  pelanggan**: CS masuk dengan akunnya, **memilih cabang** (cabangnya sendiri otomatis, semua cabang
+  bisa dicari), lalu **memilih counter**. Tablet menjadi milik akun itu. Konsol CS di laptop mana pun
+  otomatis memakai counter tablet tersebut, sehingga transaksi CS selalu tampil di tabletnya. Sesi
+  petugas tidak disimpan di tablet. Semua cabang memakai APK dan server yang sama.
+- **Ganti counter atau cabang:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi.
+  Tablet kembali ke layar masuk bila akun memasang tablet lain, counternya diambil tablet lain,
+  akun dinonaktifkan, atau counter dihapus.
 - **Langsung terbuka.** Setiap kali dibuka, aplikasi menghitung mundur 3 detik lalu membuka server.
   Selama hitung mundur ada tombol **Ganti server**, hanya untuk server selain bawaan (mis. uji).
   Deep link `rajaemas-pelanggan://setup?server=<alamat>` juga mengganti server.
@@ -115,6 +117,6 @@ Tanpa MDM, aplikasi tetap berjalan dalam mode kios biasa seperti dijelaskan di a
 | `www/error.html` | Ditampilkan bila server tidak terjangkau (`server.errorPath`) |
 | `capacitor.config.json` | ID aplikasi, `allowNavigation: ["*"]` (link server tetap dibuka di dalam aplikasi), `errorPath` |
 | `android/app/src/main/java/…/MainActivity.java` | Mode kios, deep link ganti server, lock task |
-| `apps/web/src/pages/customer/TabletMasuk.tsx` (web) | Layar masuk CS & pilih counter (di server) |
+| `apps/web/src/pages/customer/TabletMasuk.tsx` (web) | Layar masuk CS, pilih cabang & counter (di server) |
 | `android/app/src/main/AndroidManifest.xml` | Filter Home, skema `rajaemas-pelanggan://` |
 | `android/app/src/debug/AndroidManifest.xml` | Izin `http` khusus build debug |

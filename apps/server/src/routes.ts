@@ -87,8 +87,17 @@ async function itemForStaff(s: StaffSession, itemId: string) {
   return it;
 }
 
+/** Counter untuk token tablet: token tablet milik akun CS (tablets.token) atau token tampilan counter (lama). */
+async function counterForDisplay(token: string) {
+  if (!token) return null;
+  return (
+    (await one('SELECT c.* FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN staff st ON st.id = t.staff_id WHERE t.token = $1 AND st.active', [token])) ??
+    (await one('SELECT * FROM counters WHERE display_token = $1', [token]))
+  );
+}
+
 async function txForDisplay(token: string, allowed: TxStatus[] = ['aktif']) {
-  const c = await one('SELECT * FROM counters WHERE display_token = $1', [token]);
+  const c = await counterForDisplay(token);
   if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
   if (!c.active_tx_id) throw bad('Belum ada transaksi aktif');
   const tx = await loadTx(c.active_tx_id);
@@ -1037,38 +1046,111 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ---------- Pairing tablet pelanggan lewat login petugas ----------
-  // Tablet pelanggan tidak lagi dipasang dengan link: CS masuk di tablet, memilih counter cabangnya,
-  // lalu tablet menyimpan token tampilan counter itu. Sesi petugas tidak disimpan di tablet.
+  // ---------- Tablet pelanggan milik akun CS ----------
+  // CS masuk di tablet, memilih cabang (semua cabang) lalu counter. Tablet terikat ke akun CS itu:
+  // satu tablet per akun dan satu tablet per counter. Konsol CS mengikuti counter tablet-nya, dan bila
+  // tablet berada di cabang lain, CS bertugas di cabang itu (hak CS saja). Sesi petugas tidak disimpan di tablet.
+  async function staffRow(s: StaffSession) {
+    const r = await one('SELECT id, nama, role, branch_id, active FROM staff WHERE id = $1', [s.sid]);
+    if (!r || !r.active) throw new HttpError(401, 'Akun nonaktif — hubungi admin');
+    return r;
+  }
+
+  app.get('/api/tablet/branches', async (req) => {
+    const s = staffOf(req);
+    const me = await staffRow(s);
+    const branches = await q('SELECT id, kode, nama FROM branches ORDER BY nama');
+    return { staff: { nama: me.nama }, home: me.branch_id, branches };
+  });
+
   app.get('/api/tablet/counters', async (req) => {
     const s = staffOf(req);
-    const branch = await one('SELECT nama FROM branches WHERE id = $1', [s.branchId]);
-    const counters = await q('SELECT id, nama, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    const me = await staffRow(s);
+    const branchId = String((req.query as { branchId?: string }).branchId || me.branch_id);
+    const branch = await one('SELECT id, nama FROM branches WHERE id = $1', [branchId]);
+    if (!branch) throw new HttpError(404, 'Cabang tidak ditemukan');
+    const counters = await q(
+      `SELECT c.id, c.nama, c.active_tx_id, st.nama AS tablet_cs, st.id AS tablet_staff
+         FROM counters c LEFT JOIN tablets t ON t.counter_id = c.id LEFT JOIN staff st ON st.id = t.staff_id
+        WHERE c.branch_id = $1 ORDER BY c.nama`,
+      [branchId],
+    );
     return {
-      staff: { nama: s.nama, role: s.role },
-      branch: { nama: branch?.nama ?? '' },
-      counters: counters.map((c) => ({ id: c.id, nama: c.nama, melayani: !!c.active_tx_id })),
+      staff: { nama: me.nama, role: me.role },
+      branch: { id: branch.id, nama: branch.nama },
+      counters: counters.map((c) => ({
+        id: c.id,
+        nama: c.nama,
+        melayani: !!c.active_tx_id,
+        tablet: c.tablet_staff ? { cs: c.tablet_cs, milikSaya: c.tablet_staff === me.id } : null,
+      })),
     };
   });
 
   app.post('/api/tablet/pair', async (req) => {
     const s = staffOf(req);
+    const me = await staffRow(s);
     const { counterId } = (req.body ?? {}) as { counterId?: string };
-    const c = await one('SELECT c.id, c.nama, c.display_token, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.id = $1 AND c.branch_id = $2', [
+    const c = await one('SELECT c.id, c.nama, b.id AS branch_id, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.id = $1', [
       String(counterId ?? ''),
-      s.branchId,
     ]);
-    if (!c) throw new HttpError(404, 'Counter tidak ditemukan di cabang Anda');
-    await audit(null, s.nama, 'tablet.pair', { counterId: c.id, counter: c.nama });
-    return { displayToken: c.display_token, counter: c.nama, branch: c.branch_nama };
+    if (!c) throw new HttpError(404, 'Counter tidak ditemukan');
+    const token = randomToken();
+    const client = await pool.connect();
+    let replaced: string | null = null;
+    try {
+      await client.query('BEGIN');
+      // Tablet lama akun ini dan tablet lain di counter ini dilepas (kembali ke layar masuk).
+      const old = await client.query('DELETE FROM tablets WHERE staff_id = $1 OR counter_id = $2 RETURNING staff_id', [me.id, c.id]);
+      replaced = old.rows.find((r) => r.staff_id !== me.id)?.staff_id ?? null;
+      await client.query('INSERT INTO tablets (token, staff_id, counter_id) VALUES ($1,$2,$3)', [token, me.id, c.id]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    await audit(null, me.nama, 'tablet.pair', { counterId: c.id, counter: c.nama, branch: c.branch_nama, menggantikanTabletCs: replaced });
+    return { displayToken: token, counter: c.nama, branch: c.branch_nama };
   });
 
-  // Tablet memeriksa apakah pasangannya masih berlaku (counter bisa dihapus / token diganti).
+  // Konsol: tablet milik akun ini. Bila sesi belum sesuai cabang tablet, server memberi sesi baru:
+  // di cabang tablet; hak admin hanya di cabang asal akun.
+  app.get('/api/staff/tablet', async (req) => {
+    const s = staffOf(req);
+    const me = await staffRow(s);
+    const t = await one(
+      `SELECT c.id AS counter_id, c.nama AS counter, b.id AS branch_id, b.nama AS branch
+         FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN branches b ON b.id = c.branch_id WHERE t.staff_id = $1`,
+      [me.id],
+    );
+    const branchId = t?.branch_id ?? me.branch_id;
+    const role = branchId === me.branch_id ? me.role : 'cs';
+    const token = branchId !== s.branchId || role !== s.role ? issueStaffToken({ sid: me.id, branchId, nama: me.nama, role }) : undefined;
+    return {
+      tablet: t ? { counterId: t.counter_id, counter: t.counter, branchId: t.branch_id, branch: t.branch } : null,
+      diLuarCabang: branchId !== me.branch_id,
+      token,
+    };
+  });
+
+  // Tablet memeriksa apakah pasangannya masih berlaku (dipasang ulang, akun nonaktif, counter dihapus).
   app.get('/api/display/:token/info', async (req) => {
     const { token } = req.params as { token: string };
+    const t = await one(
+      `SELECT c.nama AS counter, b.nama AS branch, st.nama AS cs, st.active
+         FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN branches b ON b.id = c.branch_id JOIN staff st ON st.id = t.staff_id
+        WHERE t.token = $1`,
+      [token],
+    );
+    if (t) {
+      if (!t.active) throw new HttpError(404, 'Akun CS tablet ini nonaktif');
+      return { counter: t.counter, branch: t.branch, cs: t.cs };
+    }
     const c = await one('SELECT c.nama, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.display_token = $1', [token]);
     if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
-    return { counter: c.nama, branch: c.branch_nama };
+    return { counter: c.nama, branch: c.branch_nama, cs: null };
   });
 
   // ---------- Customer tablet ----------
@@ -1233,7 +1315,7 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/ws/display', { websocket: true }, async (ws, req) => {
     const { token } = req.query as { token: string };
-    const c = await one('SELECT id FROM counters WHERE display_token = $1', [token]);
+    const c = await counterForDisplay(String(token ?? ''));
     if (!c) return ws.close(4001, 'unauthorized');
     await joinClient(c.id, ws, 'display');
   });
