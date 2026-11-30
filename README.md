@@ -250,9 +250,20 @@ dari timbangan (`ST`/`S` = stabil, `US`/`D`/`?` = bergerak) dipakai bila ada; bi
 yang sama ±1,5 detik dianggap stabil. kg dan ct diubah ke gram; oz/lb, berat minus, dan
 `OL`/error ditolak dengan alasan di konsol.
 
-Saat CS **Mulai menimbang**, server memakai berat RS232 (konsol menampilkan "● Stabil · RS232").
-Bila kabel tidak mengirim berat selama 3 detik, server kembali membaca layar lewat kamera (5.4).
-Foto bukti tetap gambar kamera timbangan saat berat itu dibaca, dan sumber berat dicatat `rs232`.
+**Angka di frame timbangan (real-time):** selama kabel mengirim berat, angkanya tampil di atas gambar
+kamera timbangan di konsol CS **dan** tablet pelanggan, berubah langsung (hingga 5×/detik) tanpa
+menekan apa pun — "● Berubah… · RS232" lalu "● Stabil · RS232". Kolom berat di konsol terisi otomatis
+saat stabil, jadi CS bisa langsung **Tetapkan berat**. Setelah berat ditetapkan, angka timbangan saat
+itu tetap terlihat ("Timbangan sekarang: … · RS232") bila berbeda dari yang ditetapkan.
+
+**Tanpa data dari kabel** (kabel dicabut, timbangan tidak dalam mode kirim terus): angka RS232 hilang
+dari layar setelah ±3,5 detik, dan saat CS **Mulai menimbang** server membaca layar timbangan lewat
+kamera + AI (5.4). Foto bukti selalu gambar kamera timbangan, dan sumber berat dicatat `rs232`
+(diperiksa terhadap angka yang benar-benar dikirim kabel), `kamera`, atau `manual`.
+
+**Mode kirim terus:** angka hanya bergerak real-time bila timbangan mengirim data terus-menerus. Di menu
+komunikasi timbangan (sering *COM*/*Prt*/*rS232*) pilih mode *CONT*/*Continuous*, bukan *KEY*/*Print*
+atau *Stb*. Bila tidak ada mode kontinu, isi **Perintah minta berat** di pengaturan edge.
 
 ### 5.4 Timbangan (tanpa port data → kamera)
 

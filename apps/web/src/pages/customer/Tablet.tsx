@@ -255,7 +255,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
             </header>
             <div className="body">
               <CamPanel src={p?.berat != null && !live.weighing ? p.beratFoto ?? undefined : live.frames.timbangan} empty="Menunggu emas ditaruh">
-                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} />
+                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} />
               </CamPanel>
             </div>
           </div>

@@ -871,9 +871,10 @@ export async function routes(app: FastifyInstance) {
     const fromScale = body.source === 'kamera' || body.source === 'rs232';
     const frame = (fromScale && frameForReading(it.counter_id, value)) || latestFrame(it.counter_id, 'timbangan');
     if (!frame) throw bad('Kamera timbangan tidak mengirim gambar. Cek agent di laptop counter.');
-    // The live reading CS confirmed: from the RS232 cable or from the camera.
-    const live = room(it.counter_id).scale;
-    const src = !fromScale ? 'manual' : live?.source === 'rs232' && live.value === value ? 'rs232' : 'kamera';
+    // The reading CS confirmed: from the RS232 cable (checked against what the cable sent) or the camera.
+    const rm = room(it.counter_id);
+    const cable = (rm.scale?.source === 'rs232' && rm.scale.value === value) || (!!rm.deviceScale && Date.now() - rm.deviceScale.at < 5000 && rm.deviceScale.value === value);
+    const src = !fromScale ? 'manual' : cable ? 'rs232' : body.source === 'rs232' ? 'manual' : 'kamera';
     const foto = await saveFile('timbangan', frame);
     const p = phaseCols(phase);
     await q(`UPDATE items SET ${p}_berat = $1, ${p}_berat_src = $2, ${p}_berat_foto = $3 WHERE id = $4`, [

@@ -222,12 +222,37 @@ export function CamPanel({ src, empty, children }: { src?: string; empty: string
   );
 }
 
-export function ScaleBadge({ p, scale, weighing }: { p: Item['awal'] | null; scale: ScaleReading | null; weighing: boolean }) {
+/**
+ * Weight on the scale camera frame. Source, in order: while weighing the server's reading (RS232
+ * cable, or the camera read by AI when the cable sends nothing); otherwise the live RS232 weight
+ * whenever the cable sends one. The source is always labelled.
+ */
+export function ScaleBadge({
+  p,
+  scale,
+  weighing,
+  live,
+}: {
+  p: Item['awal'] | null;
+  scale: ScaleReading | null;
+  weighing: boolean;
+  /** Live RS232 weight (CounterLive.scaleLive). */
+  live?: ScaleReading | null;
+}) {
   if (p?.berat != null && !weighing)
     return (
       <div className="badge">
         <small>✓ BERAT DITETAPKAN</small>
         <b>{gram(p.berat)}</b>
+        {live?.value != null && live.value !== p.berat && <small style={{ display: 'block', opacity: 0.8 }}>Timbangan sekarang: {gram(live.value)} · RS232</small>}
+      </div>
+    );
+  if (!weighing && live)
+    return (
+      <div className="badge">
+        <small>{live.value == null ? '● TIMBANGAN' : live.stable ? '● STABIL' : '● BERUBAH…'} · RS232</small>
+        <b>{live.value != null ? gram(live.value) : '–'}</b>
+        {live.value == null && live.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{live.note}</small>}
       </div>
     );
   if (weighing)

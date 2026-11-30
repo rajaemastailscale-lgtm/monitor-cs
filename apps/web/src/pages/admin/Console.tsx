@@ -717,11 +717,12 @@ function ActiveTx({
 
           <div className="card">
             <header>
-              Timbangan digital <small>{scaleOcr ? 'dibaca dari kamera' : 'input manual + foto bukti'}</small>
+              Timbangan digital{' '}
+              <small>{live.scaleLive ? 'kabel data RS232 · kamera cadangan' : scaleOcr ? 'dibaca dari kamera' : 'input manual + foto bukti'}</small>
             </header>
             <div className="body">
               <CamPanel src={live.frames.timbangan} empty="Kamera timbangan belum mengirim gambar">
-                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} />
+                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} />
               </CamPanel>
               <WeighControls item={item} phase={phase} counterId={counterId} live={live} run={run} />
               {scaleOcr && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
@@ -927,11 +928,13 @@ function WeighControls({
   run: (fn: () => Promise<unknown>, ok?: string) => void;
 }) {
   const [v, setV] = useState('');
-  const ocr = live.scale?.value;
+  // Weighing: the server's reading (RS232 or camera). Otherwise the live RS232 weight, if the cable sends one.
+  const reading = live.weighing ? live.scale : live.scaleLive;
+  const ocr = reading?.value;
   useEffect(() => {
-    if (live.weighing && ocr != null) setV(String(ocr));
-  }, [ocr, live.weighing]);
-  const source = live.weighing && ocr != null && Number(v) === ocr ? 'kamera' : 'manual';
+    if (ocr != null && (live.weighing || reading?.stable)) setV(String(ocr));
+  }, [ocr, live.weighing, reading?.stable]);
+  const source = ocr != null && Number(v) === ocr ? (reading?.source === 'rs232' ? 'rs232' : 'kamera') : 'manual';
   return (
     <div style={{ marginTop: 10 }}>
       <div className="row" style={{ alignItems: 'center' }}>

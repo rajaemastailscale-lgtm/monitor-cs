@@ -130,6 +130,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   ws.on('close', () => r.clients.delete(entry));
   send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
+  send(ws, { type: 'scale_live', reading: deviceScaleReading(r) });
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
     startXrfWatch();
@@ -162,6 +163,8 @@ export function joinAgent(counterId: string, ws: WebSocket) {
         at: Date.now(),
       };
       deviceScaleHook?.(counterId);
+      // Live weight on the scale camera frame (console + customer tablet), weighing or not.
+      broadcast(counterId, { type: 'scale_live', reading: deviceScaleReading(r) });
       return;
     }
     onFrameMessage(counterId, raw);
@@ -195,6 +198,13 @@ function parse(raw: unknown): any {
   } catch {
     return null;
   }
+}
+
+/** The RS232 weight as a ScaleReading for the screens (null = no fresh weight from the cable). */
+function deviceScaleReading(r: Room): ScaleReading | null {
+  const d = r.deviceScale;
+  if (!d || Date.now() - d.at > 3000) return null;
+  return { value: d.value, stable: d.stable && d.value != null && d.value > 0, at: new Date(d.at).toISOString(), note: d.value == null ? d.note : null, source: 'rs232' };
 }
 
 let deviceScaleHook: ((counterId: string) => void) | null = null;

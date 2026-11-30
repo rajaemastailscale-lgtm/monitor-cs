@@ -42,6 +42,8 @@ export interface CounterLive {
   tx: Transaction | null;
   frames: Record<string, string>; // cam -> data URL
   scale: ScaleReading | null;
+  /** Live weight from the scale's RS232 cable (edge Linux), shown on the scale camera frame; null = none. */
+  scaleLive: ScaleReading | null;
   weighing: boolean;
   agentOnline: boolean;
   unassigned: UnassignedXrf[];
@@ -56,6 +58,7 @@ export function useCounterLive(path: string | null): CounterLive {
     tx: null,
     frames: {},
     scale: null,
+    scaleLive: null,
     weighing: false,
     agentOnline: false,
     unassigned: [],
@@ -67,6 +70,7 @@ export function useCounterLive(path: string | null): CounterLive {
     if (!path) return;
     let stop = false;
     let timer: number | undefined;
+    let liveTimer: number | undefined; // the RS232 weight disappears when the cable goes quiet
     const open = () => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`);
       ref.current = ws;
@@ -77,6 +81,10 @@ export function useCounterLive(path: string | null): CounterLive {
       };
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
+        if (m.type === 'scale_live') {
+          clearTimeout(liveTimer);
+          if (m.reading) liveTimer = window.setTimeout(() => setS((p) => ({ ...p, scaleLive: null })), 3500);
+        }
         setS((p) => {
           switch (m.type) {
             case 'tx':
@@ -85,6 +93,8 @@ export function useCounterLive(path: string | null): CounterLive {
               return { ...p, frames: { ...p.frames, [m.cam]: `data:image/jpeg;base64,${m.data}` } };
             case 'scale':
               return { ...p, scale: m.reading, weighing: m.weighing };
+            case 'scale_live':
+              return { ...p, scaleLive: m.reading };
             case 'agent':
               return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
             case 'xrf_processing':
@@ -101,6 +111,7 @@ export function useCounterLive(path: string | null): CounterLive {
     return () => {
       stop = true;
       clearTimeout(timer);
+      clearTimeout(liveTimer);
       ref.current?.close();
     };
   }, [path]);
