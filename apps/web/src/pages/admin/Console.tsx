@@ -29,7 +29,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, ItemTable, ScaleBadge, TopBar, useToast } from '../../components/ui';
+import { CamPanel, ItemTable, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 
 const fmtCounterUrl = (token: string) => `/tablet/${token}`;
@@ -49,6 +49,23 @@ interface MyTablet {
   tablet: { counterId: string; counter: string; branchId: string; branch: string } | null;
   diLuarCabang: boolean;
   token?: string;
+}
+
+/** Page title for the console, by transaction step (as in the Figma screens). */
+function pageTitle(tx: Transaction | null): string {
+  if (!tx) return 'Transaksi baru';
+  if (tx.status === 'batal') return 'Transaksi dibatalkan';
+  const t: Partial<Record<string, string>> = {
+    welcome: 'Transaksi baru',
+    cek: 'Pemeriksaan emas',
+    persetujuan: 'Menunggu persetujuan',
+    validasi: 'Validasi emas',
+    tinjau: 'Tinjau & tanda tangan',
+    pembayaran: 'Pembayaran',
+    tanda_terima: 'Tanda terima',
+    selesai: 'Transaksi selesai',
+  };
+  return t[tx.step] ?? 'Konsol';
 }
 
 export default function Console() {
@@ -106,13 +123,15 @@ export default function Console() {
         step={tx && tx.status !== 'batal' ? tx.step : undefined}
         where={
           <>
-            <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> ·{' '}
+            <span className="where-branch">
+              <BranchSwitch role={me.staff.role} nama={me.branch.nama} />
+            </span>
             <select
+              className="where-counter"
               value={counterId ?? ''}
               onChange={(e) => setCounterId(e.target.value)}
               disabled={!!myTablet?.tablet}
               title={myTablet?.tablet ? 'Mengikuti tablet pelanggan Anda. Pindahkan tablet untuk ganti counter.' : undefined}
-              style={{ background: 'transparent', color: '#fff', border: 0 }}
             >
               {me.counters.map((c) => (
                 <option key={c.id} value={c.id} style={{ color: '#000' }}>
@@ -131,6 +150,10 @@ export default function Console() {
         }
       />
       <div className="page">
+        <div className="page-title">
+          <h1>{pageTitle(tx)}</h1>
+        </div>
+        {tx && tx.status !== 'batal' && <StepBar step={tx.step} />}
         <div className="infobar">
           <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
           {myTablet?.tablet ? (
@@ -1432,8 +1455,7 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
   return (
     <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8, fontSize: 13 }}>
       <select
-        className="in"
-        style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
+        className="pill-select"
         value={tx.jenis}
         onChange={(e) => run(() => api(`/api/tx/${tx.id}/jenis`, { body: { jenis: e.target.value } }), 'Jenis transaksi diubah')}
         aria-label="Jenis transaksi"

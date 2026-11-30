@@ -68,6 +68,21 @@ export function TopBar({ step, where, right }: { step?: StepKey; where?: ReactNo
   );
 }
 
+/** Transaction steps as a row of chips in the page content (CS console; the tablet keeps them in the app bar). */
+export function StepBar({ step }: { step: StepKey }) {
+  const idx = STEPS.findIndex((s) => s.key === step);
+  return (
+    <div className="stepbar">
+      {STEPS.map((s, i) => (
+        <span key={s.key} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
+          {i < idx ? '✓ ' : `${i + 1} `}
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function Qr({ value, size = 140 }: { value: string; size?: number }) {
   const [src, setSrc] = useState('');
   useEffect(() => {

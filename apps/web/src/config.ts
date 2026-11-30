@@ -16,4 +16,4 @@ export const XRF_INSTRUMENT = {
 
 // Logo from rajaemas.id (light artwork, use on the dark purple background).
 // TODO: copy the file into apps/web/public/ and point this at '/logo.png'.
-export const LOGO_URL = 'https://rajaemas.id/raja-emas-indonesia-logo.png';
+export const LOGO_URL = '/logo-rei.png';

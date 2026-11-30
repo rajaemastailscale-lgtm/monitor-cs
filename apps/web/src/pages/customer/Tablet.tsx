@@ -157,28 +157,26 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
   };
   const nama = tx.customer.nama.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
   return (
-    <div className="row" style={{ marginTop: 40, gap: 40 }}>
-      <div className="grow">
+    <div className="welcome">
+      <div className="greet">
         <div className="eyebrow">Selamat datang di Raja Emas</div>
-        <h1 style={{ fontSize: 48, marginTop: 10 }}>Selamat datang,</h1>
+        <h1 className="greet-title">Selamat datang,</h1>
         <div className="hero-name">{nama}</div>
-        <p className="muted" style={{ maxWidth: 520, lineHeight: 1.6 }}>
+        <p className="greet-text">
           Terima kasih telah mempercayakan emas Anda kepada kami. Seluruh pemeriksaan dilakukan di hadapan Anda dan hasilnya tampil langsung di
           layar ini.
         </p>
-        <div className="eyebrow" style={{ marginTop: 24 }}>
-          Tahapan pemeriksaan
-        </div>
-        {['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda'].map((t, i) => (
-          <p key={t}>
-            <span className="karat" style={{ marginRight: 10 }}>
-              {i + 1}
-            </span>
-            {t}
-          </p>
-        ))}
+        <div className="eyebrow">Tahapan pemeriksaan</div>
+        <ol className="steps-list">
+          {['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda'].map((t, i) => (
+            <li key={t}>
+              <span className="num">{i + 1}</span>
+              {t}
+            </li>
+          ))}
+        </ol>
       </div>
-      <div className="card grow">
+      <div className="card survey">
         <header>
           Mohon dilengkapi <small>ketuk pilihan Anda</small>
         </header>
@@ -200,11 +198,11 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
             ))}
           </div>
           <label className="f">Jumlah barang yang dibawa</label>
-          <div className="row" style={{ alignItems: 'center' }}>
+          <div className="row qty">
             <button className="btn lg ghost" onClick={() => update({ jumlah: Math.max(1, s.jumlah - 1) })}>
               −
             </button>
-            <span style={{ fontSize: 32, fontWeight: 800, minWidth: 80, textAlign: 'center' }}>{s.jumlah}</span>
+            <span className="qty-n">{s.jumlah}</span>
             <button className="btn lg" onClick={() => update({ jumlah: s.jumlah + 1 })}>
               +
             </button>
@@ -302,8 +300,8 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
             {tx.items.length} item · berat bersih {gram(totalBersih(tx, 'awal'))} · harga final mengikuti hasil validasi
           </div>
         </div>
-        <div className="card grow">
-          <div className="body" style={{ textAlign: 'center' }}>
+        <div className="card grow approve">
+          <div className="body">
             {tx.approvedAt ? (
               <>
                 <h2>✓ Terima kasih</h2>
@@ -313,12 +311,15 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
               <>
                 <h2>Apakah Anda setuju menjual dengan estimasi ini?</h2>
                 <p className="muted" style={{ marginTop: 0 }}>Berikutnya Anda menandatangani surat keterangan kepemilikan emas.</p>
-                <div className="row" style={{ justifyContent: 'center' }}>
+                <div className="row">
                   <button className="btn ghost lg" onClick={() => confirm('Batalkan penjualan? Emas akan dikembalikan.') && post('approve', { setuju: false })}>
                     Tidak jadi
                   </button>
                   <button className="btn gold lg" onClick={() => setSigning(true)}>
                     Setuju, lanjutkan
+                    <span className="ms" aria-hidden>
+                      arrow_forward
+                    </span>
                   </button>
                 </div>
               </>
