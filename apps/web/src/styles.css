@@ -1387,3 +1387,23 @@ table.items tr.sub-item .sub-note { font-size: 12px; }
 .pair-code { display: flex; justify-content: center; gap: 12px; align-items: baseline; margin-bottom: 8px; }
 .pair-code b { font-size: 20px; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
 .pair-steps { margin: 8px 0 16px; padding-left: 20px; font-size: 14px; line-height: 22px; color: var(--c-text-2); }
+
+/* =====================================================================
+   Konsol: lebar & jarak konsisten. App bar selebar konten (maks. 1376 px,
+   rata dengan kartu), kartu pemeriksaan selalu 2 × 2, dan setiap bagian
+   halaman berjarak sama (24 px) — margin bawaan tiap blok dinolkan.
+   ===================================================================== */
+:root { --content-w: 1376px; }
+@media (min-width: 901px) {
+  body:has(.appnav) .topbar { margin: var(--s5) max(var(--s6), calc((100% - var(--content-w)) / 2)) 0; }
+}
+body:has(.appnav) .page.page { display: flex; flex-direction: column; gap: var(--s5); max-width: calc(var(--content-w) + 2 * var(--s6)); }
+body:has(.appnav) .page.page > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+body:has(.appnav) .page .page-title { margin: 0; }
+body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+@media (max-width: 760px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
+/* side-by-side cards share one height */
+body:has(.appnav) .page .row:has(> .card) { align-items: stretch; gap: var(--s5); }
+body:has(.appnav) .page .row > .card { margin: 0; }
+@media (max-width: 900px) { body:has(.appnav) .page.page { max-width: none; } }
+body:has(.appnav) .grid3.grid4 { grid-auto-rows: 1fr; }

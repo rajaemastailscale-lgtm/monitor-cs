@@ -1,6 +1,6 @@
 {
   "name": "@rajaemas/cs-android",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Aplikasi Android Raja Emas CS (Capacitor) \u2014 membuka konsol CS/admin (/admin) dan menampilkan QR untuk memasang tablet pelanggan",
   "scripts": {

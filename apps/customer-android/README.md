@@ -46,7 +46,8 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
 
 | Versi | Isi |
 |---|---|
-| **1.2** (versionCode 3) | **Pasang dengan pindai QR** dari aplikasi Raja Emas CS (izin kamera). Nama aplikasi *Raja Emas Tablet Pelanggan*, APK `rajaemas-tablet-pelanggan.apk`. Login CS tetap ada sebagai cadangan. |
+| **1.2.1** (versionCode 4) | Build ulang (tampilan dari server tidak berubah di APK). |
+| 1.2 (versionCode 3) | **Pasang dengan pindai QR** dari aplikasi Raja Emas CS (izin kamera). Nama aplikasi *Raja Emas Tablet Pelanggan*, APK `rajaemas-tablet-pelanggan.apk`. Login CS tetap ada sebagai cadangan. |
 | 1.1 (versionCode 2) | Tablet dipasang lewat **login CS** dan pilih counter cabang, tanpa QR. Langsung membuka `https://monitor-cs.rajaemas.cloud`. Tidak meminta izin kamera. |
 | 1.0 (versionCode 1) | Pemasangan lewat pindai QR atau link per counter (sudah tidak dipakai). |
 
