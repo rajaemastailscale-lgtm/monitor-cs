@@ -25,6 +25,9 @@ interface EdgeStatus {
   uptimeSec?: number;
   config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string } };
   videoDevices: string[];
+  /** Tablet edge Android: sumber "tablet" = kamera belakang tablet. */
+  tabletCamera?: boolean;
+  battery?: { percent: number; charging: boolean };
 }
 interface EdgeCounter {
   id: string;
@@ -198,6 +201,7 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
             </div>
             <div className="muted" style={{ fontSize: 12 }}>
               {e.platform} · menyala {dur(e.uptimeSec)} · {e.config.fps} gbr/dtk · lebar {e.config.width}px
+              {e.battery && e.battery.percent >= 0 ? ` · baterai ${e.battery.percent}%${e.battery.charging ? ' (dicas)' : ''}` : ''}
             </div>
           </>
         ) : c.online ? (
@@ -315,7 +319,8 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
   const [width, setWidth] = useState(e.config.width);
   const [xrfMode, setXrfMode] = useState(e.config.xrf.mode);
   const [xrfHost, setXrfHost] = useState(e.config.xrf.host ?? '');
-  const devices = e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
+  // Edge Linux: webcam USB yang terdeteksi; tablet edge Android: kamera belakang tablet.
+  const devices = e.tabletCamera ? [] : e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
 
   const save = () => {
     const cameras = Object.fromEntries(ROLES.map((r) => [r.key, sel[r.key] === 'rtsp' ? rtsp[r.key].trim() : sel[r.key]]));
@@ -333,12 +338,13 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
           <select className="in" value={sel[r.key]} onChange={(ev) => setSel({ ...sel, [r.key]: ev.target.value })}>
             <option value="">Mati</option>
             <option value="rtsp">Kamera Tapo (RTSP)</option>
+            {e.tabletCamera && <option value="tablet">Kamera tablet ini</option>}
             {devices.map((d) => (
               <option key={d} value={`v4l2:${d}`}>
                 Webcam USB {d}
               </option>
             ))}
-            {sel[r.key] && sel[r.key] !== 'rtsp' && !devices.some((d) => `v4l2:${d}` === sel[r.key]) && <option value={sel[r.key]}>{sel[r.key]}</option>}
+            {sel[r.key] && sel[r.key] !== 'rtsp' && sel[r.key] !== 'tablet' && !devices.some((d) => `v4l2:${d}` === sel[r.key]) && <option value={sel[r.key]}>{sel[r.key]}</option>}
           </select>
           {sel[r.key] === 'rtsp' && (
             <input
@@ -353,7 +359,7 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
       <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
         <label className="grow">
           <span className="f">Gambar per detik</span>
-          <input className="in" type="number" min={0.2} max={5} step={0.5} value={fps} onChange={(ev) => setFps(Number(ev.target.value))} />
+          <input className="in" type="number" min={e.tabletCamera ? 1 : 0.2} max={5} step={e.tabletCamera ? 1 : 0.5} value={fps} onChange={(ev) => setFps(Number(ev.target.value))} />
         </label>
         <label className="grow">
           <span className="f">Lebar gambar (px)</span>

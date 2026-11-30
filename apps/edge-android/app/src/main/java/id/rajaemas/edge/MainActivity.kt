@@ -56,9 +56,11 @@ class MainActivity : ComponentActivity() {
     private val xrfPuller by lazy { XrfPuller(this) { st -> runOnUiThread { xrf = st } } }
 
     private val link = ServerLink(
-        onConnected = { connected = it },
+        onConnected = { connected = it; if (it) reportStatus() },
         onActive = { setActiveState(it) },
+        onCommand = { handlePanelCommand(it) },
     )
+    private val startedAt = System.currentTimeMillis()
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) rebuildSources()
@@ -87,6 +89,14 @@ class MainActivity : ComponentActivity() {
         xrfPuller.start(lifecycleScope, config)
 
         setContent { EdgeScreen(this) }
+
+        // Status for the website panel /edge, every 5 s while connected.
+        lifecycleScope.launch {
+            while (true) {
+                delay(5000)
+                if (connected) reportStatus()
+            }
+        }
 
         // Frame loop: only runs while the screen is visible and a customer is being served.
         lifecycleScope.launch {
@@ -199,6 +209,95 @@ class MainActivity : ComponentActivity() {
             val bmp = s.grab(config.width) ?: continue
             val data = withContext(Dispatchers.Default) { bmp.toJpegBase64().also { bmp.recycle() } }
             if (link.sendFrame(s.role, data)) s.lastSentAt = System.currentTimeMillis()
+        }
+    }
+
+    private val appVersion: String by lazy {
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+
+    /** Same shape as the Linux edge's status, so the website panel /edge shows both alike. */
+    private fun reportStatus() {
+        val now = System.currentTimeMillis()
+        val cams = org.json.JSONArray()
+        sources.forEach { src ->
+            cams.put(
+                org.json.JSONObject()
+                    .put("role", src.role.key)
+                    .put("status", src.status)
+                    .put("lastSentSecAgo", if (src.lastSentAt > 0) (now - src.lastSentAt) / 1000 else org.json.JSONObject.NULL),
+            )
+        }
+        val cfgCams = org.json.JSONObject()
+        CamRole.entries.forEach { cfgCams.put(it.key, config.sources[it].orEmpty()) }
+        val status = org.json.JSONObject()
+            .put("connected", connected)
+            .put("active", active)
+            .put("testing", testing)
+            .put("testLeftSec", if (testing) (testUntil - now) / 1000 else 0)
+            .put("cameras", cams)
+            .put(
+                "xrf",
+                org.json.JSONObject()
+                    .put("mode", config.xrfMode)
+                    .put("ok", xrf.ok)
+                    .put("state", xrf.state)
+                    .put("lastReading", if (xrf.lastReading >= 0) xrf.lastReading else org.json.JSONObject.NULL)
+                    .put("sent", xrf.sent),
+            )
+            .put("host", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+            .put("version", appVersion)
+            .put("platform", "Android ${android.os.Build.VERSION.RELEASE}")
+            .put("uptimeSec", (now - startedAt) / 1000)
+            .put("battery", org.json.JSONObject().put("percent", battery.percent).put("charging", battery.charging))
+            .put("tabletCamera", true)
+            .put("videoDevices", org.json.JSONArray())
+            .put(
+                "config",
+                org.json.JSONObject()
+                    .put("cameras", cfgCams)
+                    .put("fps", config.fps)
+                    .put("width", config.width)
+                    .put("xrf", org.json.JSONObject().put("mode", config.xrfMode).put("host", config.xrfHost)),
+            )
+        link.sendStatus(status)
+    }
+
+    /** Commands from the website panel /edge (admin only; the server checks who sent them). */
+    private fun handlePanelCommand(msg: org.json.JSONObject) {
+        when (msg.optString("type")) {
+            "edge_test" -> {
+                if (msg.optBoolean("on")) { if (!active) startTest() } else stopTest()
+                reportStatus()
+            }
+            "edge_restart" -> {
+                // Same as saving the settings: cameras, server link and XRF start over.
+                rebuildSources()
+                link.start(config)
+                xrfPuller.start(lifecycleScope, config)
+            }
+            "edge_config" -> {
+                val c = msg.optJSONObject("config") ?: return
+                val cams = c.optJSONObject("cameras")
+                val sources = CamRole.entries.associateWith { role ->
+                    val v = cams?.optString(role.key, "").orEmpty().trim()
+                    if (v == SOURCE_TABLET || v.startsWith("rtsp://", ignoreCase = true)) v else ""
+                }
+                val x = c.optJSONObject("xrf")
+                val mode = x?.optString("mode", "off").takeIf { it == "usb" || it == "wifi" } ?: "off"
+                val updated = config.copy(
+                    sources = sources,
+                    fps = c.optDouble("fps", config.fps.toDouble()).toInt().coerceIn(1, 5),
+                    width = c.optInt("width", config.width).coerceIn(320, 1920),
+                    xrfMode = mode,
+                    xrfHost = x?.optString("host", "").orEmpty(),
+                )
+                EdgeConfig.save(this, updated)
+                config = EdgeConfig.load(this)
+                rebuildSources()
+                link.start(config)
+                xrfPuller.start(lifecycleScope, config)
+            }
         }
     }
 

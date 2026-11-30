@@ -1150,7 +1150,8 @@ export async function routes(app: FastifyInstance) {
     const b = (req.body ?? {}) as any;
     const cam = (v: unknown) => {
       const t = String(v ?? '').trim();
-      if (t && !/^(rtsp:\/\/|v4l2:)/i.test(t)) throw bad('Sumber kamera: rtsp://… atau v4l2:/dev/videoN');
+      // "tablet" = kamera belakang tablet edge Android; v4l2: = webcam USB di edge Linux.
+      if (t && t !== 'tablet' && !/^(rtsp:\/\/|v4l2:)/i.test(t)) throw bad('Sumber kamera: rtsp://…, v4l2:/dev/videoN, atau kamera tablet');
       return t.slice(0, 500);
     };
     const mode = ['usb', 'wifi', 'off'].includes(b.xrf?.mode) ? b.xrf.mode : 'off';

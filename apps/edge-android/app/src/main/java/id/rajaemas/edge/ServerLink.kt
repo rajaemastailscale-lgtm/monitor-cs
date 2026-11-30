@@ -15,11 +15,14 @@ import java.util.concurrent.TimeUnit
  * WebSocket to the server, same protocol as the Node agent:
  *  - send {"type":"frame","cam":"baki","data":"<jpeg base64>"}
  *  - receive {"type":"active","on":true|false} (a transaction is being served)
+ *  - send {"type":"edge_status","status":{…}} every few seconds (website panel /edge)
+ *  - receive panel commands {"type":"edge_test"|"edge_restart"|"edge_config", …}
  * Reconnects every 3 s while started.
  */
 class ServerLink(
     private val onConnected: (Boolean) -> Unit,
     private val onActive: (Boolean) -> Unit,
+    private val onCommand: (JSONObject) -> Unit = {},
 ) {
     private val client = OkHttpClient.Builder()
         .pingInterval(20, TimeUnit.SECONDS)
@@ -53,6 +56,12 @@ class ServerLink(
         return socket.send(msg.toString())
     }
 
+    /** Status for the website panel /edge (never contains the token). */
+    fun sendStatus(status: JSONObject): Boolean {
+        val socket = ws ?: return false
+        return socket.send(JSONObject().put("type", "edge_status").put("status", status).toString())
+    }
+
     private fun connect() {
         val cfg = config ?: return
         val req = try {
@@ -68,9 +77,12 @@ class ServerLink(
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
-                if (msg.optString("type") == "active") {
-                    val on = msg.optBoolean("on")
-                    main.post { onActive(on) }
+                when (msg.optString("type")) {
+                    "active" -> {
+                        val on = msg.optBoolean("on")
+                        main.post { onActive(on) }
+                    }
+                    "edge_test", "edge_restart", "edge_config" -> main.post { onCommand(msg) }
                 }
             }
 

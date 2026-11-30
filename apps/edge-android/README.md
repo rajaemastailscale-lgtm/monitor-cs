@@ -21,6 +21,22 @@ server **hanya saat CS sedang melayani pelanggan**. Protokolnya sama dengan agen
 - **Portrait atau landscape**: tampilan mengikuti putaran tablet. Landscape = kamera berdampingan, portrait = kamera bertumpuk; gambar kamera tablet ikut tegak. Kunci rotasi Android tetap dihormati, jadi untuk memaku satu orientasi cukup aktifkan kunci rotasi di tablet.
 - **Alat XRF TrueX**: tablet menarik hasil ukur langsung dari alat XRF (kabel USB OTG atau Wi-Fi ADB) dan mengirimkannya ke CS Monitor. Atur di Pengaturan → "Alat XRF TrueX"; chip "Alat XRF terhubung · #N" menunjukkan pembacaan terakhir yang terkirim. Lihat README utama bagian 5.5a.
 
+## Dikelola dari website (`/edge`) — versi 1.1
+
+Sejak versi **1.1** tablet edge mengirim status ke server tiap 5 detik dan menerima perintah dari
+panel **https://<domain>/edge** (admin cabang / admin pusat), sama seperti edge Linux:
+
+- status: server, standby/melayani, uji kamera, tiap kamera, alat XRF, baterai, versi;
+- **Pratinjau** kamera, **Uji kamera**, **Jalankan ulang**;
+- **Atur**: sumber tiap kamera (*Kamera tablet ini* / Tapo RTSP / mati), gambar per detik (1–5),
+  lebar gambar, alat XRF (USB OTG / Wi-Fi ADB + IP / tidak dipakai).
+
+Alamat server dan token hanya bisa diubah di tablet (Pengaturan / QR). Tablet versi lama (0.1.0)
+tetap jalan, tetapi di panel hanya tampil online/offline — perbarui APK untuk fitur di atas.
+
+APK siap pasang: `release/rajaemas-edge-1.1-debug.apk` (folder `release/` tidak di-commit; buat ulang
+dengan perintah di bawah). Pasang di atas versi lama: `adb install -r …` atau buka file APK di tablet.
+
 ## Build
 
 Butuh Android Studio (atau JDK 17+ dan Android SDK 36).
