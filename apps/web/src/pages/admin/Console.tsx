@@ -127,6 +127,7 @@ export default function Console() {
   return (
     <>
       <TopBar
+        compact
         step={tx && tx.status !== 'batal' ? tx.step : undefined}
         jenis={tx?.jenis}
         where={
@@ -863,19 +864,6 @@ function GoldPhoto({
 
   return (
     <>
-      <div className="chips" style={{ marginBottom: 8 }}>
-        {(
-          [
-            ['baki', 'Kamera baki'],
-            ['device', 'Kamera perangkat'],
-            ['file', 'Unggah'],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} className={`chip ${source === k ? 'on' : ''}`} style={{ minWidth: 0, padding: '6px 10px', fontSize: 13 }} onClick={() => choose(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
       {source === 'baki' && <CamPanel src={live.frames.baki} empty="Kamera baki belum mengirim gambar" />}
       {source === 'device' &&
         (camError ? (
@@ -903,6 +891,19 @@ function GoldPhoto({
           </>
         ))}
       {source === 'file' && saved && <img src={saved} alt="Foto emas" style={{ width: '100%', borderRadius: 12, maxHeight: 260, objectFit: 'contain', background: '#17110f' }} />}
+      <div className="chips photo-src" style={{ marginTop: 12 }}>
+        {(
+          [
+            ['baki', 'Kamera baki'],
+            ['device', 'Kamera perangkat'],
+            ['file', 'Unggah'],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} className={`chip ${source === k ? 'on' : ''}`} style={{ minWidth: 0, padding: '6px 10px', fontSize: 13 }} onClick={() => choose(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="row" style={{ marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         {source === 'baki' && (
           <button className="btn sm" disabled={!live.frames.baki} onClick={() => save()}>
@@ -1466,7 +1467,14 @@ function DoneTx({
 
           {tx.status === 'dibayar' && (
             <>
-              <p style={{ marginTop: 0 }}>Menunggu pelanggan mengecek rekening dan menandatangani <b>tanda terima dana</b> di tablet.</p>
+              <p style={{ marginTop: 0 }}>
+                {tx.paidBy && (
+                  <>
+                    ✓ Dibayar oleh <b>{tx.paidBy}</b>.{' '}
+                  </>
+                )}
+                Menunggu pelanggan mengecek rekening dan menandatangani <b>tanda terima dana</b> di tablet.
+              </p>
               {tx.paidProofUrl && (
                 <a href={tx.paidProofUrl} target="_blank">
                   Lihat bukti transfer

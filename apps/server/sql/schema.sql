@@ -397,3 +397,8 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS acuan_kadar text NOT NULL DEFA
 -- transactions.acuan_kadar (v15) tidak dipakai lagi.
 ALTER TABLE items ADD COLUMN IF NOT EXISTS awal_acuan jsonb;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS val_acuan jsonb;
+
+-- v17: siapa yang mencatat pembayaran (finance pusat yang mentransfer, atau CS untuk tunai / pembelian LM).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS paid_by uuid REFERENCES staff(id);
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS paid_by_nama text;
+CREATE INDEX IF NOT EXISTS transactions_paid_by_idx ON transactions (paid_by) WHERE paid_by IS NOT NULL;

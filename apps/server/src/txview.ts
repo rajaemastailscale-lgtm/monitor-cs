@@ -139,6 +139,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     createdAt: t.created_at.toISOString(),
     completedAt: t.completed_at?.toISOString() ?? null,
     paidAt: t.paid_at?.toISOString() ?? null,
+    paidBy: t.paid_by_nama ?? null,
   };
 }
 

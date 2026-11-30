@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { setToken } from '../../api';
 import { LOGO_URL } from '../../config';
@@ -15,9 +16,9 @@ const ITEMS = [
 ];
 
 /**
- * Staff/admin navigation, Android style: a bottom navigation bar on phones and a
- * navigation rail on tablets/laptops (see .appnav in styles.css). The logout button
- * stays in the top app bar.
+ * Staff/admin navigation: a floating menu at the bottom of the screen (see .appnav in styles.css),
+ * rendered into <body> so the glass app bar (backdrop-filter) never traps its fixed position.
+ * The logout button stays in the top app bar.
  */
 export default function AdminLinks({ role }: { role?: string }) {
   const nav = useNavigate();
@@ -35,6 +36,7 @@ export default function AdminLinks({ role }: { role?: string }) {
       >
         <span className="ms">logout</span>
       </button>
+      {createPortal(
       <nav className="appnav" aria-label="Menu petugas">
         {/* tablet/laptop: the sidebar runs full height, logo on top like an iPad app */}
         <div className="appnav-brand">
@@ -49,7 +51,9 @@ export default function AdminLinks({ role }: { role?: string }) {
             <span className="appnav-label">{i.label}</span>
           </NavLink>
         ))}
-      </nav>
+      </nav>,
+        document.body,
+      )}
     </>
   );
 }

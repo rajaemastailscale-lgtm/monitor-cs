@@ -260,6 +260,8 @@ export interface Transaction {
   createdAt: string;
   completedAt: string | null;
   paidAt: string | null;
+  /** Who recorded the payment (finance account for transfers, CS for cash) — staff only. */
+  paidBy?: string | null;
 }
 
 export interface ScaleReading {

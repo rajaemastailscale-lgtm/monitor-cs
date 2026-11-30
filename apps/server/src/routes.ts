@@ -808,29 +808,31 @@ export async function routes(app: FastifyInstance) {
       const p = f ? await saveFile('bukti', f.buf, f.ext) : null;
       await q(
         `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1,
-                pembayaran = $2 WHERE id = $3 AND status = 'menunggu_pembayaran'`,
-        [p, JSON.stringify({ metode, diterima: uang }), id],
+                pembayaran = $2, paid_by = $4, paid_by_nama = $5 WHERE id = $3 AND status = 'menunggu_pembayaran'`,
+        [p, JSON.stringify({ metode, diterima: uang }), id, s.sid, s.nama],
       );
       await audit(id, s.nama, 'tx.paid', { bukti: p, metode, total, diterima: uang });
       await publishTx(t.counter_id);
       return { ok: true };
     }
-    await payout(t, s.nama, bukti);
+    await payout(t, s, bukti);
     return { ok: true };
   });
 
   /** Sell flow: Raja Emas paid the seller (transfer with proof, or cash with optional photo). */
-  async function payout(t: any, by: string, bukti?: string) {
+  async function payout(t: any, s: StaffSession, bukti?: string) {
+    const by = s.role === 'finance' ? `${s.nama} (finance)` : s.nama;
     const cash = t.pembayaran?.metode === 'tunai';
     if (!cash && !bukti) throw bad('Unggah bukti transfer');
     const file = bukti ? decodeUpload(bukti, true) : null;
     const buktiPath = file ? await saveFile('bukti', file.buf, file.ext) : null;
     await q(
-      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1
+      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1,
+              paid_by = $3, paid_by_nama = $4
         WHERE id = $2 AND status = 'menunggu_pembayaran'`,
-      [buktiPath, t.id],
+      [buktiPath, t.id, s.sid, s.nama],
     );
-    await audit(t.id, by, 'tx.paid', { bukti: buktiPath, metode: cash ? 'tunai' : 'transfer' });
+    await audit(t.id, by, 'tx.paid', { bukti: buktiPath, metode: cash ? 'tunai' : 'transfer', oleh: s.nama, role: s.role });
     await publishTx(t.counter_id);
   }
 
@@ -843,18 +845,32 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/api/finance/tx', async (req) => {
     financeOf(req);
-    const f = req.query as { status?: string; branch?: string; q?: string; demo?: string };
+    const f = req.query as { status?: string; branch?: string; q?: string; demo?: string; oleh?: string };
     const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
     const rows = await q(
-      `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo,
+      `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo, t.paid_by, t.paid_by_nama,
               t.paid_proof_path, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
               s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
          FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
         WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
           AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($4 OR NOT t.demo)
           AND ($3::text IS NULL OR t.no ILIKE '%' || $3 || '%' OR t.customer->>'nama' ILIKE '%' || $3 || '%')
+          AND ($5::uuid IS NULL OR t.paid_by = $5)
         ORDER BY (t.status = 'menunggu_pembayaran') DESC, COALESCE(t.paid_at, t.created_at) DESC LIMIT 300`,
-      [status, f.branch || null, f.q?.trim() || null, f.demo === '1'],
+      [status, f.branch || null, f.q?.trim() || null, f.demo === '1', /^[0-9a-f-]{36}$/.test(f.oleh ?? '') ? f.oleh : null],
+    );
+    // Who paid out what: every finance account (also those with nothing yet) + anyone else who recorded a payout.
+    const rekap = await q(
+      `SELECT s.id, s.nama, s.username, s.role,
+              count(t.id)::int AS n, COALESCE(sum(t.total), 0)::bigint AS total,
+              count(t.id) FILTER (WHERE t.paid_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta')::int AS n_hari_ini,
+              max(t.paid_at) AS terakhir
+         FROM staff s
+         LEFT JOIN transactions t ON t.paid_by = s.id AND t.jenis <> 'beli' AND t.status IN ('dibayar','lunas') AND ($1 OR NOT t.demo)
+              AND ($2::uuid IS NULL OR t.branch_id = $2)
+        WHERE s.role = 'finance' OR t.id IS NOT NULL
+        GROUP BY s.id ORDER BY (s.role = 'finance') DESC, s.nama`,
+      [f.demo === '1', f.branch || null],
     );
     const sum = await q(
       `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
@@ -864,6 +880,7 @@ export async function routes(app: FastifyInstance) {
     );
     return {
       ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
+      rekap: rekap.map((r) => ({ ...r, total: Number(r.total) })),
       rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: `/nota/${notaSlug(r.id)}` })),
     };
   });
@@ -878,7 +895,7 @@ export async function routes(app: FastifyInstance) {
     const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
     if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
     if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi tidak sedang menunggu pembayaran');
-    await payout(t, `${s.nama} (finance)`, (req.body as any)?.bukti);
+    await payout(t, s, (req.body as any)?.bukti);
     return { ok: true };
   });
 
@@ -891,10 +908,10 @@ export async function routes(app: FastifyInstance) {
     const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 200);
     if (alasan.length < 5) throw bad('Tulis alasan pembatalan pembayaran');
     await q(
-      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', paid_at = NULL, paid_proof_path = NULL WHERE id = $1 AND status = 'dibayar'`,
+      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', paid_at = NULL, paid_proof_path = NULL, paid_by = NULL, paid_by_nama = NULL WHERE id = $1 AND status = 'dibayar'`,
       [t.id],
     );
-    await audit(t.id, `${s.nama} (finance)`, 'tx.unpaid', { alasan, bukti: t.paid_proof_path });
+    await audit(t.id, `${s.nama} (finance)`, 'tx.unpaid', { alasan, bukti: t.paid_proof_path, sebelumnya: t.paid_by_nama });
     await publishTx(t.counter_id);
     return { ok: true };
   });

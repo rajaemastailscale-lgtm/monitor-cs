@@ -16,6 +16,8 @@ interface Row {
   bank: { bank: string; norek: string; atasNama: string } | null;
   pembayaran: { metode: 'tunai' | 'transfer' } | null;
   paid_at: string | null;
+  paid_by: string | null;
+  paid_by_nama: string | null;
   received_at: string | null;
   created_at: string;
   signed_at: string | null;
@@ -29,8 +31,19 @@ interface Row {
   paidProofUrl: string | null;
   notaUrl: string;
 }
+interface Rekap {
+  id: string;
+  nama: string;
+  username: string;
+  role: string;
+  n: number;
+  total: number;
+  n_hari_ini: number;
+  terakhir: string | null;
+}
 interface Data {
   ringkasan: Partial<Record<TxStatus, { n: number; total: number }>>;
+  rekap: Rekap[];
   rows: Row[];
 }
 const TABS: { key: string; label: string }[] = [
@@ -56,12 +69,13 @@ export default function Finance() {
   const [branch, setBranch] = useState('');
   const [query, setQuery] = useState('');
   const [demo, setDemo] = useState(false);
+  const [oleh, setOleh] = useState('');
   const [data, setData] = useState<Data | null>(null);
   const [sel, setSel] = useState<string | null>(null);
   const [toast, showToast] = useToast();
 
   const load = () =>
-    api<Data>(`/api/finance/tx?status=${status}&branch=${branch}&q=${encodeURIComponent(query)}&demo=${demo ? 1 : 0}`)
+    api<Data>(`/api/finance/tx?status=${status}&branch=${branch}&q=${encodeURIComponent(query)}&demo=${demo ? 1 : 0}&oleh=${oleh}`)
       .then(setData)
       .catch((e) => showToast(e.message));
 
@@ -77,7 +91,7 @@ export default function Finance() {
     load();
     const t = setInterval(load, 15_000); // payouts change at the counters too
     return () => clearInterval(t);
-  }, [status, branch, demo, query]);
+  }, [status, branch, demo, query, oleh]);
 
   const row = data?.rows.find((r) => r.id === sel) ?? null;
   const rs = data?.ringkasan ?? {};
@@ -105,6 +119,30 @@ export default function Finance() {
             </button>
           ))}
         </div>
+        {!!data?.rekap.length && (
+          <div className="card" style={{ marginTop: 16 }}>
+            <header>
+              Pembayaran per petugas finance <small>dibayar & selesai · {branch ? 'cabang terpilih' : 'semua cabang'}</small>
+            </header>
+            <div className="fin-rekap">
+              {data.rekap.map((r) => (
+                <button key={r.id} className={`fin-person ${oleh === r.id ? 'on' : ''}`} onClick={() => setOleh(oleh === r.id ? '' : r.id)}>
+                  <b>{r.nama}</b>
+                  <span className="muted">
+                    {r.username}
+                    {r.role !== 'finance' ? ` · ${r.role === 'cs' ? 'CS (tunai)' : r.role}` : ''}
+                  </span>
+                  <strong>{r.n} transaksi</strong>
+                  <span>{rupiah(r.total)}</span>
+                  <span className="muted">
+                    hari ini {r.n_hari_ini}
+                    {r.terakhir ? ` · terakhir ${fmtDate(r.terakhir)}` : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center', margin: '16px 0' }}>
           <div className="chips" style={{ margin: 0 }}>
             {TABS.map((t) => (
@@ -122,6 +160,14 @@ export default function Finance() {
             ))}
           </select>
           <input className="in" style={{ width: 240 }} placeholder="Cari no. transaksi / nama" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select className="in" style={{ width: 220 }} value={oleh} onChange={(e) => setOleh(e.target.value)} aria-label="Dibayar oleh">
+            <option value="">Dibayar oleh: semua</option>
+            {(data?.rekap ?? []).map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.nama}
+              </option>
+            ))}
+          </select>
           <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
             <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} /> tampilkan transaksi demo
           </label>
@@ -143,6 +189,7 @@ export default function Finance() {
                     <th>Dibayar ke</th>
                     <th className="num">Jumlah</th>
                     <th>Status</th>
+                    <th>Dibayar oleh</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -174,6 +221,10 @@ export default function Finance() {
                       </td>
                       <td data-label="Status">
                         <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'dibayar' ? 'live' : 'bad'}`}>{STATUS_LABEL[r.status]}</span>
+                      </td>
+                      <td data-label="Dibayar oleh">
+                        {r.paid_by_nama ?? <span className="muted">–</span>}
+                        {r.paid_at && <div className="muted" style={{ fontSize: 12 }}>{fmtDate(r.paid_at)}</div>}
                       </td>
                     </tr>
                   ))}
@@ -244,7 +295,15 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
           {row.paid_at && (
             <>
               <dt>Dibayar</dt>
-              <dd>{fmtDate(row.paid_at)}</dd>
+              <dd>
+                {new Date(row.paid_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                {row.paid_by_nama && (
+                  <>
+                    {' '}
+                    oleh <b>{row.paid_by_nama}</b>
+                  </>
+                )}
+              </dd>
             </>
           )}
           {row.received_at && (

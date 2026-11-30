@@ -1162,3 +1162,158 @@ body:has(.appnav) table.items .pill.live { background: var(--c-gold-soft); color
 .display .survey .body > label.f:first-child { margin-top: 0; }
 .display .approve-note { margin: var(--s4) 0; font-size: 14px; line-height: 22px; }
 .display .row > .total-card { align-self: center; }
+.fin-rekap { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s3); padding: var(--s3) var(--s5) var(--s5); }
+.fin-person { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 14px; border: 1px solid var(--c-border); border-radius: var(--r-md); background: #fff; font: inherit; cursor: pointer; }
+.fin-person b { font-size: 14px; }
+.fin-person strong { font-size: 18px; line-height: 26px; color: var(--c-primary-dark); margin-top: 4px; }
+.fin-person .muted { font-size: 12px; }
+.fin-person.on { border-color: var(--c-primary); background: var(--c-primary-container); }
+
+/* =====================================================================
+   Konsol CS · bahasa desain tablet pelanggan: latar gradasi pastel, app bar
+   kaca putih, kartu kaca 20px berbayang ungu, tombol & chip pil, tombol utama
+   dan kartu total bergradasi. Berlaku di semua halaman petugas (ada .appnav);
+   rail navigasi tetap ungu gelap.
+   ===================================================================== */
+body:has(.appnav) { background: linear-gradient(135.8deg, #e2d8f7 8.7%, #f1e5f6 39.1%, #f7dfea 60.9%, #dadef8 81.2%) fixed, var(--c-page); }
+body:has(.appnav) #root { background: transparent; }
+body:has(.appnav) .topbar {
+  background: rgba(255, 255, 255, .78); border-bottom: 1px solid rgba(255, 255, 255, .6);
+  box-shadow: 0 6px 12px rgba(92, 38, 140, .08);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+
+/* cards, step bar, price bar: white glass */
+body:has(.appnav) .card,
+body:has(.appnav) .stepbar,
+body:has(.appnav) .infobar,
+body:has(.appnav) .fin-stat {
+  background: var(--c-surface-glass); border: 0; border-radius: var(--r-xl); box-shadow: var(--shadow-glass);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+body:has(.appnav) .fin-stat.on { box-shadow: var(--shadow-glass), 0 0 0 2px var(--c-primary); }
+body:has(.appnav) .stepbar span { border-radius: 999px; }
+body:has(.appnav) .card > header { white-space: nowrap; gap: var(--s3); }
+body:has(.appnav) .card > header small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* tables: rounded grey header inside the glass card */
+body:has(.appnav) table.items th { background: var(--c-container); }
+body:has(.appnav) .card > table.items:first-child tr:first-child th:first-child { border-top-left-radius: var(--r-xl); }
+body:has(.appnav) .card > table.items:first-child tr:first-child th:last-child { border-top-right-radius: var(--r-xl); }
+body:has(.appnav) table.items td { background: transparent; }
+
+/* buttons: pills; main action = purple → magenta gradient */
+body:has(.appnav) .btn { border-radius: 999px; }
+body:has(.appnav) .btn:not(.ghost):not(.danger):not(:disabled),
+body:has(.appnav) .btn.gold:not(:disabled) { background: var(--g-primary); color: #fff; box-shadow: 0 6px 8px rgba(92, 38, 140, .12); }
+body:has(.appnav) .btn.ghost { background: rgba(255, 255, 255, .6); border-color: var(--c-border-strong); }
+body:has(.appnav) .btn.danger { background: rgba(255, 255, 255, .6); }
+body:has(.appnav) .btn:disabled { background: var(--c-container); color: var(--c-border-strong); box-shadow: none; }
+body:has(.appnav) .chip { border-radius: 999px; padding: 8px 16px; background: #fff; }
+body:has(.appnav) .chip.on { background: var(--c-primary-container); border-color: var(--c-primary); color: var(--c-accent); }
+body:has(.appnav) input.in, body:has(.appnav) select.in, body:has(.appnav) textarea.in { border-radius: var(--r-md); background-color: rgba(255, 255, 255, .85); }
+body:has(.appnav) .total-card { background: var(--g-primary); border-radius: var(--r-xl); box-shadow: 0 12px 16px rgba(92, 38, 140, .12); }
+body:has(.appnav) .karat { background: var(--c-primary); color: #fff; }
+body:has(.appnav) .demo-bar, body:has(.appnav) .acuan-opt, body:has(.appnav) .air-saved, body:has(.appnav) .fin-person { border-radius: var(--r-lg); }
+
+/* ---- check cards: 2 × 2, every card = title · dark panel (same height) · controls ---- */
+body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+@media (min-width: 1800px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr; } }
+body:has(.appnav) .grid4 > .card > .body { gap: 0; }
+body:has(.appnav) .grid4 > .card > .body > .panel,
+body:has(.appnav) .grid4 .air-live,
+body:has(.appnav) .grid4 .devxrf-card {
+  height: 240px; min-height: 240px; border-radius: var(--r-xl); box-sizing: border-box;
+}
+body:has(.appnav) .grid4 .devxrf-card { overflow-y: auto; }
+body:has(.appnav) .grid4 .devxrf .lbl { display: none; }
+body:has(.appnav) .grid4 .air-live { justify-content: center; }
+body:has(.appnav) .grid4 .chips.photo-src .chip { padding: 6px 14px; font-size: 13px; }
+body:has(.appnav) .grid4 .xrf-pdf-opt { margin-top: var(--s3); }
+body:has(.appnav) .grid4 .card .body > .row { gap: var(--s2); }
+body:has(.appnav) .grid4 .devxrf { margin-top: 0; }
+/* the navigation rail is rendered inside the app bar: a backdrop-filter there would trap the fixed rail */
+body:has(.appnav) .topbar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(255, 255, 255, .92); }
+html:has(.appnav) { background: linear-gradient(135.8deg, #e2d8f7 8.7%, #f1e5f6 39.1%, #f7dfea 60.9%, #dadef8 81.2%) fixed, var(--c-page); min-height: 100%; }
+body:has(.appnav) { min-height: 100vh; }
+
+/* =====================================================================
+   Staff pages: same floating glass app bar as the customer tablet, and the
+   navigation as a floating menu at the bottom (no side rail).
+   ===================================================================== */
+body:has(.appnav) .topbar {
+  position: sticky; top: var(--s3); z-index: 32;
+  margin: var(--s5) var(--s6) 0; padding: 0 20px; min-height: 72px;
+  display: grid; grid-template-columns: auto auto 1fr auto; column-gap: var(--s5); align-items: center;
+  background: rgba(58, 27, 71, .84); color: #fff;
+  border: 1px solid rgba(255, 255, 255, .2); border-radius: var(--r-xl);
+  box-shadow: 0 6px 12px rgba(92, 38, 140, .12);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+body:has(.appnav) .topbar > * { min-height: 0; }
+body:has(.appnav) .topbar .brand { grid-column: 1; background: transparent; }
+body:has(.appnav) .topbar .where { grid-column: 2; display: flex; flex-direction: row; align-items: baseline; gap: var(--s3); color: #fff; white-space: nowrap; font-size: 14px; line-height: 22px; }
+body:has(.appnav) .topbar .where-counter { color: rgba(255, 255, 255, .82); font-size: 12px;
+  background: no-repeat right center / 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffffffcc'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E"); }
+body:has(.appnav) .topbar .branch-switch { background: rgba(255, 255, 255, .14); color: #fff; border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 14px; }
+body:has(.appnav) .topbar .branch-switch option, body:has(.appnav) .topbar .where-counter option { color: #000; }
+body:has(.appnav) .topbar .step-pill {
+  grid-column: 3; justify-self: center;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  width: 272px; max-width: 100%; height: 40px; padding: 0 var(--s4);
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px;
+  font-size: 14px; color: #fff; white-space: nowrap;
+}
+body:has(.appnav) .topbar .step-pill b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+body:has(.appnav) .topbar .step-pill span { font-variant-numeric: tabular-nums; }
+body:has(.appnav) .topbar .who { grid-column: 4; display: flex; flex-direction: row; align-items: center; gap: var(--s3); color: #fff; }
+body:has(.appnav) .topbar .who b { color: #fff; font-weight: 500; }
+body:has(.appnav) .topbar .icon-btn.on-dark { color: rgba(255, 255, 255, .9); }
+body:has(.appnav) .topbar .pill.bad { background: rgba(253, 236, 239, .92); }
+
+/* floating bottom menu */
+nav.appnav.appnav {
+  position: fixed; z-index: 40; top: auto; bottom: calc(var(--s5) + env(safe-area-inset-bottom)); left: 50%; right: auto;
+  transform: translateX(-50%); width: auto; height: auto; max-width: calc(100vw - 32px);
+  display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 6px;
+  background: rgba(58, 27, 71, .86); border: 1px solid rgba(255, 255, 255, .2); border-radius: 999px;
+  box-shadow: 0 12px 32px -4px rgba(41, 23, 66, .35);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  overflow-x: auto; scrollbar-width: none;
+}
+nav.appnav.appnav .appnav-brand, nav.appnav.appnav .appnav-title { display: none !important; }
+nav.appnav.appnav .appnav-item {
+  flex: none; flex-direction: column; justify-content: center; align-items: center; gap: 2px;
+  width: auto; min-width: 76px; min-height: 0; padding: 8px 14px; border-radius: 999px;
+  color: rgba(255, 255, 255, .72); background: transparent; font-size: 12px; line-height: 16px; font-weight: 500; letter-spacing: 0; text-decoration: none;
+}
+nav.appnav.appnav .appnav-ind { width: auto; height: 24px; background: none !important; color: inherit; }
+nav.appnav.appnav .appnav-ind::after { display: none; }
+nav.appnav.appnav .appnav-item .ms { font-size: 22px; }
+nav.appnav.appnav .appnav-item:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+nav.appnav.appnav .appnav-item.active { background: var(--g-primary); color: #fff; box-shadow: 0 6px 8px rgba(92, 38, 140, .25); }
+nav.appnav.appnav .appnav-item.active .appnav-ind { color: #fff; }
+
+/* content: no rail on the left, room for the menu at the bottom */
+body:has(.appnav) .page.page { padding: var(--s6) var(--s6) calc(120px + env(safe-area-inset-bottom)); }
+body:has(.appnav) .toast { bottom: calc(110px + env(safe-area-inset-bottom)); }
+
+@media (max-width: 900px) {
+  body:has(.appnav) .topbar { margin: var(--s3) var(--s3) 0; grid-template-columns: auto 1fr auto; row-gap: var(--s2); padding: var(--s2) var(--s4); }
+  body:has(.appnav) .topbar .where { grid-column: 2; grid-row: 1; justify-self: start; }
+  body:has(.appnav) .topbar .step-pill { grid-column: 1 / -1; grid-row: 2; width: 100%; margin-bottom: var(--s2); }
+  body:has(.appnav) .topbar .who { grid-column: 3; grid-row: 1; }
+  body:has(.appnav) .topbar .who > b, body:has(.appnav) .topbar .who > .pill { display: none; }
+  body:has(.appnav) .page.page { padding: var(--s4) var(--s4) calc(110px + env(safe-area-inset-bottom)); }
+  nav.appnav.appnav .appnav-item { min-width: 64px; padding: 8px 10px; font-size: 11px; }
+}
+@media (max-width: 900px) {
+  body:has(.appnav) .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
+  body:has(.appnav) .topbar .where { min-width: 0; overflow: hidden; }
+  body:has(.appnav) .topbar .where-branch { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+}
+@media (max-width: 600px) {
+  body:has(.appnav) .topbar .brand img { width: 120px; height: 26px; }
+  body:has(.appnav) .topbar .where-branch { display: none; }
+}
