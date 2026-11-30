@@ -31,7 +31,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
-            <!-- QR pemasangan: rajaemas-pelanggan://setup?link=https://server/tablet/<token> -->
+            <!-- Ganti server lewat link: rajaemas-pelanggan://setup?server=https://server -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -55,7 +55,5 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Kamera hanya untuk memindai QR pemasangan -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
 </manifest>

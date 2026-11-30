@@ -10,49 +10,32 @@
   <main class="wrap">
     <img class="logo" src="logo.png" alt="Raja Emas Indonesia" />
 
-    <!-- Tablet sudah dipasang: buka counter-nya setelah hitung mundur singkat -->
+    <!-- Membuka server: layar pelanggan counter, atau layar masuk petugas bila belum dipasang -->
     <section id="launch" hidden>
-      <h1>Membuka layar pelanggan…</h1>
+      <h1>Membuka Raja Emas…</h1>
       <p class="muted" id="launch-host"></p>
       <div class="count" id="count">3</div>
       <div class="actions">
         <button class="btn gold" id="go-now">Buka sekarang</button>
-        <button class="btn ghost" id="change">Ganti counter</button>
+        <button class="btn ghost" id="change">Ganti server</button>
       </div>
     </section>
 
-    <!-- Belum dipasang: pindai QR atau tempel link -->
+    <!-- Alamat server (hanya bila memakai server selain bawaan) -->
     <section id="setup" hidden>
-      <h1>Pasang tablet pelanggan</h1>
-      <p class="muted">
-        Di laptop admin buka <b>Pengaturan</b> → baris counter → <b>QR tablet pelanggan</b>, lalu pindai QR-nya di sini.
-      </p>
-
-      <div class="scanner" id="scanner" hidden>
-        <video id="video" playsinline muted></video>
-        <div class="frame"></div>
-        <canvas id="canvas" hidden></canvas>
-      </div>
-
-      <div class="actions">
-        <button class="btn gold" id="scan">Pindai QR</button>
-        <button class="btn ghost" id="stop-scan" hidden>Batal</button>
-      </div>
-
-      <details class="manual" id="manual">
-        <summary>Atau tempel link tablet pelanggan</summary>
-        <form id="form">
-          <input id="link" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
-                 placeholder="https://server-anda/tablet/abc123…" />
+      <h1>Alamat server</h1>
+      <p class="muted">Biarkan alamat bawaan kecuali tim IT meminta alamat lain.</p>
+      <form id="form">
+        <input id="server" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <div class="actions">
           <button class="btn gold" type="submit">Simpan &amp; buka</button>
-        </form>
-      </details>
-
+          <button class="btn ghost" type="button" id="reset">Pakai alamat bawaan</button>
+        </div>
+      </form>
       <p class="err" id="err" role="alert"></p>
     </section>
   </main>
 
-  <script src="jsQR.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

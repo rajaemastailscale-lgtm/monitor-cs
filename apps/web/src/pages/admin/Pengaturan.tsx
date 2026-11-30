@@ -70,7 +70,6 @@ export default function Pengaturan() {
   const [counterNama, setCounterNama] = useState('');
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
-  const [custQr, setCustQr] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
   const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '' });
   const [edgeXrf, setEdgeXrf] = useState('usb');
@@ -309,18 +308,7 @@ export default function Pengaturan() {
                       >
                         Salin link
                       </button>
-                      <button className="btn ghost sm" onClick={() => setCustQr(custQr === c.id ? null : c.id)}>
-                        {custQr === c.id ? 'Tutup QR' : 'QR tablet pelanggan'}
-                      </button>
                     </div>
-                    {custQr === c.id && (
-                      <div style={{ marginTop: 8 }}>
-                        <Qr value={`${location.origin}/tablet/${c.displayToken}`} size={170} />
-                        <div className="muted" style={{ fontSize: 11, maxWidth: 220 }}>
-                          Pindai dari aplikasi <b>Raja Emas Pelanggan</b> di tablet pelanggan (tombol <b>Pindai QR</b>).
-                        </div>
-                      </div>
-                    )}
                   </td>
                   <td style={{ fontSize: 13 }}>
                     {showToken === c.id ? (

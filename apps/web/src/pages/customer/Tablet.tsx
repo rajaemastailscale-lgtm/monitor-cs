@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   ASAL_EMAS_OPTIONS,
   BANK_OPTIONS,
@@ -35,6 +35,26 @@ export default function Tablet() {
   useEffect(() => {
     if (token) localStorage.setItem(TABLET_KEY, token);
   }, [token]);
+  // Counter dihapus / token diganti → kembali ke layar masuk petugas untuk memasang ulang.
+  const nav = useNavigate();
+  const [where, setWhere] = useState<{ counter: string; branch: string } | null>(null);
+  useEffect(() => {
+    if (!token) return;
+    fetch(`/api/display/${encodeURIComponent(token)}/info`)
+      .then(async (r) => {
+        if (r.status === 404) {
+          localStorage.removeItem(TABLET_KEY);
+          nav('/tablet?alasan=tidak-dikenal', { replace: true });
+        } else if (r.ok) setWhere(await r.json());
+      })
+      .catch(() => {});
+  }, [token, nav]);
+  // Tahan logo 3 detik di layar sambutan → layar masuk petugas (ganti counter; butuh login CS).
+  const hold = useRef<number | undefined>(undefined);
+  const holdStart = () => {
+    hold.current = window.setTimeout(() => nav('/tablet'), 3000);
+  };
+  const holdEnd = () => clearTimeout(hold.current);
   const live = useCounterLive(`/ws/display?token=${encodeURIComponent(token)}`);
   const tx = live.tx;
   const [toast, showToast] = useToast();
@@ -45,12 +65,28 @@ export default function Tablet() {
       <div className="display">
         <div className="idle">
           <div style={{ padding: 24 }}>
-            <img className="logo" src={LOGO_URL} alt="Raja Emas Indonesia" />
+            <img
+              className="logo"
+              src={LOGO_URL}
+              alt="Raja Emas Indonesia"
+              draggable={false}
+              onPointerDown={holdStart}
+              onPointerUp={holdEnd}
+              onPointerLeave={holdEnd}
+              onPointerCancel={holdEnd}
+              onContextMenu={(e) => e.preventDefault()}
+              style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
+            />
             <h1 style={{ fontSize: 36 }}>Selamat datang di Raja Emas</h1>
             <p style={{ color: 'var(--gold-2)' }}>
               {live.ready ? 'Petugas akan memulai pemeriksaan emas Anda.' : 'Menghubungkan…'}
             </p>
           </div>
+          {where && (
+            <div className="tablet-where">
+              {where.branch} · {where.counter}
+            </div>
+          )}
         </div>
       </div>
     );

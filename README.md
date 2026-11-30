@@ -58,6 +58,29 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 Sesi petugas berlaku 12 jam. Data dibatasi per cabang: petugas hanya melihat counter dan
 transaksi cabangnya sendiri.
 
+### Cabang Raja Emas (impor massal)
+
+Daftar 132 outlet dari [rajaemasindonesia.co.id](https://rajaemasindonesia.co.id/#lokasi) ada di
+`apps/server/data/cabang-rajaemas.json`. Isinya: kode singkatan, nama, alamat, HP, jam buka, dan
+wilayah harga. Wilayah harga ditentukan dari kota di nama outlet (Jawa / Sumatera-Bali / Lombok /
+Kalimantan-Sulawesi-Timur / Batam).
+
+```bash
+npm -w apps/server run seed:cabang -- --out=../../akun-admin-cabang.csv            # 3 counter per cabang
+npm -w apps/server run seed:cabang -- --dry-run                                     # uji tanpa menyimpan
+```
+
+Untuk setiap cabang yang **belum ada** (dicocokkan dari kodenya), skrip membuat:
+- data cabang beserta wilayah harganya
+- **Counter 1–3**
+- akun admin cabang `admin.<kode>` (mis. `admin.kelapa-gading`) dengan PIN 6 digit acak
+
+Cabang yang sudah ada dilewati, jadi skrip aman dijalankan ulang, misalnya setelah outlet baru
+ditambahkan ke JSON. PIN akun baru hanya ditulis ke file CSV. File itu tidak pernah ditimpa dan
+diabaikan git (`akun-*.csv`). Bagikan PIN ke admin cabang masing-masing, lalu hapus atau simpan file
+itu di tempat aman. Akun CS dibuat admin cabang di *Pengaturan*, atau masuk otomatis dari sinkron
+CRM setelah cabang ditautkan ke outlet CRM.
+
 ## 3. Arsitektur
 
 ```mermaid
@@ -442,9 +465,20 @@ Di laptop (macOS/Windows/Linux) untuk uji: `cd apps/agent && npm install && npm 
 
 ### Tablet pelanggan
 
-Buka `https://<web>/tablet/<display_token>` di tablet meja CS (link ada di *Pengaturan*), lalu
-jadikan mode kios/layar penuh. Setelah dibuka sekali, membuka `/` di tablet itu selalu kembali
-ke counternya.
+Tablet dipasang dengan **login petugas**, bukan dengan link per counter:
+
+1. Di tablet, buka aplikasi **Raja Emas Pelanggan** ([apps/customer-android](apps/customer-android/README.md))
+   atau `https://<web>/tablet` di browser.
+2. CS masuk dengan username/email dan PIN-nya, lalu memilih counter di cabangnya.
+3. Tablet menyimpan counter itu dan langsung membuka layar pelanggan. **Sesi petugas tidak disimpan**
+   di tablet, jadi pelanggan tidak bisa membuka halaman petugas dari tablet. Setiap pemasangan
+   dicatat di audit log (`tablet.pair`).
+
+**Ganti counter:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi dan memilih
+counter. Bila counter dihapus, tablet otomatis kembali ke layar masuk.
+
+Link `https://<web>/tablet/<display_token>` di *Pengaturan* tetap berfungsi, misalnya untuk dibuka di
+laptop.
 
 ## 9. Tablet edge Android (multi-kamera)
 

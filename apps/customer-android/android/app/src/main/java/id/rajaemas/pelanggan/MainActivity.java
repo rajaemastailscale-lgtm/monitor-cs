@@ -20,8 +20,8 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Tablet pelanggan di counter: membuka layar https://server/tablet/token (halaman pembuka
- * lokal ada di www/index.html). Mode kios: layar selalu menyala, layar penuh, tombol Back
+ * Tablet pelanggan di counter: membuka server Raja Emas (halaman pembuka lokal di www/index.html);
+ * di server, CS login di tablet lalu memilih counter. Mode kios: layar selalu menyala, layar penuh, tombol Back
  * tidak menutup aplikasi, dan terkunci (lock task) bila tablet diset sebagai device owner.
  */
 public class MainActivity extends BridgeActivity {
@@ -65,15 +65,15 @@ public class MainActivity extends BridgeActivity {
         if (hasFocus) hideSystemBars();
     }
 
-    /** rajaemas-pelanggan://setup?link=… → buka halaman pembuka lokal dengan link itu. */
+    /** rajaemas-pelanggan://setup?server=… → buka halaman pembuka lokal dengan alamat server itu. */
     private void handleSetupIntent(Intent intent) {
         if (intent == null) return;
         Uri data = intent.getData();
         if (data == null || !"rajaemas-pelanggan".equals(data.getScheme())) return;
-        String link = data.getQueryParameter("link");
-        final String target = LOCAL_START + "index.html?" + (link == null
+        String srv = data.getQueryParameter("server");
+        final String target = LOCAL_START + "index.html?" + (srv == null
                 ? "ubah=1"
-                : "setup=" + URLEncoder.encode(link, StandardCharsets.UTF_8));
+                : "server=" + URLEncoder.encode(srv, StandardCharsets.UTF_8));
         if (getBridge() == null) return;
         final WebView wv = getBridge().getWebView();
         wv.post(() -> wv.loadUrl(target));

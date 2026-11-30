@@ -10,3 +10,4 @@ apps/agent/sim-export
 apps/agent/release/
 backups/
 design/*.zip
+akun-*.csv

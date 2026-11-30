@@ -55,7 +55,7 @@ app.get('/api/health', async () => ({ ok: true }));
 // The start page differs: staff open /admin; a customer tablet opens its own /tablet/<token>.
 app.get('/api/manifest.webmanifest', async (req, reply) => {
   const start = String((req.query as { start?: string }).start ?? '');
-  const tablet = /^\/tablet\/[A-Za-z0-9_-]{8,64}$/.test(start);
+  const tablet = /^\/tablet(\/[A-Za-z0-9_-]{8,64})?$/.test(start);
   const icons = [
     { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
     { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

@@ -13,13 +13,12 @@
     <p class="muted">Periksa Wi-Fi tablet. Aplikasi akan mencoba lagi otomatis dalam <b id="count">15</b> detik.</p>
     <div class="actions">
       <button class="btn gold" id="retry">Coba lagi</button>
-      <a class="btn ghost" href="index.html?ubah=1">Ganti counter</a>
+      <a class="btn ghost" href="index.html?ubah=1">Ganti server</a>
     </div>
   </main>
   <script>
     (function () {
-      var link = localStorage.getItem('re_customer_link');
-      function retry() { location.replace(link || 'index.html'); }
+      function retry() { location.replace('index.html'); }
       document.getElementById('retry').onclick = retry;
       var n = 15;
       setInterval(function () {

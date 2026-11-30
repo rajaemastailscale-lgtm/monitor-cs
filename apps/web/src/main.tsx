@@ -7,7 +7,7 @@ import './styles.css';
 {
   const link = document.createElement('link');
   link.rel = 'manifest';
-  const start = location.pathname.startsWith('/tablet/') ? location.pathname : '/admin';
+  const start = location.pathname.startsWith('/tablet') ? location.pathname : '/admin';
   link.href = `/api/manifest.webmanifest?start=${encodeURIComponent(start)}`;
   document.head.appendChild(link);
 }
@@ -22,6 +22,7 @@ const Kamera = lazy(() => import('./pages/admin/Kamera'));
 // Customer (no login: tablet uses the counter token in the URL, documents use signed links)
 const Home = lazy(() => import('./pages/customer/Home'));
 const Tablet = lazy(() => import('./pages/customer/Tablet'));
+const TabletMasuk = lazy(() => import('./pages/customer/TabletMasuk'));
 const Laporan = lazy(() => import('./pages/customer/Laporan'));
 const Nota = lazy(() => import('./pages/customer/Nota'));
 const Dokumen = lazy(() => import('./pages/customer/Dokumen'));
@@ -43,6 +44,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/admin/kamera" element={<Kamera />} />
 
           <Route path="/" element={<Home />} />
+          <Route path="/tablet" element={<TabletMasuk />} />
           <Route path="/tablet/:token" element={<Tablet />} />
           <Route path="/tampilan/:token" element={<LegacyTablet />} />
           <Route path="/laporan/:slug" element={<Laporan />} />

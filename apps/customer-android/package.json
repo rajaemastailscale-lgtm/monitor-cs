@@ -2,17 +2,15 @@
   "name": "@rajaemas/customer-android",
   "version": "1.0.0",
   "private": true,
-  "description": "Aplikasi Android tablet pelanggan (Capacitor) — membuka layar /tablet/<token> dalam mode kios",
+  "description": "Aplikasi Android tablet pelanggan (Capacitor) \u2014 CS login di tablet lalu memilih counter; layar pelanggan dalam mode kios",
   "scripts": {
-    "prepare": "node -e \"require('fs').copyFileSync('node_modules/jsqr/dist/jsQR.js','www/jsQR.js')\"",
-    "sync": "npm run prepare && cap sync android",
-    "build:debug": "npm run prepare && cap sync android && cd android && ./gradlew :app:assembleDebug",
-    "build:release": "npm run prepare && cap sync android && cd android && ./gradlew :app:assembleRelease"
+    "sync": "cap sync android",
+    "build:debug": "cap sync android && cd android && ./gradlew :app:assembleDebug",
+    "build:release": "cap sync android && cd android && ./gradlew :app:assembleRelease"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
-    "@capacitor/core": "^8.6.3",
-    "jsqr": "^1.4.0"
+    "@capacitor/core": "^8.6.3"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3"

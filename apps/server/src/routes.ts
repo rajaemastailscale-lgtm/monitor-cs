@@ -1037,6 +1037,40 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- Pairing tablet pelanggan lewat login petugas ----------
+  // Tablet pelanggan tidak lagi dipasang dengan link: CS masuk di tablet, memilih counter cabangnya,
+  // lalu tablet menyimpan token tampilan counter itu. Sesi petugas tidak disimpan di tablet.
+  app.get('/api/tablet/counters', async (req) => {
+    const s = staffOf(req);
+    const branch = await one('SELECT nama FROM branches WHERE id = $1', [s.branchId]);
+    const counters = await q('SELECT id, nama, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    return {
+      staff: { nama: s.nama, role: s.role },
+      branch: { nama: branch?.nama ?? '' },
+      counters: counters.map((c) => ({ id: c.id, nama: c.nama, melayani: !!c.active_tx_id })),
+    };
+  });
+
+  app.post('/api/tablet/pair', async (req) => {
+    const s = staffOf(req);
+    const { counterId } = (req.body ?? {}) as { counterId?: string };
+    const c = await one('SELECT c.id, c.nama, c.display_token, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.id = $1 AND c.branch_id = $2', [
+      String(counterId ?? ''),
+      s.branchId,
+    ]);
+    if (!c) throw new HttpError(404, 'Counter tidak ditemukan di cabang Anda');
+    await audit(null, s.nama, 'tablet.pair', { counterId: c.id, counter: c.nama });
+    return { displayToken: c.display_token, counter: c.nama, branch: c.branch_nama };
+  });
+
+  // Tablet memeriksa apakah pasangannya masih berlaku (counter bisa dihapus / token diganti).
+  app.get('/api/display/:token/info', async (req) => {
+    const { token } = req.params as { token: string };
+    const c = await one('SELECT c.nama, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.display_token = $1', [token]);
+    if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
+    return { counter: c.nama, branch: c.branch_nama };
+  });
+
   // ---------- Customer tablet ----------
   app.post('/api/display/:token/survey', async (req) => {
     const { token } = req.params as { token: string };

@@ -1,7 +1,7 @@
 # Raja Emas Pelanggan: aplikasi Android tablet pelanggan
 
 Aplikasi Android (Capacitor) untuk **tablet pelanggan di meja CS**. Aplikasi ini membuka layar
-pelanggan counter (`https://<server>/tablet/<token>`) dalam mode kios. Isi layarnya sama dengan versi
+pelanggan counter dalam mode kios. Isi layarnya sama dengan versi
 browser, dan diambil langsung dari server. Karena itu, perubahan tampilan web langsung ikut tanpa
 memasang ulang APK.
 
@@ -15,20 +15,25 @@ Aplikasi ini berbeda dari **Raja Emas Edge** (`apps/edge-android`):
 
 ## Fitur
 
-- **Pemasangan dengan QR.** Di laptop admin buka **Pengaturan → baris counter → QR tablet pelanggan**,
-  lalu tekan **Pindai QR** di aplikasi. Cara lain: tempel link tablet pelanggan (tombol *Salin link*).
-  Deep link `rajaemas-pelanggan://setup?link=<link tablet>` juga diterima.
-- **Langsung membuka counter.** Setiap kali dibuka, aplikasi menghitung mundur 3 detik lalu membuka
-  counter yang tersimpan. Selama hitung mundur ada tombol **Ganti counter** untuk memasang ulang.
+- **Dipasang dengan login CS, tanpa link per counter.** Aplikasi membuka server Raja Emas
+  (bawaan `https://monitor-cs.rajaemas.cloud`). Tablet yang belum dipasang menampilkan
+  **Pasang tablet pelanggan**: CS masuk dengan akunnya, lalu memilih counter di cabangnya. Tablet
+  menyimpan counter itu, sedangkan sesi petugas tidak disimpan. Cocok untuk banyak cabang: semua
+  tablet memakai APK dan server yang sama.
+- **Ganti counter:** di layar sambutan, tahan logo selama 3 detik, lalu CS masuk lagi.
+  Bila counter dihapus, tablet otomatis kembali ke layar masuk.
+- **Langsung terbuka.** Setiap kali dibuka, aplikasi menghitung mundur 3 detik lalu membuka server.
+  Selama hitung mundur ada tombol **Ganti server**, hanya untuk server selain bawaan (mis. uji).
+  Deep link `rajaemas-pelanggan://setup?server=<alamat>` juga mengganti server.
 - **Mode kios:**
   - Layar selalu menyala.
   - Tampil layar penuh (bilah status dan navigasi disembunyikan).
   - Tombol Back tidak menutup aplikasi.
   - Bisa dijadikan aplikasi *Home*.
-  - Terkunci penuh (*lock task*) bila tablet diset sebagai *device owner*.
+  - Terkunci penuh (*lock task*) bila diizinkan MDM.
 - **Server tidak terjangkau.** Aplikasi menampilkan halaman "Tidak bisa terhubung ke server" dan
   mencoba lagi otomatis setiap 15 detik.
-- Ikon, splash, dan warna memakai logo REI.
+- Tidak butuh izin kamera atau izin lain selain internet.
 
 ## Build
 
@@ -72,13 +77,9 @@ sudah menjalankannya sendiri.
 
 1. Siapkan tablet Android 7 atau lebih baru, sambungkan ke Wi-Fi cabang.
 2. Pasang APK, lalu buka **Raja Emas Pelanggan**.
-3. Tekan **Pindai QR** dan izinkan kamera. Di laptop admin buka **Pengaturan → QR tablet pelanggan**
-   pada baris counter yang benar, lalu arahkan kamera tablet ke QR.
+3. CS masuk dengan username/email dan PIN-nya, lalu pilih counter tempat tablet ini dipasang.
 4. Tablet langsung membuka layar pelanggan counter itu.
 5. Tekan tombol Home → pilih **Raja Emas Pelanggan** → *Selalu*. Tablet akan selalu kembali ke layar pelanggan.
-
-**Ganti counter:** tutup paksa aplikasi lewat *Info aplikasi* (atau nyalakan ulang tablet). Saat hitung
-mundur, tekan **Ganti counter**. Halaman "Tidak bisa terhubung" juga punya tombol yang sama.
 
 ## Mode kios penuh (opsional)
 
@@ -91,9 +92,10 @@ Tanpa MDM, aplikasi tetap berjalan dalam mode kios biasa seperti dijelaskan di a
 
 | Path | Isi |
 |---|---|
-| `www/index.html`, `www/app.js` | Halaman pembuka lokal: pemasangan (pindai QR dengan jsQR, atau tempel link) dan hitung mundur |
+| `www/index.html`, `www/app.js` | Halaman pembuka lokal: hitung mundur, alamat server (bawaan atau lain) |
 | `www/error.html` | Ditampilkan bila server tidak terjangkau (`server.errorPath`) |
 | `capacitor.config.json` | ID aplikasi, `allowNavigation: ["*"]` (link server tetap dibuka di dalam aplikasi), `errorPath` |
-| `android/app/src/main/java/…/MainActivity.java` | Mode kios, deep link pemasangan, lock task |
-| `android/app/src/main/AndroidManifest.xml` | Izin kamera (hanya untuk QR), filter Home, skema `rajaemas-pelanggan://` |
+| `android/app/src/main/java/…/MainActivity.java` | Mode kios, deep link ganti server, lock task |
+| `apps/web/src/pages/customer/TabletMasuk.tsx` (web) | Layar masuk CS & pilih counter (di server) |
+| `android/app/src/main/AndroidManifest.xml` | Filter Home, skema `rajaemas-pelanggan://` |
 | `android/app/src/debug/AndroidManifest.xml` | Izin `http` khusus build debug |

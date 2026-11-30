@@ -1,0 +1,1326 @@
+{
+ "sumber": "https://rajaemasindonesia.co.id/#lokasi",
+ "diambil": "2026-11-30",
+ "cabang": [
+  {
+   "no": 1,
+   "kode": "BATAVIA-PIK",
+   "nama": "RAJA EMAS - JAKARTA UTARA - BATAVIA PIK",
+   "alamat": "Rukan Golf Island Blok C No.36, Pantai Indah Kapuk, Jakarta Utara.",
+   "hp": "0822-9999-5125",
+   "jam": "10.00 - 21.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 2,
+   "kode": "KELAPA-GADING",
+   "nama": "RAJA EMAS - JAKARTA UTARA - KELAPA GADING",
+   "alamat": "LC6 / 38, Jl. Boulevard Bar. Raya No.53, Klp. Gading Bar. Jkt Utara, Daerah Khusus Ibukota Jakarta 14240",
+   "hp": "0822 9999 5041",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 3,
+   "kode": "SUNTER",
+   "nama": "RAJA EMAS - JAKARTA UTARA - SUNTER",
+   "alamat": "Metro Sunter Plaza, Jl. Danau Sunter Utara No.10, RT.10/RW.4, Papanggo, Kec. Tj. Priok, Jkt Utara, Daerah Khusus Ibukota Jakarta 14350",
+   "hp": "0811-1927-9993",
+   "jam": "10.00 - 21.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 4,
+   "kode": "ITC-MANGGA-DUA",
+   "nama": "RAJA EMAS - JAKARTA UTARA - ITC MANGGA DUA",
+   "alamat": "ITC Mangga Dua, Lantai 5 Blok Iris No.23, Jkt Utara, Daerah Khusus Ibukota Jakarta 14430",
+   "hp": "0822 9999 5064",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 5,
+   "kode": "PONDOK-INDAH",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - PONDOK INDAH",
+   "alamat": "Jl. Metro Pondok Indah No.161 Blok Tb27, Pd. Pinang, Kec. Kby. Lama, akarta Selatan, 12310",
+   "hp": "0822 9999 5034",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 6,
+   "kode": "MELAWAI-BLOK-M",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - PLAZA MELAWAI BLOK M",
+   "alamat": "Melawai Plaza, Jl. Melawai Raya.13 18, Blok T No.264 Lantai 1, Melawai, Kec. Kby. Baru, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12160",
+   "hp": "0822 9999 5127",
+   "jam": "10.00 - 19.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 7,
+   "kode": "MELAWAI-BLOK-M-2",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - PLAZA MELAWAI BLOK M 2",
+   "alamat": "Melawai Plaza, Jl. Melawai Raya.13 18, Blok T No.264 Lantai 1, Melawai, Kec. Kby. Baru, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12160",
+   "hp": "0811 1119 9949",
+   "jam": "10.00 - 19.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 8,
+   "kode": "PEJATEN",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - PEJATEN",
+   "alamat": "Jl. Warung Jati Barat, RT.1/RW.5, Jati Padang, Ps. Minggu, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12540",
+   "hp": "+62822 9999 5029",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 9,
+   "kode": "PEJATEN-2",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - PEJATEN 2",
+   "alamat": "Jl. Warung Jati Barat, RT.1/RW.5, Jati Padang, Ps. Minggu, Kota Jakarta Selatan, Daerah Khusus Ibukota Jakarta 12540",
+   "hp": "+6282299996850",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 10,
+   "kode": "AMBASSADOR-KUNINGAN",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - MALL AMBASSADOR KUNINGAN",
+   "alamat": "Mall Ambasador Kuningan - Jakarta Selatan (Lantai Dasar No.56 Patokan dekat dengan Pintu Timur sebelah ATM BCA )",
+   "hp": "0822-9999-5031",
+   "jam": "10.00 - 21.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 11,
+   "kode": "KALIBATA-CITY",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - MALL KALIBATA CITY",
+   "alamat": "Mal Kalibata City Square lantai dasar No. 1160 (Disebelah Gramedia)",
+   "hp": "0811-1928-9994",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 12,
+   "kode": "FX-SUDIRMAN",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - MALL FX SUDIRMAN",
+   "alamat": "Mall FX Sudirman, Lt.F4 No.19, Jakarta Pusat",
+   "hp": "0822-9999-6027",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 13,
+   "kode": "BLOK-M-SQUARE",
+   "nama": "RAJA EMAS - JAKARTA SELATAN - BLOK M SQUARE",
+   "alamat": "Blok M Square Lantai UG Blok A No.103 (Patokannya sebelah kartika gold)",
+   "hp": "0822 9999 6153",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 14,
+   "kode": "PETOJO",
+   "nama": "RAJA EMAS - JAKARTA PUSAT - PETOJO",
+   "alamat": "Jl. Petojo Melintang No.26A, Petojo Sel., Kecamatan Gambir, Kota Jakarta Pusat, Daerah Khusus Ibukota Jakarta 10160",
+   "hp": "0822-9999-6182",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 15,
+   "kode": "CIKINI",
+   "nama": "RAJA EMAS - JAKARTA PUSAT - CIKINI",
+   "alamat": "Cikini Gold Center Lt. UG.17, Jl. Pegangsaan Timur No.1, RT.1/RW.1, Menteng, Jakarta 10310",
+   "hp": "0821-9999-9696",
+   "jam": "09.00 - 17.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 16,
+   "kode": "CIKINI-2",
+   "nama": "RAJA EMAS - JAKARTA PUSAT - CIKINI 2",
+   "alamat": "Cikini Gold Center Lantai GF 25-26, Jl. Pegangsaan Timur No.1, RT.1/RW.1, Kota Jakarta Pusat, Daerah Khusus Ibukota Jakarta 10310",
+   "hp": "0822-9999-4248",
+   "jam": "09.00 - 17.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 17,
+   "kode": "CENGKARENG",
+   "nama": "RAJA EMAS - JAKARTA BARAT - CENGKARENG",
+   "alamat": "Ruko Sedayu Square, Jalan Kamal Raya Outer Ring Road No.H08, Cengkareng Bar., Kecamatan Cengkareng, Kota Jakarta Barat, Daerah Khusus Ibukota Jakarta 11730",
+   "hp": "0822-9999-7763",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 18,
+   "kode": "CIPUTRA-GROGOL",
+   "nama": "RAJA EMAS - JAKARTA BARAT - MALL CIPUTRA GROGOL",
+   "alamat": "Mall Ciputra, Lantai 1 No.42, Jl. Letjen S. Parman, RT.11/RW.1, Tj. Duren Utara, Kec. Grogol petamburan, Kota Jakarta Barat, DKI Jakarta",
+   "hp": "0822-9999-5032",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 19,
+   "kode": "PGC",
+   "nama": "RAJA EMAS - JAKARTA TIMUR - PGC",
+   "alamat": "Mall PGC Cililitan, Lantai 2 Zona Biru No. 02 NM (Dekat Layanan Terpadu), Jl. Mayjen Sutoyo, Cililitan, Kec. Kramat Jati, Jakarta Timur, Daerah Khusus Ibukota Jakarta, 13640 0811-1927-9995",
+   "hp": "",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 20,
+   "kode": "DEPOK-ITC",
+   "nama": "RAJA EMAS - DEPOK - ITC DEPOK",
+   "alamat": "ITC Depok, Samping Terminal Terpadu Gedoran Depok, LT.dasar Blok C5, Jl. Margonda No.56, Depok, Kec. Pancoran Mas, Kota Depok, Jawa Barat 16431",
+   "hp": "0822-9999-4206",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 21,
+   "kode": "DEPOK-CINERE",
+   "nama": "RAJA EMAS - DEPOK - MALL CINERE",
+   "alamat": "Mal Cinere, Lantai 1 unit 34 A, Jl. Cinere Raya No.1, Pangkalan Jati, Kec. Cinere, Kota Depok, Jawa Barat 16514",
+   "hp": "0822-9999-5062",
+   "jam": "10.00 - 21.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 22,
+   "kode": "DEPOK-SAWANGAN",
+   "nama": "RAJA EMAS - DEPOK - SAWANGAN",
+   "alamat": "Jl. Nusantara Raya No.20, Depok Jaya, Kec.Pancoran Mas (di Depan Toko timbul jaya Nusantara furniture)",
+   "hp": "0811-1119-9013",
+   "jam": "09.00 - 19.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 23,
+   "kode": "BEKASI-MEGA",
+   "nama": "RAJA EMAS - BEKASI - MEGA BEKASI HYPERMALL",
+   "alamat": "Mega Bekasi Hypermall,Lt.UG.133, Jl. Ahmad Yani No.1, RT.004/RW.001, Marga Jaya, Kota Bks, Jawa Barat 17141",
+   "hp": "0822-9999-3167",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 24,
+   "kode": "BEKASI-HARAPAN-INDAH",
+   "nama": "RAJA EMAS - BEKASI - HARAPAN INDAH",
+   "alamat": "Ruko Commersial Park, Jl Raya Harapan Indah, Pejuang, Kec Medan Satria, Kota Bekasi.",
+   "hp": "0822-9999-6831",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 25,
+   "kode": "BEKASI-JATIBENING",
+   "nama": "RAJA EMAS - BEKASI - JATIBENING",
+   "alamat": "Jl. Caman Raya Gg. Bersama No.45, RT.007/RW.001, Jatibening, Kec. Pd. Gede, Kota Bks, Jawa Barat 17412",
+   "hp": "0811-1464-8528",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 26,
+   "kode": "BEKASI-CIBUBUR",
+   "nama": "RAJA EMAS - BEKASI - CIBUBUR",
+   "alamat": "Plasa Cibubur Lt.1 No.19., Jl. Transyogi, RT.001/RW.003, Jatikarya, Kec. Jatisampurna, Kota Bks, Jawa Barat 17435",
+   "hp": "0822-9999-5026",
+   "jam": "10.00 - 21.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 27,
+   "kode": "CIBUBUR-LAPANGAN-TEMBAK",
+   "nama": "RAJA EMAS - CIBUBUR - LAPANGAN TEMBAK",
+   "alamat": "Jl. Lap. Tembak, RT.2/RW.5, Cibubur, Kec. Ciracas, Kota Jakarta Timur, Daerah Khusus Ibukota Jakarta 13720",
+   "hp": "081114648503",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 28,
+   "kode": "AEON-DELTAMAS",
+   "nama": "RAJA EMAS - KABUPATEN BEKASI - AEON MALL DELTAMAS CIKARANG",
+   "alamat": "AEON Mall Deltamas, Jl. Ganesha Boulevard No.123 B Lantai 1, Hegarmukti, Kec. Cikarang Pusat, Kabupaten Bekasi, Jawa Barat 17530",
+   "hp": "0811-1928-9991",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 29,
+   "kode": "GRAND-WISATA",
+   "nama": "RAJA EMAS - KABUPATEN BEKASI - GRAND WISATA BEKASI",
+   "alamat": "Ruko Rivertown Boulevard, Jl. Grand Wisata No.16 Blok BA02, Lambangsari, Kec. Tambun Sel., Kabupaten Bekasi, Jawa Barat 17510",
+   "hp": "0822-9999-6184",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 30,
+   "kode": "KARAWANG",
+   "nama": "RAJA EMAS - KARAWANG",
+   "alamat": "KCP Mall Karawang – Lantai GF No. A6 (Masuk dari Lobby Timur, di depan Optik Melawai)",
+   "hp": "0822-9999-6147",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 31,
+   "kode": "TGR-AEROPOLIS",
+   "nama": "RAJA EMAS - TANGERANG - AEROPOLIS",
+   "alamat": "ruko apartemen, Aeropolis Commercial Park 2 A2. GT.06, Jl. Aeropolis, RT.004/RW.008, Neglasari, Kec. Neglasari, Kota Tangerang, Banten 15129",
+   "hp": "0822-9999-6124",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 32,
+   "kode": "TGR-TANGCITY",
+   "nama": "RAJA EMAS - TANGERANG - TANGCITY MALL",
+   "alamat": "Tangcity Mall, Jl. Jenderal Sudirman.1 Lantai LG D-09, Cikokol, Kec. Tangerang, Banten 15117",
+   "hp": "0822-9999-4127",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 33,
+   "kode": "TGR-TANGCITY-2",
+   "nama": "RAJA EMAS - TANGERANG - TANGCITY 2",
+   "alamat": "Tangcity Mall, Ruko Business Park E38, (patokannya dekat dengan indomaret tangcity)",
+   "hp": "0822 9999 6157",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 34,
+   "kode": "TGR-PASAR-LAMA",
+   "nama": "RAJA EMAS - PASAR LAMA TANGERANG KOTA",
+   "alamat": "Jl. Kisamaun, Sukasari, Tangerang, Kota Tangerang, Banten 15118",
+   "hp": "0811-1119-9012",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 35,
+   "kode": "TGR-CIKOKOL",
+   "nama": "RAJA EMAS - TANGERANG - CIKOKOL",
+   "alamat": "Jl. MH. Thamrin Ruko 8F, Panunggangan, Pinang, Kota Tangerang 15143",
+   "hp": "0811-1118-2101",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 36,
+   "kode": "TGR-CILEDUG",
+   "nama": "RAJA EMAS - TANGERANG - CILEDUG",
+   "alamat": "Jl. Raden Patah No.8A, RT.001/RW.004, Sudimara Bar., Kec. Ciledug, Kota Tangerang, Banten 15151",
+   "hp": "0811-1119-9987",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 37,
+   "kode": "TANGSEL-ITC-BSD",
+   "nama": "RAJA EMAS - TANGERANG SELATAN - MALL ITC BSD",
+   "alamat": "Mall ITC BSD Tangsel, Jl. Pahlawan Seribu No.12 LT. Dasar Blok C3 No.3A-5, Lengkong Wetan, Kec. Serpong, tangerang, Banten 15310",
+   "hp": "0822-9999-3248",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 38,
+   "kode": "TANGSEL-GADING-SERPONG",
+   "nama": "RAJA EMAS - TANGERANG SELATAN - GADING SERPONG",
+   "alamat": "Jl. Raya Kelapa Gading Utara, Ruko Fluoride, No.75, Gading Serpong, Tangerang",
+   "hp": "0822 9999 5074",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 39,
+   "kode": "TANGSEL-BINTARO",
+   "nama": "RAJA EMAS - TANGERANG SELATAN - PASAR MODERN BINTARO JAYA",
+   "alamat": "Pasar Modern Bintaro Jaya, Pd. Jaya, Kec. Pd. Aren, Kota Tangerang Selatan, Banten 15220",
+   "hp": "0822-9999-5039",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 40,
+   "kode": "TANGSEL-PAMULANG",
+   "nama": "RAJA EMAS - TANGERANG SELATAN - PAMULANG",
+   "alamat": "Jl.Pajajaran No.9 pamulang, Kota Tangerang Selatan, Banten",
+   "hp": "082299996083",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 41,
+   "kode": "SERANG",
+   "nama": "RAJA EMAS - SERANG",
+   "alamat": "Jl. Mayor Safei No.13, Kotabaru, Kec. Serang, Kota Serang, Banten 42112 (Patokan depan rumah tahanan klas 2B serang) Hp & Whtasapp : 0821 1365 474",
+   "hp": "",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 42,
+   "kode": "BOGOR-CILEUNGSI",
+   "nama": "RAJA EMAS - BOGOR - CILEUNGSI",
+   "alamat": "Jl. Raya Narogong No.1, Cileungsi Kidul, Kec. Cileungsi, Kabupaten Bogor, Jawa Barat 16820 Hp & Whtasapp : 0811-1464-8501",
+   "hp": "",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 43,
+   "kode": "CIBINONG",
+   "nama": "RAJA EMAS - CIBINONG",
+   "alamat": "Jl Raya Bogor No. 320 KM 45, Cibinong, Kec Cibinong, Kab Bogor, Jawa Barat",
+   "hp": "0822 9999 6835",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 44,
+   "kode": "BOGOR",
+   "nama": "RAJA EMAS - BOGOR",
+   "alamat": "Pasar Kebon Kembang, Blok F Trade Center Pasar Kebon Kembang Lantai Dasar No.194, Paledang, Bogor Tengah, Kota Bogor, Jawa Barat 16122",
+   "hp": "0822 9999 5076",
+   "jam": "09.00 - 17.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 45,
+   "kode": "BOGOR-CITEUREUP",
+   "nama": "RAJA EMAS - BOGOR - CITEUREUP",
+   "alamat": "Jl. Raya Mayor Oking Jaya Atmaja, Puspanegara, Kec. Citeureup, Kabupaten Bogor, Jawa Barat 16810",
+   "hp": "0811-1464-8499",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 46,
+   "kode": "BOGOR-CISARUA",
+   "nama": "RAJA EMAS - BOGOR - CISARUA",
+   "alamat": "Jl Raya puncak No 128, Cisarua, Bogor, Jawa Barat. (Patokan Depan Hotel Royal Safari Garden",
+   "hp": "0822 9999 7039",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 47,
+   "kode": "BOGOR-SURYA-KENCANA",
+   "nama": "RAJA EMAS - BOGOR - SURYA KENCANA",
+   "alamat": "Jl.Suryakencana, RT.01/RW.05, Gudang, Kecamatan Bogor Tengah, Kota Bogor, Jawa Barat 16131",
+   "hp": "0822-9999-5071",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 48,
+   "kode": "BOGOR-DRAMAGA",
+   "nama": "RAJA EMAS - BOGOR - DRAMAGA",
+   "alamat": "Jl. Raya Cibanteng, Cihideung Ilir, Kec. Ciampea, Kabupaten Bogor, Jawa Barat 16620",
+   "hp": "0822-9999-7041",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 49,
+   "kode": "CIANJUR",
+   "nama": "RAJA EMAS - CIANJUR",
+   "alamat": "Jl. HOS Cokro Aminoto No.176, Muka, Kec. Cianjur, Kabupaten Cianjur, Jawa Barat 43214",
+   "hp": "0822-9999-7062",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 50,
+   "kode": "CIKAMPEK",
+   "nama": "RAJA EMAS - CIKAMPEK",
+   "alamat": "Jl. Ahmad Yani, Cikampek Sel, Cikampek, Karawang (Patokan Bank BNI)",
+   "hp": "0811-1119-9901",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 51,
+   "kode": "BDG-KOPO",
+   "nama": "RAJA EMAS - BANDUNG-KOPO",
+   "alamat": "Jl. Raya Kopo No.632, Babakan Ciparay, Kec. Babakan Ciparay, Kota Bandung, Jawa Barat 40225",
+   "hp": "0822 9999 5042",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 52,
+   "kode": "BDG-SUKAJADI",
+   "nama": "RAJA EMAS - BANDUNG-SUKAJADI",
+   "alamat": "Jl. Sukajadi No.158, Cipedes, Kel. Pasteur, Kec. Sukajadi, Kota Bandung, Jawa Barat 40162",
+   "hp": "0822-9999-7764",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 53,
+   "kode": "BDG-OTISTA",
+   "nama": "RAJA EMAS - BANDUNG-OTISTA",
+   "alamat": "Jl. Otto Iskandar Dinata No.313, Balonggede, Kec. Regol, Kota Bandung, Jawa Barat 40251",
+   "hp": "0822-9999-5075",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 54,
+   "kode": "BDG-PASKAL",
+   "nama": "RAJA EMAS - BANDUNG-PASKAL",
+   "alamat": "Jl. Kebon Jati, Kebon Jeruk, Andir, Kota Bandung, Jawa Barat 40181",
+   "hp": "0811-1464-8525",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 55,
+   "kode": "BDG-PASTEUR",
+   "nama": "RAJA EMAS - BANDUNG-PASTEUR",
+   "alamat": "Jl. Dr. Djunjunan No.234, Husen Sastranegara, Kec. Cicendo, Kota Bandung, Jawa Barat 40174",
+   "hp": "0811-1464-8510",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 56,
+   "kode": "BDG-BOJONGSOANG",
+   "nama": "RAJA EMAS - BANDUNG-BONJONGSOANG",
+   "alamat": "Jl. Raya Bojongsoang No.90 A, Bojongsoang, Kabupaten Bandung, Jawa Barat 40287",
+   "hp": "0811-1464-8514",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 57,
+   "kode": "CIMAHI",
+   "nama": "RAJA EMAS - JAWA BARAT - CIMAHI",
+   "alamat": "Jl. Jend. H. Amir Machmud, Karangmekar, Kec. Cimahi Tengah, Kota Cimahi, Jawa Barat 40523",
+   "hp": "0811-1119-9973",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 58,
+   "kode": "GARUT",
+   "nama": "RAJA EMAS - JAWA BARAT - GARUT",
+   "alamat": "Jl.Ciledug No.36, Regol, Garut Kota,Kab.Garut (Patokannya sebrang Mie Bakso Parahyangan Garut)",
+   "hp": "0811-1119-9942",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 59,
+   "kode": "TASIKMALAYA",
+   "nama": "RAJA EMAS - JAWA BARAT - TASIKMALAYA",
+   "alamat": "Jl. Pasar Wetan No.35, Argasari, Cihideung, Kota Tasikmalaya Jawa Barat (Sebrang TB Pelita)",
+   "hp": "0811-1119-9923",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 60,
+   "kode": "SUKABUMI",
+   "nama": "RAJA EMAS - JAWA BARAT - SUKABUMI",
+   "alamat": "Jl. A. Yani, Gunungparang, Kec. Cikole, Kota Sukabumi, Jawa Barat 43111",
+   "hp": "0811-1119-9792",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 61,
+   "kode": "SUBANG",
+   "nama": "RAJA EMAS - JAWA BARAT - SUBANG",
+   "alamat": "Jl. Letjen Suprapto No.40, Cigadung, Kec. Subang, Kabupaten Subang, Jawa Barat 41211",
+   "hp": "0811-1119-9904",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 62,
+   "kode": "CIREBON",
+   "nama": "RAJA EMAS - JAWA BARAT - CIREBON",
+   "alamat": "Jl. DR. Cipto Mangunkusumo No.53 (di sebrang Mall CSB, di samping louis)",
+   "hp": "0822-9999-6042",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 63,
+   "kode": "CIREBON-2",
+   "nama": "RAJA EMAS - JAWA BARAT - CIREBON 2",
+   "alamat": "Jl. Raya Panembahan, Panembahan, Kec. Plered, Kabupaten Cirebon, Jawa Barat 45154",
+   "hp": "085603098699",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 64,
+   "kode": "INDRAMAYU",
+   "nama": "RAJA EMAS - JAWA BARAT - INDRAMAYU",
+   "alamat": "Jl. Siliwangi No.4, Jatibarang, Kec. Jatibarang, Kabupaten Indramayu, Jawa Barat 45273",
+   "hp": "0811-1464-8532",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 65,
+   "kode": "SBY-PAKUWON",
+   "nama": "RAJA EMAS - SURABAYA - PAKUWON",
+   "alamat": "Pakuwon Trade Center Mall Surabaya, Lt GF, Surabaya, Jawa Timur 60123",
+   "hp": "0822 9999 6173",
+   "jam": "10.00 - 21.30 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 66,
+   "kode": "SBY-2-BUBUTAN",
+   "nama": "RAJA EMAS - SURABAYA 2",
+   "alamat": "Jl. Bubutan No.16, Alun-alun Contong, Kec. Bubutan, Surabaya",
+   "hp": "0822-9999-6125",
+   "jam": "09.00 - 19.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 67,
+   "kode": "SBY-3-ROYAL-PLAZA",
+   "nama": "RAJA EMAS - SURABAYA 3",
+   "alamat": "Royal Plaza Surabaya, Jl. Ahmad Yani No.16-18, Lantai 2",
+   "hp": "0822 99996048",
+   "jam": "10.00-22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 68,
+   "kode": "SBY-4-PTC",
+   "nama": "RAJA EMAS - SURABAYA 4 - PTC",
+   "alamat": "Store kedua ada di PTC, Pakuwon Trade Center Mall Surabaya D2- 06 lt GF, Jl. Raya Lontar No.2 Lantai LG, Unit B6-09&10, Babatan, Kec. Wiyung, Surabaya, Jawa Timur 60123",
+   "hp": "082299996173",
+   "jam": "10.00-22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 69,
+   "kode": "SBY-5-SAN-ANTONIO",
+   "nama": "RAJA EMAS - SURABAYA 5 - SAN ANTONIO",
+   "alamat": "JL. KALISARI UTARA 1 73 RUKO SAN ANTONIO N1-81, Surabaya, Jawa Timur 60112",
+   "hp": "081111183301",
+   "jam": "10.00-22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 70,
+   "kode": "SBY-6-INDRAGIRI",
+   "nama": "RAJA EMAS - SURABAYA 6 - INDRAGIRI",
+   "alamat": "Jl. Indragiri No.67, Darmo, Kec. Wonokromo, Surabaya, Jawa Timur 60241",
+   "hp": "0882-2043-2984",
+   "jam": "10.00-22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 71,
+   "kode": "SBY-7-KEDUNG-DORO",
+   "nama": "RAJA EMAS - SURABAYA 7 - KEDUNG DORO",
+   "alamat": "Jl Kedung Doro No 4, Sawahan, Kota Surabaya, Jawa Timur, 60251",
+   "hp": "0811-1118-1901",
+   "jam": "10.00-22.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 72,
+   "kode": "SBY-8-DINOYO",
+   "nama": "RAJA EMAS - SURABAYA 8 - DINOYO",
+   "alamat": "Jl. Pandegiling No. 27, Tegalsari, Kota Surabaya, Jawa Timur",
+   "hp": "0811-1118-3201",
+   "jam": "10.00 - 20.00 WIT",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 73,
+   "kode": "SEMARANG",
+   "nama": "RAJA EMAS - SEMARANG",
+   "alamat": "JL. KH Wahid Hasyim No. 97, Pecinan (depan Jangkrik Textile)",
+   "hp": "081119289992",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 74,
+   "kode": "SEMARANG-2",
+   "nama": "RAJA EMAS - SEMARANG 2",
+   "alamat": "Ruko Jl. Pandanaran No.kav.6, Pekunden, Kec. Semarang Tengah (patokan samping resto holiday)",
+   "hp": "0822 9999 6170",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 75,
+   "kode": "MALANG",
+   "nama": "RAJA EMAS - MALANG",
+   "alamat": "Jl. S.W. Pranoto No. 2H, Sukoharjo – Klojen, Malang",
+   "hp": "0822-9999-6145",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 76,
+   "kode": "MALANG-BATU",
+   "nama": "RAJA EMAS - MALANG -BATU",
+   "alamat": "Ruko, Jl. Patimura, Sisir, Kec. Batu, Kota Batu, Jawa Timur 65315",
+   "hp": "081114648512",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 77,
+   "kode": "JEMBER",
+   "nama": "RAJA EMAS - JEMBER",
+   "alamat": "Jl. PB Sudirman Ruko Sudirman, Wetan Ktr., Jemberlor, Kec. Patrang, Kabupaten Jember, Jawa Timur 68118",
+   "hp": "081114648521",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 78,
+   "kode": "PASURUAN",
+   "nama": "RAJA EMAS - PASURUAN",
+   "alamat": "Jl. Dokter Wahidin Sudiro Husodo, Purutrejo, Kec. Purworejo, Kota Pasuruan, Jawa Timur 67117",
+   "hp": "081114648521",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 79,
+   "kode": "TEGAL",
+   "nama": "RAJA EMAS - TEGAL",
+   "alamat": "Jl. Ahmad Yani No.138, RT.9/RW.1, Mintaragen, Kec. Tegal Tim., Kota Tegal, Jawa Tengah 52121",
+   "hp": "0811 1119 9913",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 80,
+   "kode": "KUDUS",
+   "nama": "RAJA EMAS - KUDUS",
+   "alamat": "5RRR+2F6, Jl. Jend. Ahmad Yani, Magersari, Panjunan, Kec. Kota Kudus, Kabupaten Kudus, Jawa Tengah 59313",
+   "hp": "0811 1118 1201",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 81,
+   "kode": "YOGYA-SLEMAN",
+   "nama": "RAJA EMAS - YOGYAKARTA - SLEMAN",
+   "alamat": "Jl. Laksda Adisucipto No.1, Papringan, Caturtunggal, Kec. Depok, Kabupaten Sleman, Daerah Istimewa Yogyakarta 55281 (Patokan Sebelah Kanan UIN Sunan Kalijaga)",
+   "hp": "0822 9999 6038",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 82,
+   "kode": "YOGYA-MALIOBORO",
+   "nama": "RAJA EMAS - YOGYAKARTA - PLAZA MALIOBORO",
+   "alamat": "Plaza Malioboro, Jl. Malioboro No.52-58 Lantai UG, Suryatmajan, Kec. Danurejan, Kota Yogyakarta, Daerah Istimewa Yogyakarta 55213",
+   "hp": "081119719996",
+   "jam": "",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 83,
+   "kode": "LAMONGAN",
+   "nama": "RAJA EMAS - LAMONGAN",
+   "alamat": "Jl. DR. Wahidin No.17, Tumenggungan, Kec. Lamongan, Kabupaten Lamongan, Jawa Timur 62214",
+   "hp": "0822-9999-6081",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 84,
+   "kode": "PEKALONGAN",
+   "nama": "RAJA EMAS - PEKALONGAN",
+   "alamat": "JJl. Sultan Agung No.143, Sampangan, Kec. Pekalongan Tim., Kota Pekalongan, Jawa Tengah 51126",
+   "hp": "0811-1119-9948",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 85,
+   "kode": "PURWOKERTO",
+   "nama": "RAJA EMAS - PURWOKERTO",
+   "alamat": "Ruko Gede Pasar Wage Blok B Nomor 3, Jl. Pasar Wage, Kauman Lama, Purwokerto Lor, Purwokerto Tim",
+   "hp": "0811-1119-9790",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 86,
+   "kode": "SOLO-PAKUWON",
+   "nama": "RAJA EMAS - SOLO - PAKUWON MALL SOLO",
+   "alamat": "Pakuwon Mall Solo Baru, Jl. Ir. Soekarno, Dusun II, Madegondo, Kec. Grogol, Kabupaten Sukoharjo, Jawa Tengah 57552",
+   "hp": "0822 9999 6047",
+   "jam": "",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 87,
+   "kode": "MADIUN",
+   "nama": "RAJA EMAS - MADIUN",
+   "alamat": "Jl. Mayjen Sungkono No.27C, Nambangan Lor, Kec. Manguharjo, Kota Madiun, Jawa Timur 63129",
+   "hp": "0811-1119-9789",
+   "jam": "",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 88,
+   "kode": "SIDOARJO",
+   "nama": "RAJA EMAS - SIDOARJO",
+   "alamat": "Komplek Pertokoan Pasar Larangan, Jl. Sunandar Priyo Sudarmo No. 11, Larangan, Candi, Sidoarjo, Jawa Timur (Patokan samping Bank BNI)",
+   "hp": "0811-1119-9794",
+   "jam": "",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 89,
+   "kode": "GRESIK",
+   "nama": "RAJA EMAS - GRESIK",
+   "alamat": "Jl. Jaksa Agung Suprapto No.118, Ngipik, Karangpoh, Gresik, Jawa Timur.",
+   "hp": "0811-1464-8500",
+   "jam": "10.00–20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 90,
+   "kode": "KENDAL",
+   "nama": "RAJA EMAS - KENDAL",
+   "alamat": "Jl. Raya Utama Tengah No.211, Kedonsari, Karangdowo, Kec. Weleri, Kabupaten Kendal, Jawa Tengah 51355",
+   "hp": "0821-1580-0821",
+   "jam": "Senin-jumat 10:00-20:00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 91,
+   "kode": "MAGELANG",
+   "nama": "RAJA EMAS - MAGELANG",
+   "alamat": "Jl. Ahmad Yani No.154, Kedungsari, Kec. Magelang Utara, Kota Magelang, Jawa Tengah 56116",
+   "hp": "0811-1464-8485",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 92,
+   "kode": "KEDIRI",
+   "nama": "RAJA EMAS - KEDIRI",
+   "alamat": "Jl. Soekarno Hatta No.95, Tepus, Sukorejo, Kec. Ngasem, Kabupaten Kediri, Jawa Timur 64182",
+   "hp": "0811-1464-8530",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 93,
+   "kode": "MADURA-BANGKALAN",
+   "nama": "RAJA EMAS - MADURA - BANGKALAN",
+   "alamat": "Jl. Trunojoyo No.37, Pejagan, Kec. Bangkalan (di sebrang toko cat, sebelah toko Belikopi)",
+   "hp": "0822-9999-6043",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 94,
+   "kode": "MADURA-PAMEKASAN",
+   "nama": "RAJA EMAS - MADURA - PAMEKASAN",
+   "alamat": "Jl. Kabupaten No.50, Sumur Putih, Bugih, Kec. Pamekasan, Kabupaten Pamekasan, Jawa Timur 69316",
+   "hp": "0811-1119-9917",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 95,
+   "kode": "PALEMBANG",
+   "nama": "RAJA EMAS - PALEMBANG",
+   "alamat": "Jl. Letkol Iskandar No.27 A, B, C, 24 Ilir, Kec. Bukit Kecil, Kota Palembang, Sumatera Selatan 30113",
+   "hp": "082299996073",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 96,
+   "kode": "JAMBI",
+   "nama": "RAJA EMAS - JAMBI",
+   "alamat": "Pert. Glodok Makmur 27 C, Jl. Hayam Wuruk No.11180 Lt. Dasar, Jelutung, Jambi, Kota Jambi, Jambi 36124",
+   "hp": "0822 9999 6825",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 97,
+   "kode": "BENGKULU",
+   "nama": "RAJA EMAS - BENGKULU",
+   "alamat": "Jl Soeprapto No 4, Pengantungan, Kec Ratu Samban, Kota Bengkulu, Bengkulu",
+   "hp": "0822 9999 6836",
+   "jam": "10.00-20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 98,
+   "kode": "LAMPUNG",
+   "nama": "RAJA EMAS - LAMPUNG",
+   "alamat": "Jl. Jendral Sudirman, Kel/Kec. Enggal, kota bandar Lampung (Samping BRI)",
+   "hp": "0822 9999 6082",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 99,
+   "kode": "BALI-DENPASAR",
+   "nama": "RAJA EMAS - BALI - DENPASAR",
+   "alamat": "Jl. Hasanuddin No.54, Dauh Puri Kangin, Kec. Denpasar Bar., Kota Denpasar, Bali 80232",
+   "hp": "0822-9999-3136",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 100,
+   "kode": "BALI-2",
+   "nama": "RAJA EMAS - BALI OUTLET 2",
+   "alamat": "JL.Gn.Soputan No 11E, Pemecutan Klod, Kota Denpasar, Bali (Patokannya samping sego sambel)",
+   "hp": "0822 9999 6037",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 101,
+   "kode": "BALI-3",
+   "nama": "RAJA EMAS - BALI OUTLET 3",
+   "alamat": "Jl. Ahmad Yani, Abian Tuwung, Kec. Kediri, Kabupaten Tabanan, Abian Tuwung, Kec. Kediri, Bali, 80351",
+   "hp": "081114649024",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 102,
+   "kode": "LUBUK-LINGGAU",
+   "nama": "RAJA EMAS - LUBUK LINGGAU",
+   "alamat": "Jl YOS Sudarso No 291 Kel Taba Jemekah Kec Lubuk Linggau Timur 1 ( Patokan Pom Bensin Sebelah Indomaret)",
+   "hp": "0822 9999 6827",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 103,
+   "kode": "MEDAN-SETIABUDI",
+   "nama": "RAJA EMAS - MEDAN 6 - SETIABUDI",
+   "alamat": "Jl. Setia Budi, Rejo, Medan Sunggal, Kota Medan, Sulawesi Utara 20122",
+   "hp": "0811-1464-8511",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 104,
+   "kode": "MEDAN-MALL",
+   "nama": "RAJA EMAS - MEDAN - MEDAN MALL",
+   "alamat": "Medan Mall, Jl. M. T. Haryono No.21 Lt Dasar, Pusat Ps., Kec. Medan Kota, Kota Medan, Sumatera Utara 20212",
+   "hp": "0822-9999-3238",
+   "jam": "09.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 105,
+   "kode": "MEDAN-CENTRE-POINT",
+   "nama": "RAJA EMAS - MEDAN - MEDAN CENTRE POINT",
+   "alamat": "Lantai 3 No. 19 Mall Centre Point Medan, Jl. Jawa No. 8 Medan, Kel. Gg buntu, kec. Medan Timur - SUMUT",
+   "hp": "0822 9999 6852",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 106,
+   "kode": "MEDAN-FAIR",
+   "nama": "RAJA EMAS - MEDAN - PLAZA MEDAN FAIR",
+   "alamat": "Plaza Medan Fairi Lantai 3, Kota Medan, Sumut",
+   "hp": "0822 9999 7048",
+   "jam": "10.00 - 22.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 107,
+   "kode": "MEDAN-JOHOR",
+   "nama": "RAJA EMAS - MEDAN 5 - JOHOR",
+   "alamat": "Jl. Jenderal Besar A.H. Nasution No. 12a, Pangkalan Masyhur, Medan Johor, Kota Medan, Sumatera Utara (samping Bank BRI)",
+   "hp": "081114648513",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 108,
+   "kode": "BINJAI",
+   "nama": "RAJA EMAS - MEDAN - BINJAI",
+   "alamat": "Jl. Soekarno Hatta, Timbang Langkat, Kec. Binjai Tim., Karo, Sumatera Utara 20735",
+   "hp": "081114648515",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 109,
+   "kode": "PEKANBARU",
+   "nama": "RAJA EMAS - RIAU - PEKANBARU",
+   "alamat": "Jl. Tuanku Tambusai No.223, Wonorejo, Kec. Marpoyan Damai, Kota Pekanbaru, Riau 28125",
+   "hp": "0822-9999-6854",
+   "jam": "09.00 - 19.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 110,
+   "kode": "BANDA-ACEH",
+   "nama": "RAJA EMAS - ACEH - BANDA ACEH",
+   "alamat": "Jl. Sri Ratu Syafiatuddin No.4, Banda Aceh City, Aceh ( Patokan Dekat Kodam Iskandar Muda )",
+   "hp": "0822 9999 7092",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 111,
+   "kode": "TGR-CITRA-RAYA",
+   "nama": "RAJA EMAS - TANGERANG - CITRA RAYA",
+   "alamat": "Ruko Grand Boulevard Blok D 1 No 10 Citra Raya, Tangerang, Banten (Patokan Samping BRI Cikupa)",
+   "hp": "0822 9999 7105",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 112,
+   "kode": "SERANG-CIKANDE",
+   "nama": "RAJA EMAS - SERANG - CIKANDE",
+   "alamat": "Jl. Raya Serang km 27, Cikande, Serang Banten (Sebrang Koramil Cikande/Samping Sorum Yamaha)",
+   "hp": "0822-9999-7065",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 113,
+   "kode": "RANGKAS",
+   "nama": "RAJA EMAS - RANGKAS",
+   "alamat": "Jl. Rt Hardiwinangun No.45, Muara Ciujung Bar., Kec. Rangkasbitung, Kabupaten Lebak, Banten 42312",
+   "hp": "0822-9999-7052",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 114,
+   "kode": "LOMBOK",
+   "nama": "RAJA EMAS - LOMBOK",
+   "alamat": "Jl. Pejanggik No.8, Cakranegara Bar., Kec. Cakranegara, Mataram, Lombok, Nusa Tenggara Bar. 83231",
+   "hp": "0822-9999-3018",
+   "jam": "10.00 - 18.00 WITA",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 115,
+   "kode": "MAKASSAR",
+   "nama": "RAJA EMAS - MAKASSAR",
+   "alamat": "Ruko Ruby, Jl. Boulevard No.26, Masale, Kec. Panakkukang, Kota Makassar, Sulawesi Selatan 90222",
+   "hp": "0822-9999-6126",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 116,
+   "kode": "MEDAN-MALL-2",
+   "nama": "RAJA EMAS - MEDAN - MEDAN MALL 2",
+   "alamat": "Medan Mall, Jl. M. T. Haryono No.21 Lt Dasar, Pusat Ps., Kec. Medan Kota, Kota Medan, Sumatera Utara 20212",
+   "hp": "082299996084",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 117,
+   "kode": "CILEGON",
+   "nama": "RAJA EMAS - CILEGON",
+   "alamat": "Jl. Ahmad Yani No.15, Ketileng, Kec. Cilegon, Kota Cilegon, Banten 42416",
+   "hp": "0822-9999-7049",
+   "jam": "10.00 - 18.00 WIB",
+   "wilayahKarat": "jawa",
+   "wilayahBeli": "jawa"
+  },
+  {
+   "no": 118,
+   "kode": "BALIKPAPAN",
+   "nama": "RAJA EMAS - BALIKPAPAN",
+   "alamat": "MT Haryono No.79 B, Damai, Kecamatan Balikpapan Selatan, Kota Balikpapan, Kalimantan Timur 76114",
+   "hp": "0822 9999 6851",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 119,
+   "kode": "SAMARINDA",
+   "nama": "RAJA EMAS - SAMARINDA",
+   "alamat": "Jl. KH. Khalid No.19, Ps. Pagi, Kec. Samarinda Kota, Kota Samarinda, Kalimantan Timur 75111",
+   "hp": "082299997058",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 120,
+   "kode": "GORONTALO",
+   "nama": "RAJA EMAS - GORONTALO",
+   "alamat": "Jl. Nani Wartabone (eks jl DI panjaitan) No.166, Limba U I, Kota Gorontalo",
+   "hp": "0823-9592-8211",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 121,
+   "kode": "MANADO",
+   "nama": "RAJA EMAS - MANADO",
+   "alamat": "Jl. Piere Tendean ruko No.7, Sario Utara, Kec. Sario, Kota Manado, Sulawesi Utara 95113",
+   "hp": "0811-1119-9931",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 122,
+   "kode": "PALU",
+   "nama": "RAJA EMAS - PALU- SULTENG",
+   "alamat": "Jl. Imam Bonjol No.204, Siranindi, Kec. Palu Bar., Kota Palu, Sulawesi Tengah 94221",
+   "hp": "0813-1417-596",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 123,
+   "kode": "KENDARI",
+   "nama": "RAJA EMAS - KENDARI",
+   "alamat": "Jl. Martandu, Anduonohu, Kec. Poasia, Kota Kendari, Sulawesi Tenggara 93231",
+   "hp": "0811-1119-9941",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 124,
+   "kode": "MAKASSAR-2",
+   "nama": "RAJA EMAS - MAKASSAR 2",
+   "alamat": "Jl. Sulawesi No.263, Melayu Baru, Kec. Wajo, Kota Makassar, Sulawesi Selatan 90164",
+   "hp": "0811-1118-2801",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 125,
+   "kode": "BANJARMASIN",
+   "nama": "RAJA EMAS - BANJARMASIN",
+   "alamat": "Jl. Ahmad Yani No.37, Sungai Baru, Kec. Banjarmasin Tengah, Kota Banjarmasin, Kalimantan Selatan 70122",
+   "hp": "0811 1119 9956",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 126,
+   "kode": "PADANG",
+   "nama": "RAJA EMAS - PADANG",
+   "alamat": "Jl. Blk. Olo No.53 A, Olo, Kec. Padang Bar., Kota Padang, Sumatera Barat 25117",
+   "hp": "0821-6630-997",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 127,
+   "kode": "PALANGKA-RAYA",
+   "nama": "RAJA EMAS - PALANGKA RAYA",
+   "alamat": "Palangka, Kec. Jekan Raya, Kota Palangka Raya, Kalimantan Tengah 74874",
+   "hp": "0811-1119-9924",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 128,
+   "kode": "PONTIANAK",
+   "nama": "RAJA EMAS - PONTIANAK",
+   "alamat": "Jl. A.Yani, Bangka Belitung Laut, Kec. Pontianak Tenggara, Kota Pontianak, Kalimantan Barat 17157",
+   "hp": "0811-1119-9010",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 129,
+   "kode": "BANGKA-BELITUNG",
+   "nama": "RAJA EMAS - BANGKA BELITUNG",
+   "alamat": "Jl. Pegadaian, Ps. Padi, Kec. Girimaya, Kota Pangkal Pinang, Kepulauan Bangka Belitung, 33684",
+   "hp": "0811-1119-9921",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "bali-sumatera-lombok-bangka",
+   "wilayahBeli": "sumatera-bali"
+  },
+  {
+   "no": 130,
+   "kode": "BATAM",
+   "nama": "RAJA EMAS - KEPULAUAN RIAU - BATAM",
+   "alamat": "Komplek ruko city point, Jl. Letjend Suprapto No.10, Buliang, Kec. Batu Aji, Kota Batam, Kepulauan Riau, Buliang, Kec. Batu Aji, Kota Batam, Riau 29425",
+   "hp": "0811-1119-9957",
+   "jam": "10.00 - 20.00 WIB",
+   "wilayahKarat": "batam",
+   "wilayahBeli": "batam"
+  },
+  {
+   "no": 131,
+   "kode": "AMBON",
+   "nama": "RAJA EMAS - AMBON",
+   "alamat": "Jl. A. Y. Patty No.23, Kel Honipopu, Kec. Sirimau, Kota Ambon, Maluku 97126",
+   "hp": "0811-1119-9960",
+   "jam": "10.00 - 20.00 WIT",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  },
+  {
+   "no": 132,
+   "kode": "TARAKAN",
+   "nama": "RAJA EMAS - TARAKAN",
+   "alamat": "Jl. Yos Sudarso No 11, Selumit, Tarakan Tengah, Kota Tarakan, Kalimantan Utara, 77111",
+   "hp": "0811-1118-3701",
+   "jam": "10.00 - 20.00 WITA",
+   "wilayahKarat": "kalimantan-sulawesi-indonesia-timur",
+   "wilayahBeli": "kalimantan-sulawesi-lombok"
+  }
+ ]
+}
