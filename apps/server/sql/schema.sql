@@ -344,3 +344,9 @@ CREATE TABLE IF NOT EXISTS crm_outlets (
   province text,
   synced_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- v11: cabang dari RajaEmas CRM — setiap outlet CRM = satu cabang (ditautkan otomatis ke cabang
+-- yang sudah ada bila namanya cocok, selain itu dibuat baru). Nama, alamat, telepon, kota mengikuti CRM.
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS telepon text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS kota text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS crm_synced_at timestamptz;

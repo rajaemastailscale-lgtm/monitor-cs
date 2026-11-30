@@ -374,16 +374,15 @@ export async function routes(app: FastifyInstance) {
   // ---------- Admin: CS data from the RajaEmas CRM (crmsource.ts) ----------
   app.get('/api/admin/crm-staff', async (req) => crmStaffStatus(adminOf(req).branchId));
 
+  // Links are made automatically by the sync; this corrects a wrong pairing (admin pusat only).
   app.put('/api/admin/crm-staff/outlet', async (req) => {
     const s = adminOf(req);
+    if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
     if (!crmSourceEnabled()) throw bad('Integrasi CRM belum diatur (CRM_API_URL / CRM_API_KEY)');
-    const raw = (req.body as any)?.outletId;
-    const outletId = raw == null || raw === '' ? null : Number(raw);
-    if (outletId != null) {
-      if (!Number.isInteger(outletId) || !(await one('SELECT 1 FROM crm_outlets WHERE id = $1', [outletId]))) throw bad('Outlet CRM tidak dikenal');
-      const taken = await one('SELECT kode FROM branches WHERE crm_outlet_id = $1 AND id <> $2', [outletId, s.branchId]);
-      if (taken) throw bad(`Outlet ini sudah ditautkan ke cabang ${taken.kode}`);
-    }
+    const outletId = Number((req.body as any)?.outletId);
+    if (!Number.isInteger(outletId) || !(await one('SELECT 1 FROM crm_outlets WHERE id = $1', [outletId]))) throw bad('Outlet CRM tidak dikenal');
+    const taken = await one('SELECT kode FROM branches WHERE crm_outlet_id = $1 AND id <> $2', [outletId, s.branchId]);
+    if (taken) throw bad(`Outlet ini sudah ditautkan ke cabang ${taken.kode}`);
     await q('UPDATE branches SET crm_outlet_id = $1 WHERE id = $2', [outletId, s.branchId]);
     await audit(null, s.nama, 'branch.crm_outlet', { outletId });
     return syncCrmStaff(s.nama);

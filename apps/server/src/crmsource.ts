@@ -1,11 +1,17 @@
-// Data CS (customer service) dari RajaEmas CRM — API v1, read-only, header X-API-Key.
-//   GET /outlets            → daftar outlet (dipilih admin untuk ditautkan ke cabang)
+// Cabang & CS (customer service) dari RajaEmas CRM — API v1, read-only, header X-API-Key.
+//   GET /outlets            → cabang: tiap outlet = satu cabang. Outlet baru ditautkan ke cabang yang
+//                             sudah ada bila namanya jelas cocok (crmmatch.ts), selain itu dibuat cabang
+//                             baru (+ Counter 1). Nama, alamat, telepon, kota selalu mengikuti CRM.
+//                             Outlet yang hilang dari CRM: cabangnya dibiarkan (riwayat transaksi).
 //   GET /customer-services  → CS beserta outlet-nya
-// Cabang yang sudah ditautkan ke outlet mendapat CS outlet itu sebagai petugas (role cs).
+// CS mendapat cabang dari outlet-nya, sebagai petugas (role cs).
 // CS yang tidak ada lagi di CRM, atau pindah ke outlet yang tidak ditautkan, dinonaktifkan
 // (tidak bisa login); riwayat transaksinya tetap utuh. PIN tetap diatur admin di aplikasi ini.
 // Bukan crm.ts: itu API keluar untuk tim CRM; modul ini menarik data DARI CRM.
+import type { PoolClient } from 'pg';
 import { one, pool, q, audit } from './db.ts';
+import { randomToken } from './auth.ts';
+import { matchOutlets } from './crmmatch.ts';
 
 const base = (process.env.CRM_API_URL ?? '').trim().replace(/\/+$/, '');
 export const CRM_API_URL = !base ? '' : /\/api\/v\d+$/.test(base) ? base : base + '/api/v1';
@@ -17,6 +23,8 @@ const SYNC_EVERY_MS = 30 * 60_000;
 interface CrmOutlet {
   id: number;
   name: string;
+  phone?: string | null;
+  address?: string | null;
   city?: { id: number; name: string } | null;
   province?: string | null;
 }
@@ -78,6 +86,7 @@ function usernameFrom(cs: CrmCs) {
 }
 
 interface SyncChanges {
+  branches: { linked: string[]; created: string[]; updated: string[] };
   added: string[];
   updated: string[];
   deactivated: string[];
@@ -87,7 +96,7 @@ type SyncResult = { ok: true; outlets: number; cs: number; changes: SyncChanges 
 async function doSync(actor: string): Promise<SyncResult> {
   try {
     const [outlets, css] = await Promise.all([all<CrmOutlet>('/outlets', 200), all<CrmCs>('/customer-services', 200)]);
-    const changes: SyncChanges = { added: [], updated: [], deactivated: [] };
+    const changes: SyncChanges = { branches: { linked: [], created: [], updated: [] }, added: [], updated: [], deactivated: [] };
     // An empty answer is far more likely a CRM fault than "every CS left": never deactivate everyone on it.
     if (!css.length && (await one('SELECT 1 FROM staff WHERE crm_cs_id IS NOT NULL AND active LIMIT 1')))
       throw new Error('CRM mengembalikan 0 CS — sinkron dibatalkan, data petugas tidak diubah');
@@ -102,6 +111,7 @@ async function doSync(actor: string): Promise<SyncResult> {
         );
       // Outlets gone from the CRM: drop from the list (a branch keeps its link until the admin changes it).
       await c.query('DELETE FROM crm_outlets WHERE NOT (id = ANY($1::int[]))', [outlets.map((o) => o.id)]);
+      await syncBranches(c, outlets, changes.branches);
 
       const branchOf = new Map<number, string>(
         (await c.query('SELECT id, crm_outlet_id FROM branches WHERE crm_outlet_id IS NOT NULL')).rows.map((b) => [b.crm_outlet_id, b.id]),
@@ -161,16 +171,84 @@ async function doSync(actor: string): Promise<SyncResult> {
       c.release();
     }
     status = { at: new Date().toISOString(), ok: true, error: null, outlets: outlets.length, cs: css.length, changes };
-    if (changes.added.length || changes.updated.length || changes.deactivated.length) {
-      await audit(null, actor, 'staff.crm_sync', changes);
-      console.log(`[crm-cs] +${changes.added.length} diubah ${changes.updated.length} nonaktif ${changes.deactivated.length}`);
+    const br = changes.branches;
+    if (br.linked.length || br.created.length || br.updated.length || changes.added.length || changes.updated.length || changes.deactivated.length) {
+      await audit(null, actor, 'crm.sync', changes);
+      console.log(
+        `[crm] cabang: tertaut ${br.linked.length}, baru ${br.created.length}, diubah ${br.updated.length} · ` +
+          `CS: +${changes.added.length} diubah ${changes.updated.length} nonaktif ${changes.deactivated.length}`,
+      );
     }
     return { ok: true, outlets: outlets.length, cs: css.length, changes };
   } catch (e) {
     const error = (e as Error).message;
-    if (error !== status.error) console.warn(`[crm-cs] sinkron CS dari ${CRM_API_URL} gagal: ${error}`);
+    if (error !== status.error) console.warn(`[crm] sinkron dari ${CRM_API_URL} gagal: ${error}`);
     status = { ...status, at: new Date().toISOString(), ok: false, error };
     return { ok: false, error };
+  }
+}
+
+const branchName = (o: CrmOutlet) => {
+  const n = o.name.trim().replace(/\s+/g, ' ').toUpperCase();
+  return /^RAJA EMAS\b/.test(n) ? n : `RAJA EMAS - ${n}`;
+};
+const branchKode = (o: CrmOutlet) =>
+  o.name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 30) || `OUTLET-${o.id}`;
+
+/** Every CRM outlet gets a branch: keep the link, else pair with an existing branch, else create one. */
+async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges['branches']) {
+  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id FROM branches')).rows;
+  const linked = new Set(rows.filter((b) => b.crm_outlet_id != null).map((b) => b.crm_outlet_id));
+  const fresh = outlets.filter((o) => !linked.has(o.id));
+  if (fresh.length) {
+    const free = rows.filter((b) => b.crm_outlet_id == null);
+    const pairs = matchOutlets(
+      fresh.map((o) => ({ id: o.id, name: o.name, city: o.city?.name, address: o.address })),
+      free.map((b) => ({ id: b.id, nama: b.nama, alamat: b.alamat })),
+    );
+    for (const o of fresh) {
+      const m = pairs.get(o.id);
+      if (m) {
+        const b = free.find((x) => x.id === m.branchId)!;
+        b.crm_outlet_id = o.id;
+        await c.query('UPDATE branches SET crm_outlet_id = $1 WHERE id = $2', [o.id, b.id]);
+        ch.linked.push(`${b.kode} ← ${o.name}`);
+        continue;
+      }
+      let kode = branchKode(o);
+      if (rows.some((b) => b.kode === kode)) kode = `${kode.slice(0, 25)}-${o.id}`;
+      const b = (
+        await c.query('INSERT INTO branches (kode, nama, alamat, crm_outlet_id) VALUES ($1,$2,$3,$4) RETURNING id, kode, nama, alamat, telepon, kota, crm_outlet_id', [
+          kode,
+          branchName(o),
+          o.address?.trim() || '',
+          o.id,
+        ])
+      ).rows[0];
+      await c.query(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'Counter 1', $2, $3)`, [b.id, randomToken(), randomToken()]);
+      rows.push(b);
+      ch.created.push(`${kode} (${o.name})`);
+    }
+  }
+  // Name, address, phone, city follow the CRM (the code stays: it is in nota numbers and links).
+  for (const o of outlets) {
+    const b = rows.find((x) => x.crm_outlet_id === o.id);
+    if (!b) continue;
+    const next = { nama: branchName(o), alamat: o.address?.trim() || b.alamat, telepon: o.phone?.trim() || null, kota: o.city?.name ?? null };
+    if (next.nama !== b.nama || next.alamat !== b.alamat || next.telepon !== b.telepon || next.kota !== b.kota) {
+      if (!ch.created.some((x) => x.startsWith(b.kode + ' '))) ch.updated.push(`${b.kode}: ${b.nama} → ${next.nama}`);
+      await c.query('UPDATE branches SET nama = $2, alamat = $3, telepon = $4, kota = $5, crm_synced_at = now() WHERE id = $1', [
+        b.id,
+        next.nama,
+        next.alamat,
+        next.telepon,
+        next.kota,
+      ]);
+    } else await c.query('UPDATE branches SET crm_synced_at = now() WHERE id = $1', [b.id]);
   }
 }
 
@@ -183,11 +261,11 @@ export function syncCrmStaff(actor = 'sistem'): Promise<SyncResult> {
 
 export async function startCrmStaffSync() {
   if (!crmSourceEnabled()) {
-    console.log('[crm-cs] CRM_API_URL / CRM_API_KEY kosong — petugas diatur manual oleh admin');
+    console.log('[crm] CRM_API_URL / CRM_API_KEY kosong — cabang & petugas diatur manual');
     return;
   }
   // Not awaited: a slow CRM must not hold up the server start.
-  void syncCrmStaff().then((r) => console.log(`[crm-cs] sumber ${CRM_API_URL} — ${r.ok ? `${r.cs} CS, ${r.outlets} outlet` : 'GAGAL: ' + r.error}`));
+  void syncCrmStaff().then((r) => console.log(`[crm] sumber ${CRM_API_URL} — ${r.ok ? `${r.outlets} outlet, ${r.cs} CS` : 'GAGAL: ' + r.error}`));
   setInterval(() => void syncCrmStaff(), SYNC_EVERY_MS).unref();
 }
 

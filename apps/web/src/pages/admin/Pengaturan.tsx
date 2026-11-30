@@ -33,7 +33,12 @@ interface CrmStaff {
     error: string | null;
     outlets: number;
     cs: number;
-    changes: { added: string[]; updated: string[]; deactivated: string[] } | null;
+    changes: {
+      branches: { linked: string[]; created: string[]; updated: string[] };
+      added: string[];
+      updated: string[];
+      deactivated: string[];
+    } | null;
   };
   everyMinutes: number;
 }
@@ -510,42 +515,47 @@ export default function Pengaturan() {
         {crm?.enabled && (
           <div className="card" style={{ marginTop: 16 }}>
             <header>
-              Data CS dari CRM <small>RajaEmas CRM · sinkron otomatis tiap {crm.everyMinutes} menit</small>
+              Cabang & CS dari CRM <small>RajaEmas CRM · sinkron otomatis tiap {crm.everyMinutes} menit</small>
             </header>
             <div className="body">
+              <p style={{ marginTop: 0 }}>
+                Outlet CRM cabang ini:{' '}
+                <b>{crm.outlets.find((o) => o.id === crm.outletId)?.name ?? (crm.outletId != null ? `#${crm.outletId} (tidak ada lagi di CRM)` : 'belum tertaut')}</b>
+              </p>
               <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <select className="in" style={{ maxWidth: 420 }} value={crmOutlet} onChange={(e) => setCrmOutlet(e.target.value)}>
-                  <option value="">— Cabang ini belum ditautkan ke outlet CRM —</option>
-                  {crm.outlets.map((o) => (
-                    <option key={o.id} value={o.id} disabled={!!o.linked_branch && String(o.id) !== String(crm.outletId)}>
-                      {o.name}
-                      {o.city ? ` · ${o.city}` : ''}
-                      {o.linked_branch && String(o.id) !== String(crm.outletId) ? ` (cabang ${o.linked_branch})` : ''}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className="btn"
-                  disabled={crmOutlet === (crm.outletId != null ? String(crm.outletId) : '')}
-                  onClick={() =>
-                    run(async () => {
-                      const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/outlet', {
-                        method: 'PUT',
-                        body: { outletId: crmOutlet || null },
-                      });
-                      if (!r.ok) throw new Error(`Tautan disimpan, tetapi sinkron gagal: ${r.error}`);
-                    }, 'Outlet ditautkan, CS disinkronkan')
-                  }
-                >
-                  Simpan outlet
-                </button>
+                {me.staff.role === 'superadmin' && (
+                  <>
+                    <select className="in" style={{ maxWidth: 420 }} value={crmOutlet} onChange={(e) => setCrmOutlet(e.target.value)}>
+                      {crm.outletId == null && <option value="">— pilih outlet CRM —</option>}
+                      {crm.outlets.map((o) => (
+                        <option key={o.id} value={o.id} disabled={!!o.linked_branch && o.id !== crm.outletId}>
+                          {o.name}
+                          {o.city ? ` · ${o.city}` : ''}
+                          {o.linked_branch && o.id !== crm.outletId ? ` (cabang ${o.linked_branch})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      className="btn"
+                      disabled={!crmOutlet || crmOutlet === String(crm.outletId ?? '')}
+                      onClick={() =>
+                        run(async () => {
+                          const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/outlet', { method: 'PUT', body: { outletId: crmOutlet } });
+                          if (!r.ok) throw new Error(`Tautan disimpan, tetapi sinkron gagal: ${r.error}`);
+                        }, 'Outlet ditautkan, data disinkronkan')
+                      }
+                    >
+                      Ganti tautan
+                    </button>
+                  </>
+                )}
                 <button
                   className="btn ghost"
                   onClick={() =>
                     run(async () => {
                       const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/sync', { method: 'POST' });
                       if (!r.ok) throw new Error(`Sinkron gagal: ${r.error}`);
-                    }, 'CS disinkronkan dari CRM')
+                    }, 'Cabang & CS disinkronkan dari CRM')
                   }
                 >
                   Sinkronkan sekarang
@@ -554,12 +564,30 @@ export default function Pengaturan() {
               <p className="muted" style={{ fontSize: 13 }}>
                 {crm.lastSync.at
                   ? crm.lastSync.ok
-                    ? `Sinkron terakhir ${new Date(crm.lastSync.at).toLocaleString('id-ID')}: ${crm.lastSync.cs} CS di ${crm.lastSync.outlets} outlet. `
-                    : `Sinkron terakhir gagal (${new Date(crm.lastSync.at).toLocaleString('id-ID')}): ${crm.lastSync.error}. Data petugas tidak diubah. `
+                    ? `Sinkron terakhir ${new Date(crm.lastSync.at).toLocaleString('id-ID')}: ${crm.lastSync.outlets} outlet, ${crm.lastSync.cs} CS. `
+                    : `Sinkron terakhir gagal (${new Date(crm.lastSync.at).toLocaleString('id-ID')}): ${crm.lastSync.error}. Data tidak diubah. `
                   : 'Belum pernah sinkron sejak server jalan. '}
-                CS outlet yang ditautkan otomatis menjadi petugas cabang ini (nama & email mengikuti CRM). CS baru belum punya PIN — atur PIN-nya di
-                daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap.
+                Setiap outlet CRM menjadi satu cabang: nama, alamat, telepon, dan kota cabang mengikuti CRM (kode cabang tetap). Outlet baru ditautkan
+                otomatis ke cabang yang namanya cocok, selain itu dibuat sebagai cabang baru dengan Counter 1. CS outlet menjadi petugas cabangnya — CS
+                baru belum punya PIN, atur di daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap.
+                {me.staff.role === 'superadmin' && ' Bila tautan otomatis keliru, pilih outlet yang benar lalu “Ganti tautan”.'}
               </p>
+              {crm.lastSync.changes &&
+                (crm.lastSync.changes.branches.linked.length > 0 || crm.lastSync.changes.branches.created.length > 0) && (
+                  <details style={{ fontSize: 13 }}>
+                    <summary>
+                      Perubahan cabang terakhir: {crm.lastSync.changes.branches.linked.length} ditautkan, {crm.lastSync.changes.branches.created.length} dibuat
+                    </summary>
+                    <ul className="muted">
+                      {crm.lastSync.changes.branches.linked.map((x) => (
+                        <li key={'l' + x}>Ditautkan: {x}</li>
+                      ))}
+                      {crm.lastSync.changes.branches.created.map((x) => (
+                        <li key={'c' + x}>Cabang baru: {x}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
             </div>
           </div>
         )}
