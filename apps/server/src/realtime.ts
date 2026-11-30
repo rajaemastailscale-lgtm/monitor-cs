@@ -78,6 +78,8 @@ interface Room {
   /** Last status reported by the edge app (Linux edge ≥ 1.1), for the /edge panel. */
   edgeStatus: Record<string, unknown> | null;
   edgeAt: number;
+  /** Last weight from the scale's RS232 cable (edge Linux), preferred over the camera reading. */
+  deviceScale: { value: number | null; stable: boolean; note: string | null; at: number } | null;
 }
 
 const rooms = new Map<string, Room>();
@@ -85,7 +87,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0 };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null };
     rooms.set(counterId, r);
   }
   return r;
@@ -151,6 +153,17 @@ export function joinAgent(counterId: string, ws: WebSocket) {
       r.edgeAt = Date.now();
       return;
     }
+    if (msg?.type === 'scale_device' && msg.reading && typeof msg.reading === 'object') {
+      const v = Number(msg.reading.value);
+      r.deviceScale = {
+        value: msg.reading.value == null || !Number.isFinite(v) || v < 0 || v > 100_000 ? null : Math.round(v * 1000) / 1000,
+        stable: !!msg.reading.stable,
+        note: typeof msg.reading.note === 'string' ? msg.reading.note.slice(0, 120) : null,
+        at: Date.now(),
+      };
+      deviceScaleHook?.(counterId);
+      return;
+    }
     onFrameMessage(counterId, raw);
   });
   ws.on('close', () => {
@@ -182,6 +195,12 @@ function parse(raw: unknown): any {
   } catch {
     return null;
   }
+}
+
+let deviceScaleHook: ((counterId: string) => void) | null = null;
+/** scale.ts: called on every RS232 weight from an edge. */
+export function onDeviceScale(fn: (counterId: string) => void) {
+  deviceScaleHook = fn;
 }
 
 /** Send a command to the counter's edge (panel /edge). False when no edge is connected. */

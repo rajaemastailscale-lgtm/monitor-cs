@@ -38,7 +38,7 @@ echo "    node $(node -v), ffmpeg $(ffmpeg -version | head -1 | awk '{print $3}'
 
 echo "==> Pengguna layanan & folder"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --system --home-dir "$VAR" --shell /usr/sbin/nologin "$USER_NAME"
-for g in plugdev video; do getent group "$g" >/dev/null && usermod -aG "$g" "$USER_NAME"; done
+for g in plugdev video dialout; do getent group "$g" >/dev/null && usermod -aG "$g" "$USER_NAME"; done
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$VAR"
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$ETC"
 
@@ -71,7 +71,7 @@ Wants=network-online.target
 [Service]
 User=$USER_NAME
 Group=$USER_NAME
-SupplementaryGroups=plugdev video
+SupplementaryGroups=plugdev video dialout
 Environment=HOME=$VAR
 Environment=RAJAEMAS_EDGE_CONFIG=$ETC/config.json
 Environment=RAJAEMAS_EDGE_STATE=$VAR/state.json

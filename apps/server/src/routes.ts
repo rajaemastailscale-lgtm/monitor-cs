@@ -862,24 +862,28 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const body = req.body as { phase: Phase; value: number; source: 'kamera' | 'manual' };
+    const body = req.body as { phase: Phase; value: number; source: 'kamera' | 'rs232' | 'manual' };
     const phase = parsePhase(body.phase);
     const value = Math.round(Number(body.value) * 1000) / 1000;
     if (!Number.isFinite(value) || value <= 0 || value > 5000) throw bad('Berat tidak valid');
     // Proof photo: the very frame the camera reading came from (so photo and number always match);
     // a manual entry gets the latest frame.
-    const frame = (body.source === 'kamera' && frameForReading(it.counter_id, value)) || latestFrame(it.counter_id, 'timbangan');
+    const fromScale = body.source === 'kamera' || body.source === 'rs232';
+    const frame = (fromScale && frameForReading(it.counter_id, value)) || latestFrame(it.counter_id, 'timbangan');
     if (!frame) throw bad('Kamera timbangan tidak mengirim gambar. Cek agent di laptop counter.');
+    // The live reading CS confirmed: from the RS232 cable or from the camera.
+    const live = room(it.counter_id).scale;
+    const src = !fromScale ? 'manual' : live?.source === 'rs232' && live.value === value ? 'rs232' : 'kamera';
     const foto = await saveFile('timbangan', frame);
     const p = phaseCols(phase);
     await q(`UPDATE items SET ${p}_berat = $1, ${p}_berat_src = $2, ${p}_berat_foto = $3 WHERE id = $4`, [
       value,
-      body.source === 'kamera' ? 'kamera' : 'manual',
+      src,
       foto,
       id,
     ]);
     stopWeighing(it.counter_id);
-    await audit(it.tx_id, s.nama, 'item.weight', { itemId: id, phase, value, source: body.source, foto });
+    await audit(it.tx_id, s.nama, 'item.weight', { itemId: id, phase, value, source: src, foto });
     await publishTx(it.counter_id);
     return { ok: true, foto: fileUrl(foto) };
   });
@@ -1162,7 +1166,18 @@ export async function routes(app: FastifyInstance) {
       xrf: { mode, host: String(b.xrf?.host ?? '').trim().slice(0, 100) },
     };
     if (mode === 'wifi' && !config.xrf.host) throw bad('Isi IP alat XRF untuk mode Wi-Fi');
-    toEdge(c.id, { type: 'edge_config', config });
+    // Timbangan RS232 (edge Linux): port, kecepatan, paritas, perintah minta-berat.
+    const sc = b.scale;
+    const scale = sc
+      ? {
+          mode: sc.mode === 'rs232' ? 'rs232' : 'off',
+          port: /^(auto|\/dev\/tty[A-Za-z0-9]+)$/.test(String(sc.port ?? 'auto')) ? String(sc.port ?? 'auto') : 'auto',
+          baud: [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].includes(Number(sc.baud)) ? Number(sc.baud) : 9600,
+          parity: ['none', 'even', 'odd'].includes(sc.parity) ? sc.parity : 'none',
+          poll: String(sc.poll ?? '').replace(/[^\x20-\x7e]/g, '').slice(0, 20),
+        }
+      : undefined;
+    toEdge(c.id, { type: 'edge_config', config: { ...config, scale } });
     await audit(null, s.nama, 'edge.config', { counterId: c.id, counter: c.nama, cameras: Object.fromEntries(Object.entries(config.cameras).map(([k, v]) => [k, v ? v.split(':')[0] : ''])), xrf: mode });
     return { ok: true };
   });

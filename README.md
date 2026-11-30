@@ -231,6 +231,29 @@ sequenceDiagram
    **NIK disamarkan**.
 4. Klien yang baru tersambung langsung menerima status transaksi, lalu gambar terakhir tiap kamera.
 
+### 5.4a Timbangan dengan kabel data RS232 (mis. Fujitsu FSR-B1200)
+
+Timbangan yang punya port **RS232** disambungkan ke **edge Linux (Orange Pi)** lewat adaptor
+USB-serial. Berat dari kabel dipakai **lebih dulu**, dan kamera menjadi cadangan.
+
+1. Pasang kabel: timbangan RS232 → adaptor USB-serial → Orange Pi (muncul sebagai `/dev/ttyUSB0`).
+2. Di aplikasi Raja Emas Edge (⚙ Pengaturan → Timbangan) atau panel **/edge → Atur** pilih
+   **Kabel data RS232**, port (otomatis), kecepatan, dan paritas — samakan dengan menu komunikasi
+   timbangan (umumnya 9600, 8N1). Timbangan yang hanya mengirim saat diminta: isi **Perintah minta
+   berat** (dikirim 2× per detik).
+3. Cek di layar utama aplikasi → **Timbangan (RS232)**: berat langsung + **Uji timbangan** (data
+   mentah dari kabel). Data mentah juga terlihat di kartu counter panel `/edge`.
+
+Format data Fujitsu FSR-B tidak dipublikasikan, jadi edge mengenali format timbangan yang umum:
+`ST,GS,+ 123.45 g`, `US,GS,…`, `+ 0123.45 g`, `S S 123.45 g`, angka polos, dst. Penanda stabil
+dari timbangan (`ST`/`S` = stabil, `US`/`D`/`?` = bergerak) dipakai bila ada; bila tidak ada, berat
+yang sama ±1,5 detik dianggap stabil. kg dan ct diubah ke gram; oz/lb, berat minus, dan
+`OL`/error ditolak dengan alasan di konsol.
+
+Saat CS **Mulai menimbang**, server memakai berat RS232 (konsol menampilkan "● Stabil · RS232").
+Bila kabel tidak mengirim berat selama 3 detik, server kembali membaca layar lewat kamera (5.4).
+Foto bukti tetap gambar kamera timbangan saat berat itu dibaca, dan sumber berat dicatat `rs232`.
+
 ### 5.4 Timbangan (tanpa port data → kamera)
 
 Dirancang untuk timbangan emas analitik (resolusi **0,001 g**, LCD 7-segmen, kotak kaca pelindung
@@ -469,6 +492,14 @@ Di Orange Pi dengan monitor + desktop, edge Linux dipakai **seperti aplikasi edg
 **Raja Emas Edge** (menu / `rajaemas-edge gui`, terbuka otomatis layar penuh saat login) dengan
 pratinjau kamera, status, Uji kamera, dan Pengaturan (pasang dengan link, server, kamera, alat XRF).
 Detail: [apps/agent/README.md](apps/agent/README.md).
+
+**Paket `.deb` (disarankan):** aplikasi **native** (Tauri, tanpa Chromium) + layanan edge + Node.js
+dalam satu paket untuk arm64 / amd64, dibuat otomatis oleh GitHub Actions
+([apps/edge-linux-app](apps/edge-linux-app/README.md)):
+
+```bash
+wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+```
 
 ### Panel edge di website (`/edge`)
 
@@ -747,6 +778,7 @@ apps/
   agent/           Edge Node.js + ffmpeg (laptop / mini PC / SBC)
   edge-android/    Edge Android (Kotlin) untuk tablet kamera/XRF
   customer-android/ Aplikasi Android tablet pelanggan (Capacitor)
+  edge-linux-app/  Aplikasi edge Linux native (Tauri) + paket .deb (layanan edge + Node.js)
 design/figma/      Layar aplikasi dalam SVG untuk Figma
 docs/              Dokumentasi API CRM
 packages/

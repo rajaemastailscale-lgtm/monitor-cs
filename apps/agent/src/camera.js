@@ -10,7 +10,13 @@ export const ffmpegPath = await (async () => {
     execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' });
     return 'ffmpeg';
   } catch {
-    return (await import('ffmpeg-static')).default;
+    // laptops: bundled ffmpeg-static; not installed (e.g. the .deb, which depends on the system
+    // ffmpeg) → keep "ffmpeg" so only the cameras fail, never the whole edge (scale / XRF keep running)
+    try {
+      return (await import('ffmpeg-static')).default ?? 'ffmpeg';
+    } catch {
+      return 'ffmpeg';
+    }
   }
 })();
 

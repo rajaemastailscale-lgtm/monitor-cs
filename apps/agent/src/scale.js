@@ -1,0 +1,155 @@
+// Digital scale over RS232 (USB-serial adapter → /dev/ttyUSB0) → server.
+// Built for the Fujitsu FSR-B series, whose data format is not published: the parser understands the
+// usual balance output lines instead of one fixed format, e.g.
+//   "ST,GS,+  123.45 g"   "US,GS,+  123.4 g"   "+ 0123.45 g"   "S S     123.45 g"   "N    +123.45g"   "123.45"
+// A stability flag (ST/S = stable, US/D/? = moving) is used when the scale sends one; otherwise a
+// weight that stays the same for ~1.5 s counts as stable. The last raw lines are kept for
+// "Uji timbangan" so the format can be checked on the real scale.
+//
+// No native module: the port is set up with `stty` and read as a stream.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+export const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+export const DEFAULT_SCALE = { mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '' };
+
+/** Serial ports on this machine: USB-serial adapters first. */
+export function listSerialPorts() {
+  try {
+    const all = fs.readdirSync('/dev').filter((d) => /^tty(USB|ACM)\d+$/.test(d) || /^ttyS\d$/.test(d) || /^ttyAMA\d$/.test(d));
+    const rank = (d) => (d.startsWith('ttyUSB') ? 0 : d.startsWith('ttyACM') ? 1 : 2);
+    return all.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true })).map((d) => `/dev/${d}`);
+  } catch {
+    return [];
+  }
+}
+
+const UNIT_TO_G = { g: 1, kg: 1000, mg: 0.001, ct: 0.2 };
+
+/**
+ * One output line → { value (gram), stable (true/false/null = unknown), unit, note }.
+ * Returns null for lines without a weight (headers, blank lines, date/time).
+ */
+export function parseScaleLine(raw) {
+  const line = String(raw).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim();
+  if (!line) return null;
+  const up = line.toUpperCase();
+  if (/\b(OL|OVER|OVERLOAD)\b|-OL-|\bERR/.test(up)) return { value: null, stable: false, unit: null, note: 'Timbangan kelebihan beban / error' };
+  // last number in the line, with an optional sign (spaces allowed between sign and digits)
+  const nums = [...line.matchAll(/([+-])?\s*(\d+(?:[.,]\d+)?)/g)];
+  if (!nums.length) return null;
+  const m = nums[nums.length - 1];
+  const after = line.slice(m.index + m[0].length).trim().toLowerCase();
+  const unitMatch = after.match(/^(kg|mg|g|ct|oz|lb|dwt|tl|gn|pcs|%)/);
+  const unit = unitMatch ? unitMatch[1] : null;
+  // a bare number line ("123.45") is accepted as grams; date/time-looking lines are not
+  if (!unit && /\d[:/]\d/.test(line)) return null;
+  let value = Number(m[2].replace(',', '.')) * (m[1] === '-' ? -1 : 1);
+  if (unit && !(unit in UNIT_TO_G)) return { value: null, stable: false, unit, note: `Satuan timbangan ${unit} — ubah ke gram (g)` };
+  value = Math.round(value * (UNIT_TO_G[unit ?? 'g'] ?? 1) * 1000) / 1000;
+  let stable = null;
+  if (/(^|[\s,])(US|UNSTABLE|MOTION)([\s,]|$)|\?|(^|[\s,])D([\s,]|$)/.test(up)) stable = false;
+  else if (/(^|[\s,])(ST|STABLE|S)([\s,]|$)/.test(up)) stable = true;
+  if (value < 0) return { value: null, stable: false, unit: 'g', note: 'Berat negatif — tara/nol-kan timbangan' };
+  return { value, stable, unit: unit ?? 'g', note: null };
+}
+
+/** Reads the scale and calls onReading({value, stable, unit, note, at}) for every weight line. */
+export class ScaleReader {
+  constructor(cfg, { log = console, onReading }) {
+    this.cfg = { ...DEFAULT_SCALE, ...(cfg ?? {}) };
+    Object.assign(this, { log, onReading });
+    this.status = { mode: this.cfg.mode, ok: false, state: this.cfg.mode === 'off' ? 'Tidak dipakai' : 'Menyambung…', port: null, value: null, stable: false, unit: null, note: null, at: null, lines: [] };
+    this.stream = null;
+    this.timer = null;
+    this.pollTimer = null;
+    this.history = []; // [{value, at}] to decide stability when the scale sends no flag
+    this.stopped = false;
+  }
+
+  start() {
+    if (this.cfg.mode !== 'rs232') return;
+    this.stopped = false;
+    this.open().catch(() => {});
+  }
+
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    clearInterval(this.pollTimer);
+    this.stream?.destroy();
+    this.stream = null;
+  }
+
+  set(patch) {
+    this.status = { ...this.status, ...patch };
+  }
+
+  retry(msg) {
+    if (msg !== this.status.state) this.log.warn(`[timbangan] ${msg}`);
+    this.set({ ok: false, state: msg });
+    clearInterval(this.pollTimer);
+    this.stream?.destroy();
+    this.stream = null;
+    if (!this.stopped) this.timer = setTimeout(() => this.open().catch(() => {}), 5000);
+  }
+
+  async open() {
+    const port = this.cfg.port === 'auto' || !this.cfg.port ? listSerialPorts()[0] : this.cfg.port;
+    if (!port || !fs.existsSync(port)) return this.retry(port ? `port ${port} tidak ada — cek kabel/adaptor USB-serial` : 'adaptor USB-serial belum tercolok');
+    const baud = BAUDS.includes(Number(this.cfg.baud)) ? Number(this.cfg.baud) : 9600;
+    const parity = this.cfg.parity === 'even' ? ['parenb', '-parodd'] : this.cfg.parity === 'odd' ? ['parenb', 'parodd'] : ['-parenb'];
+    const flag = process.platform === 'darwin' ? '-f' : '-F';
+    try {
+      await run('stty', [flag, port, String(baud), 'cs8', '-cstopb', ...parity, 'raw', '-echo', '-ixon', '-ixoff', '-crtscts', 'clocal'], { timeout: 5000 });
+    } catch (e) {
+      const msg = /denied/i.test(String(e.stderr || e.message)) ? `tidak ada izin membuka ${port} (grup dialout)` : `gagal mengatur ${port}: ${String(e.stderr || e.message).trim().split('\n')[0]}`;
+      return this.retry(msg);
+    }
+    let buf = '';
+    const s = fs.createReadStream(port, { highWaterMark: 256 });
+    this.stream = s;
+    this.set({ port, state: `Menunggu data dari ${port} (${baud} bps)…` });
+    s.on('data', (chunk) => {
+      buf += chunk.toString('latin1');
+      const parts = buf.split(/\r\n|\r|\n/);
+      buf = parts.pop() ?? '';
+      if (buf.length > 512) buf = buf.slice(-512);
+      for (const p of parts) this.onLine(p);
+    });
+    s.on('error', (e) => this.retry(/EACCES/.test(e.code) ? `tidak ada izin membuka ${port} (grup dialout)` : `${port}: ${e.message}`));
+    s.on('close', () => !this.stopped && this.stream === s && this.retry(`${port} tertutup — kabel dicabut?`));
+    // Scales that only answer on request: send the configured command (e.g. "P" or "SI") twice a second.
+    const poll = String(this.cfg.poll ?? '');
+    if (poll) {
+      const cmd = poll.replace(/\\r/g, '\r').replace(/\\n/g, '\n');
+      const out = fs.createWriteStream(port, { flags: 'a' });
+      out.on('error', () => {});
+      this.pollTimer = setInterval(() => out.write(cmd.endsWith('\n') || cmd.endsWith('\r') ? cmd : cmd + '\r\n'), 500);
+    }
+  }
+
+  onLine(raw) {
+    const text = raw.replace(/[^\x20-\x7e]/g, '').trim();
+    if (!text) return;
+    this.status.lines = [...this.status.lines, text].slice(-8);
+    const r = parseScaleLine(text);
+    if (!r) return;
+    const now = Date.now();
+    let stable = r.stable;
+    if (r.value != null) {
+      this.history.push({ value: r.value, at: now });
+      this.history = this.history.filter((h) => now - h.at < 3000);
+      if (stable == null) {
+        // no flag from the scale: the same weight for at least 1.5 s
+        const since = this.history.filter((h) => now - h.at <= 1500);
+        stable = since.length >= 2 && now - since[0].at >= 1000 && since.every((h) => h.value === r.value);
+      }
+    }
+    const reading = { value: r.value, stable: !!stable && r.value != null && r.value > 0, unit: r.unit, note: r.note, at: new Date(now).toISOString() };
+    this.set({ ok: true, state: 'Terhubung', ...reading });
+    this.onReading?.(reading);
+  }
+}

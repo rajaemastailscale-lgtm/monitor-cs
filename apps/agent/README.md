@@ -4,6 +4,8 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
 
 - **Kamera counter** → server, hanya saat counter melayani pelanggan (atau saat **Uji kamera**):
   Tapo (RTSP), webcam USB (`v4l2:/dev/video0`), ~1 gambar/detik per kamera.
+- **Timbangan RS232** (mis. Fujitsu FSR-B1200, lewat adaptor USB-serial) → server: berat langsung
+  dari kabel data, dipakai lebih dulu dari pembacaan kamera (README utama 5.4a).
 - **Alat XRF TrueX** → server: tarik database hasil ukur alat lewat **ADB** (kabel USB atau
   Wi-Fi), buka (SQLCipher v3), kirim setiap pembacaan baru + fotonya ke
   `POST /api/agent/xrf-readings`. Server hanya menerima data alat dari edge.
@@ -29,6 +31,15 @@ Tanpa layar pun bisa (pemasangan lewat SSH). Dengan monitor + desktop (mis. Armb
 edge dipakai seperti aplikasi: ikon **Raja Emas Edge** di menu dan terbuka otomatis saat login.
 
 ## Pasang
+
+**Cara utama: paket `.deb`** (aplikasi native + layanan + Node.js dalam satu paket, tanpa Chromium,
+tanpa `git`). Lihat [apps/edge-linux-app/README.md](../edge-linux-app/README.md):
+
+```bash
+wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+```
+
+Cara lama, dari kode sumber (aplikasi dibuka di jendela Chromium):
 
 ```bash
 git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs
@@ -108,6 +119,10 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `xrf.mode` | `usb` \| `wifi` \| `off` | Sambungan ke alat XRF TrueX |
 | `xrf.host` | `192.168.1.50:5555` | Untuk `wifi` (alat dalam mode `adb tcpip 5555`) |
 | `xrf.path` | `/mnt/media_rw/extsd/TrueX` | Folder TrueX di kartu SD alat |
+| `scale.mode` | `rs232` \| `off` | Timbangan lewat kabel data RS232 (USB-serial); `off` = dibaca kamera |
+| `scale.port` | `auto`, `/dev/ttyUSB0` | Port serial; `auto` = adaptor USB-serial pertama |
+| `scale.baud`, `scale.parity` | `9600`, `none` | Samakan dengan menu komunikasi timbangan (`none` = 8N1, `even`, `odd`) |
+| `scale.poll` | `P`, `SI` | Perintah minta-berat untuk timbangan yang tidak mengirim otomatis; kosong = tidak dikirim |
 | `statusPort` | `8090` | Aplikasi (localhost) + halaman status di jaringan; `0` = mati. Env `RAJAEMAS_EDGE_PORT` menimpa |
 
 ## Catatan

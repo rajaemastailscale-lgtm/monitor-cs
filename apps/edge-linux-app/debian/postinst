@@ -1,0 +1,33 @@
+#!/bin/sh
+# Raja Emas Edge — after install / upgrade
+set -e
+U=rajaemas-edge
+if ! id "$U" >/dev/null 2>&1; then
+  useradd --system --home-dir /var/lib/rajaemas-edge --shell /usr/sbin/nologin "$U"
+fi
+for g in plugdev video dialout; do
+  if getent group "$g" >/dev/null; then usermod -aG "$g" "$U" || true; fi
+done
+install -d -o "$U" -g "$U" -m 0750 /var/lib/rajaemas-edge
+install -d -o "$U" -g "$U" -m 0700 /etc/rajaemas-edge
+# Config from an older git-based install (same path) is kept; make sure the service can read it.
+chown -R "$U:$U" /etc/rajaemas-edge /var/lib/rajaemas-edge || true
+chmod 0755 /usr/bin/rajaemas-edge /opt/rajaemas-edge/bin/node || true
+# The git-based installer left its own copies; the package versions take over.
+rm -f /etc/systemd/system/rajaemas-edge.service /usr/local/bin/rajaemas-edge /usr/local/bin/rajaemas-edge-gui \
+  /etc/xdg/autostart/rajaemas-edge.desktop /usr/share/applications/rajaemas-edge.desktop /etc/udev/rules.d/51-rajaemas-edge-adb.rules
+if command -v udevadm >/dev/null; then udevadm control --reload-rules || true; udevadm trigger || true; fi
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload || true
+  systemctl enable rajaemas-edge >/dev/null 2>&1 || true
+  systemctl restart rajaemas-edge || true
+fi
+gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+cat <<MSG
+
+Raja Emas Edge terpasang.
+  Aplikasi   : menu "Raja Emas Edge" (terbuka layar penuh saat login; matikan: sudo rajaemas-edge autostart off)
+  Pasangkan  : di aplikasi, Pengaturan -> tempel link dari https://<domain>/edge -> Pasang edge
+  Status     : rajaemas-edge status   |   Log: rajaemas-edge logs
+MSG
+exit 0

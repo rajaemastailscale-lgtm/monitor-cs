@@ -1,0 +1,3 @@
+# Raja Emas Edge: the TrueX XRF analyzer is an Android device reached over ADB.
+# Dedicated edge box: let the plugdev group open USB devices (ADB needs raw USB access).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", MODE="0664", GROUP="plugdev"

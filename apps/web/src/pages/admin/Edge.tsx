@@ -23,12 +23,23 @@ interface EdgeStatus {
   version: string;
   platform?: string;
   uptimeSec?: number;
-  config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string } };
+  config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string }; scale?: ScaleCfg };
   videoDevices: string[];
+  serialPorts?: string[];
+  scale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; stable: boolean; note: string | null; at: string | null; lines: string[] };
   /** Tablet edge Android: sumber "tablet" = kamera belakang tablet. */
   tabletCamera?: boolean;
   battery?: { percent: number; charging: boolean };
 }
+interface ScaleCfg {
+  mode: string;
+  port: string;
+  baud: number;
+  parity: string;
+  poll: string;
+}
+const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+
 interface EdgeCounter {
   id: string;
   nama: string;
@@ -49,7 +60,7 @@ interface Me {
   branch: { nama: string };
 }
 
-const INSTALL = 'sudo apt-get install -y git && git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs && sudo bash apps/agent/linux/install.sh';
+const INSTALL = 'wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb';
 const setupLink = (token: string) => `rajaemas-edge://setup?${new URLSearchParams({ server: location.origin, token }).toString()}`;
 /** rtsp://akun:sandi@host/… → rtsp://akun:•••@host/… (tampilan saja) */
 const maskUrl = (u: string) => u.replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*@/gi, '$1:•••@');
@@ -123,7 +134,8 @@ export default function Edge() {
           <div className="body">
             <ol>
               <li>
-                Di Orange Pi (Armbian/Ubuntu/Debian), jalankan sekali:
+                Di Orange Pi (Armbian/Ubuntu/Debian, arm64), pasang paket aplikasi Raja Emas Edge sekali (mini PC x86-64: ganti <code>arm64</code> dengan{' '}
+                <code>amd64</code>):
                 <CopyBox text={INSTALL} onCopy={() => showToast('Perintah install disalin')} />
               </li>
               <li>
@@ -133,8 +145,8 @@ export default function Edge() {
               <li>Setelah online, kamera dan alat XRF diatur dari halaman ini (tombol Atur).</li>
             </ol>
             <div className="muted">
-              Kode: <a href="https://github.com/syuhadahanif13/monitor-cs/tree/main/apps/agent">github.com/syuhadahanif13/monitor-cs</a> · tablet edge Android memakai
-              link yang sama (pindai QR).
+              Unduhan: <a href="https://github.com/syuhadahanif13/monitor-cs/releases/latest">rilis terbaru di GitHub</a> · tablet edge Android memakai link
+              yang sama (pindai QR).
             </div>
           </div>
         </details>
@@ -199,6 +211,24 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
                 </span>
               )}
             </div>
+            {e.scale && e.scale.mode === 'rs232' && (
+              <div className="edge-xrf">
+                <b>Timbangan RS232</b>{' '}
+                <span className={e.scale.ok ? 'ok' : 'bad'}>
+                  {e.scale.ok ? 'terhubung' : e.scale.state}
+                  {e.scale.port ? ` · ${e.scale.port}` : ''}
+                  {e.scale.ok && e.scale.value != null ? ` · ${e.scale.value} g${e.scale.stable ? ' (stabil)' : ''}` : ''}
+                </span>
+                {e.scale.lines?.length > 0 && (
+                  <details>
+                    <summary className="muted" style={{ fontSize: 12, cursor: 'pointer' }}>
+                      Data mentah dari timbangan
+                    </summary>
+                    <pre className="edge-raw">{e.scale.lines.join('\n')}</pre>
+                  </details>
+                )}
+              </div>
+            )}
             <div className="muted" style={{ fontSize: 12 }}>
               {e.platform} · menyala {dur(e.uptimeSec)} · {e.config.fps} gbr/dtk · lebar {e.config.width}px
               {e.battery && e.battery.percent >= 0 ? ` · baterai ${e.battery.percent}%${e.battery.charging ? ' (dicas)' : ''}` : ''}
@@ -319,13 +349,15 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
   const [width, setWidth] = useState(e.config.width);
   const [xrfMode, setXrfMode] = useState(e.config.xrf.mode);
   const [xrfHost, setXrfHost] = useState(e.config.xrf.host ?? '');
+  const [scale, setScale] = useState<ScaleCfg>({ mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '', ...(e.config.scale ?? {}) });
+  const canScale = !e.tabletCamera; // RS232 only on the Linux edge
   // Edge Linux: webcam USB yang terdeteksi; tablet edge Android: kamera belakang tablet.
   const devices = e.tabletCamera ? [] : e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
 
   const save = () => {
     const cameras = Object.fromEntries(ROLES.map((r) => [r.key, sel[r.key] === 'rtsp' ? rtsp[r.key].trim() : sel[r.key]]));
     run(
-      () => api(`/api/edge/${c.id}/config`, { body: { cameras, fps, width, xrf: { mode: xrfMode, host: xrfHost } } }).then(done),
+      () => api(`/api/edge/${c.id}/config`, { body: { cameras, fps, width, xrf: { mode: xrfMode, host: xrfHost }, scale: canScale ? scale : undefined } }).then(done),
       'Pengaturan dikirim — edge menjalankan ulang (±5 detik)',
     );
   };
@@ -380,6 +412,54 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
           </label>
         )}
       </div>
+      {canScale && (
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          <label className="grow">
+            <span className="f">Timbangan</span>
+            <select className="in" value={scale.mode} onChange={(ev) => setScale({ ...scale, mode: ev.target.value })}>
+              <option value="off">Dibaca dari kamera</option>
+              <option value="rs232">Kabel data RS232</option>
+            </select>
+          </label>
+          {scale.mode === 'rs232' && (
+            <>
+              <label className="grow">
+                <span className="f">Port</span>
+                <select className="in" value={scale.port} onChange={(ev) => setScale({ ...scale, port: ev.target.value })}>
+                  <option value="auto">Otomatis{e.serialPorts?.[0] ? ` (${e.serialPorts[0]})` : ''}</option>
+                  {(e.serialPorts ?? []).map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="f">Baud</span>
+                <select className="in" value={scale.baud} onChange={(ev) => setScale({ ...scale, baud: Number(ev.target.value) })}>
+                  {BAUDS.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span className="f">Paritas</span>
+                <select className="in" value={scale.parity} onChange={(ev) => setScale({ ...scale, parity: ev.target.value })}>
+                  <option value="none">8N1</option>
+                  <option value="even">Genap</option>
+                  <option value="odd">Ganjil</option>
+                </select>
+              </label>
+              <label className="grow">
+                <span className="f">Perintah minta berat</span>
+                <input className="in" placeholder="kosong = otomatis" value={scale.poll} onChange={(ev) => setScale({ ...scale, poll: ev.target.value })} />
+              </label>
+            </>
+          )}
+        </div>
+      )}
       <div className="row" style={{ gap: 8 }}>
         <button className="btn sm" onClick={save}>
           Simpan ke edge

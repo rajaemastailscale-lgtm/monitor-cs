@@ -56,7 +56,8 @@ export interface XrfPoint {
 
 export interface PhaseData {
   berat: number | null;          // gross weight (g) from scale
-  beratSumber: 'kamera' | 'manual' | null;
+  /** kamera = dibaca dari layar timbangan (AI); rs232 = dari kabel data timbangan; manual = diketik CS */
+  beratSumber: 'kamera' | 'rs232' | 'manual' | null;
   beratFoto: string | null;      // photo of scale at the moment weight was fixed
   nonEmas: number;               // stones / non-gold parts (g)
   foto: string | null;           // tray photo
@@ -162,6 +163,8 @@ export interface ScaleReading {
   at: string;
   /** Why there is no usable value (unit is not gram, negative, display not readable). */
   note?: string | null;
+  /** Where the value comes from: the scale's RS232 data cable, or the camera reading its display. */
+  source?: 'rs232' | 'kamera';
 }
 /** Area of the scale's LCD inside the scale-camera frame, as fractions 0..1 of width/height. */
 export interface ScaleRoi {

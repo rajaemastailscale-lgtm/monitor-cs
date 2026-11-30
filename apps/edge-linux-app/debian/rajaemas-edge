@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Raja Emas Edge (paket .deb)
+#   rajaemas-edge status | logs | gui [--kiosk]
+#   sudo rajaemas-edge setup '<link>' | restart | stop | start
+#   sudo rajaemas-edge autostart on|off     buka aplikasi layar penuh saat login (bawaan: on)
+set -e
+NODE=/opt/rajaemas-edge/bin/node
+APP=/opt/rajaemas-edge/src/index.js
+AUTO=/etc/xdg/autostart/rajaemas-edge-kiosk.desktop
+case "${1:-status}" in
+  setup)
+    [ -n "${2:-}" ] || { echo "Pakai: sudo rajaemas-edge setup 'rajaemas-edge://setup?server=…&token=…'"; exit 1; }
+    sudo -u rajaemas-edge RAJAEMAS_EDGE_CONFIG=/etc/rajaemas-edge/config.json "$NODE" "$APP" setup "$2"
+    systemctl restart rajaemas-edge && echo "Layanan dijalankan ulang." ;;
+  status)  systemctl --no-pager status rajaemas-edge | head -5; echo; curl -fsS http://127.0.0.1:8090/status 2>/dev/null && echo ;;
+  logs)    journalctl -u rajaemas-edge -f -n 100 ;;
+  gui)     shift; exec /usr/bin/rajaemas-edge-app "$@" ;;
+  restart|stop|start) systemctl "$1" rajaemas-edge ;;
+  autostart)
+    case "${2:-}" in
+      on)  sed -i 's/^Hidden=true/Hidden=false/' "$AUTO" && echo "Aplikasi terbuka layar penuh saat login." ;;
+      off) sed -i 's/^Hidden=false/Hidden=true/' "$AUTO" && echo "Aplikasi tidak lagi terbuka saat login (tetap ada di menu)." ;;
+      *)   grep -q '^Hidden=true' "$AUTO" && echo off || echo on ;;
+    esac ;;
+  version) dpkg-query -W -f='${Version}\n' raja-emas-edge 2>/dev/null || echo "?" ;;
+  *) echo "rajaemas-edge setup '<link>' | status | logs | gui [--kiosk] | restart | stop | start | autostart on|off | version"; exit 1 ;;
+esac

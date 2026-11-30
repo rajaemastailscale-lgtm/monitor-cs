@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Raja Emas Edge",
+  "mainBinaryName": "rajaemas-edge-app",
+  "version": "1.1.0",
+  "identifier": "id.rajaemas.edge.linux",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Raja Emas Edge",
+        "url": "index.html",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 480,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "category": "Utility",
+    "shortDescription": "Kamera counter & alat XRF Raja Emas",
+    "longDescription": "Edge counter Raja Emas: mengirim gambar kamera (Tapo RTSP / webcam USB) dan hasil alat XRF TrueX ke server CS Monitor. Berisi layanan latar rajaemas-edge (systemd) dan aplikasi Raja Emas Edge.",
+    "publisher": "Raja Emas Indonesia",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
+    "linux": {
+      "deb": {
+        "depends": ["ffmpeg", "adb", "curl"],
+        "section": "utils",
+        "files": {
+          "/opt/rajaemas-edge": "../build/edge",
+          "/usr/bin/rajaemas-edge": "../debian/rajaemas-edge",
+          "/lib/systemd/system/rajaemas-edge.service": "../debian/rajaemas-edge.service",
+          "/lib/udev/rules.d/51-rajaemas-edge-adb.rules": "../debian/51-rajaemas-edge-adb.rules",
+          "/etc/xdg/autostart/rajaemas-edge-kiosk.desktop": "../debian/rajaemas-edge-kiosk.desktop"
+        },
+        "postInstallScript": "../debian/postinst",
+        "preRemoveScript": "../debian/prerm",
+        "postRemoveScript": "../debian/postrm"
+      }
+    }
+  }
+}

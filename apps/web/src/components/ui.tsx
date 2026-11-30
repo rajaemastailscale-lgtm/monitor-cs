@@ -233,7 +233,10 @@ export function ScaleBadge({ p, scale, weighing }: { p: Item['awal'] | null; sca
   if (weighing)
     return (
       <div className="badge">
-        <small>{scale?.stable ? '● STABIL' : '● MENIMBANG…'}</small>
+        <small>
+          {scale?.stable ? '● STABIL' : '● MENIMBANG…'}
+          {scale?.source === 'rs232' ? ' · RS232' : scale?.source === 'kamera' ? ' · kamera' : ''}
+        </small>
         <b>{scale?.value != null ? gram(scale.value) : '–'}</b>
         {scale?.value == null && scale?.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{scale.note}</small>}
       </div>

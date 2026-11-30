@@ -41,13 +41,16 @@ footer{padding:10px 20px;color:var(--redup);font-size:12px;border-top:1px solid 
 .form h2{margin:0;font-size:22px}
 label{display:block;font-size:13px;color:var(--redup);margin:10px 0 6px}
 input,select,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1.5px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#fff;font:15px Roboto,system-ui,sans-serif}
-select option{color:#000}
+select{-webkit-appearance:none;appearance:none;background-color:#3b2b44;padding-right:38px;background-image:linear-gradient(45deg,transparent 50%,#e6c770 50%),linear-gradient(135deg,#e6c770 50%,transparent 50%);background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%;background-size:6px 6px;background-repeat:no-repeat}
+select option{color:#fff;background:#3b2b44}
 textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:13px}
 .row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:180px}
 .camrow{display:grid;grid-template-columns:150px 220px 1fr;gap:10px;align-items:center;margin-top:8px}
 .camrow b{text-transform:capitalize}
 @media (max-width:700px){.camrow{grid-template-columns:1fr}}
 .msg{padding:10px 14px;border-radius:12px;font-size:14px}
+.weight{font-size:44px;font-weight:700;color:var(--emas);font-variant-numeric:tabular-nums;margin:6px 0}
+.raw{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--redup);background:rgba(0,0,0,.25);border-radius:10px;padding:8px 10px;white-space:pre-wrap;max-height:150px;overflow:auto;margin-top:8px}
 .msg.err{background:rgba(255,138,128,.14);color:#ffd2cc}.msg.ok{background:rgba(95,211,141,.14);color:#c9f3d9}
 .overlay{position:fixed;inset:0;background:rgba(20,12,24,.85);display:grid;place-items:center;z-index:9;text-align:center;font-size:18px}
 [hidden]{display:none!important}
@@ -68,6 +71,13 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
   <main id="home">
     <div class="msg err" id="remoteNote" hidden>Halaman status dari jaringan. Pratinjau kamera dan pengaturan hanya tersedia di aplikasi Raja Emas Edge pada perangkat ini.</div>
     <div class="grid" id="cams"></div>
+    <div class="panel" id="scalePanel" hidden>
+      <h3>Timbangan (RS232)</h3>
+      <div class="muted" id="scaleState"></div>
+      <div class="weight" id="scaleValue">–</div>
+      <div class="muted" id="scaleNote"></div>
+      <details><summary class="muted" style="cursor:pointer">Uji timbangan: data mentah dari kabel</summary><div class="raw" id="scaleRaw">(belum ada data)</div></details>
+    </div>
     <div class="panel" id="xrfPanel" hidden>
       <h3>Alat XRF TrueX</h3>
       <div class="muted" id="xrfText"></div>
@@ -89,7 +99,7 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
 
       <div class="panel">
         <h3>Pasang cepat dengan link</h3>
-        <div class="muted">Di laptop admin: <b>Pengaturan → baris counter → Pasang tablet edge</b>, isi kamera &amp; alat XRF, lalu salin linknya (<code>rajaemas-edge://setup?…</code>; dari "Salin perintah Linux" cukup ambil bagian di dalam tanda kutip).</div>
+        <div class="muted">Di website: buka <b>/edge</b> (mis. monitor-cs.rajaemas.cloud/edge) → kartu counter → <b>Pasang edge</b> → <b>Salin link</b>, lalu tempel di sini (<code>rajaemas-edge://setup?…</code>). Kamera &amp; alat XRF bisa diatur dari panel itu setelah edge online.</div>
         <label for="link">Link pemasangan</label>
         <textarea id="link" placeholder="rajaemas-edge://setup?server=https://monitor-cs.rajaemas.cloud&token=…"></textarea>
         <div class="actions" style="margin-top:12px"><button class="gold-btn" id="linkBtn">Pasang dari link</button></div>
@@ -109,6 +119,21 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
           <div><label for="fps">Gambar per detik</label><input id="fps" type="number" min="0.2" max="5" step="0.5"></div>
           <div><label for="width">Lebar gambar (px)</label><input id="width" type="number" min="320" max="1920" step="10"></div>
         </div>
+
+        <label for="scaleMode">Timbangan</label>
+        <div class="row">
+          <select id="scaleMode">
+            <option value="off">Dibaca dari kamera</option>
+            <option value="rs232">Kabel data RS232 (USB-serial)</option>
+          </select>
+          <select id="scalePort"></select>
+        </div>
+        <div class="row" id="scaleOpts">
+          <div><label for="scaleBaud">Kecepatan (baud)</label><select id="scaleBaud"></select></div>
+          <div><label for="scaleParity">Paritas</label><select id="scaleParity"><option value="none">Tidak ada (8N1)</option><option value="even">Genap (even)</option><option value="odd">Ganjil (odd)</option></select></div>
+          <div><label for="scalePoll">Perintah minta berat (opsional)</label><input id="scalePoll" placeholder="kosong = timbangan kirim otomatis"></div>
+        </div>
+        <div class="muted" id="scaleHint" style="margin-top:6px">Samakan kecepatan & paritas dengan menu komunikasi di timbangan (umumnya 9600, 8N1). Data mentah tampil di layar utama → Uji timbangan.</div>
 
         <label for="xrfMode">Alat XRF TrueX</label>
         <div class="row">
@@ -200,6 +225,15 @@ function render() {
     for (const el of [...box.children]) if (!el.id) el.remove();
   }
 
+  const sc = s.scale || { mode: 'off' };
+  $('scalePanel').hidden = !s.paired || sc.mode !== 'rs232';
+  if (sc.mode === 'rs232') {
+    $('scaleState').textContent = (sc.ok ? 'Terhubung' : sc.state) + (sc.port ? ' · ' + sc.port : '');
+    const fresh = sc.at && Date.now() - new Date(sc.at).getTime() < 5000;
+    $('scaleValue').textContent = fresh && sc.value != null ? sc.value.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' g' : '–';
+    $('scaleNote').textContent = !fresh ? 'Belum ada data dari timbangan' : sc.note || (sc.stable ? '● Stabil' : '● Bergerak…');
+    $('scaleRaw').textContent = (sc.lines || []).join('\n') || '(belum ada data)';
+  }
   $('xrfPanel').hidden = !s.paired || s.xrf.mode === 'off';
   $('xrfText').textContent = s.xrf.mode === 'off' ? '' : (s.xrf.ok ? 'Terhubung' : s.xrf.state) + (s.xrf.lastReading != null ? ` · pembacaan terakhir #${s.xrf.lastReading}` : '') + (s.xrf.sent ? ` · ${s.xrf.sent} terkirim sejak aplikasi menyala` : '') + (s.xrf.mode === 'usb' ? ' (kabel USB)' : ` (Wi-Fi ${s.xrf.host || ''})`);
   $('foot').textContent = s.host + (s.server ? ' · ' + s.server : '');
@@ -270,6 +304,16 @@ function fillForm() {
     };
   $('fps').value = c.fps;
   $('width').value = c.width;
+  const scl = c.scale || { mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '' };
+  $('scaleMode').value = scl.mode;
+  $('scalePort').innerHTML = ['auto'].concat(c.serialPorts || []).concat(scl.port !== 'auto' && !(c.serialPorts || []).includes(scl.port) ? [scl.port] : [])
+    .map((p) => `<option value="${esc(p)}" ${p === scl.port ? 'selected' : ''}>${p === 'auto' ? 'Port otomatis' + ((c.serialPorts || [])[0] ? ' (' + c.serialPorts[0] + ')' : ' (belum ada adaptor)') : esc(p)}</option>`).join('');
+  $('scaleBaud').innerHTML = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => `<option value="${b}" ${b === Number(scl.baud) ? 'selected' : ''}>${b}</option>`).join('');
+  $('scaleParity').value = scl.parity || 'none';
+  $('scalePoll').value = scl.poll || '';
+  const scaleVis = () => { const on = $('scaleMode').value === 'rs232'; $('scalePort').hidden = !on; $('scaleOpts').hidden = !on; $('scaleHint').hidden = !on; };
+  $('scaleMode').onchange = scaleVis;
+  scaleVis();
   $('xrfMode').value = c.xrf.mode;
   $('xrfHost').value = c.xrf.host || '';
   $('xrfHost').hidden = c.xrf.mode !== 'wifi';
@@ -290,6 +334,7 @@ function formBody() {
     fps: Number($('fps').value),
     width: Number($('width').value),
     xrf: { mode: $('xrfMode').value, host: $('xrfHost').value.trim(), path: S.settings.xrf.path },
+    scale: { mode: $('scaleMode').value, port: $('scalePort').value || 'auto', baud: Number($('scaleBaud').value), parity: $('scaleParity').value, poll: $('scalePoll').value.trim() },
   };
 }
 

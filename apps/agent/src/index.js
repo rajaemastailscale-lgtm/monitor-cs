@@ -15,6 +15,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { Camera, ffmpegPath } from './camera.js';
 import { XrfPuller, DEFAULT_XRF_PATH } from './xrf.js';
+import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 
 const VERSION = '1.1.0';
 const ROLES = ['baki', 'timbangan', 'xrf'];
@@ -71,8 +72,22 @@ function configFromLink(link, old) {
     xrf: xd
       ? { mode: xd.startsWith('wifi') ? 'wifi' : xd === 'usb' ? 'usb' : 'off', host: xd.startsWith('wifi:') ? xd.slice(5) : '', path: q('xrfpath') || DEFAULT_XRF_PATH }
       : (old.xrf ?? { mode: 'off', host: '', path: DEFAULT_XRF_PATH }),
+    scale: old.scale ?? DEFAULT_SCALE,
     statusPort: old.statusPort ?? 8090,
   };
+}
+
+/** Timbangan RS232 settings from a form / the website panel. */
+function cleanScale(b, old) {
+  const mode = b?.mode === 'rs232' ? 'rs232' : 'off';
+  const port = String(b?.port ?? old?.port ?? 'auto').trim() || 'auto';
+  if (port !== 'auto' && !/^\/dev\/tty[A-Za-z0-9]+$/.test(port)) throw new Error('Port timbangan: auto atau /dev/ttyUSB0');
+  const baud = Number(b?.baud ?? old?.baud ?? 9600);
+  if (!BAUDS.includes(baud)) throw new Error('Kecepatan (baud) timbangan tidak dikenal');
+  const parity = ['none', 'even', 'odd'].includes(b?.parity) ? b.parity : 'none';
+  const poll = String(b?.poll ?? '').slice(0, 20);
+  if (/[^\x20-\x7e]/.test(poll)) throw new Error('Perintah minta-berat hanya boleh huruf/angka biasa');
+  return { mode, port, baud, parity, poll };
 }
 
 /** Config from the app's Settings screen. A blank token keeps the current one. */
@@ -97,6 +112,7 @@ function configFromForm(b, old) {
     fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
     width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
     xrf: { mode, host, path: String(b.xrf?.path ?? '').trim() || old.xrf?.path || DEFAULT_XRF_PATH },
+    scale: b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE),
     statusPort: old.statusPort ?? 8090,
   };
 }
@@ -206,7 +222,7 @@ function connect() {
         const c = msg.config ?? {};
         writeConfig(
           configFromForm(
-            { serverUrl: old.serverUrl, agentToken: '', cameras: c.cameras, fps: c.fps, width: c.width, xrf: { ...c.xrf, path: old.xrf?.path } },
+            { serverUrl: old.serverUrl, agentToken: '', cameras: c.cameras, fps: c.fps, width: c.width, xrf: { ...c.xrf, path: old.xrf?.path }, scale: c.scale },
             old,
           ),
         );
@@ -228,6 +244,20 @@ function connect() {
 
 const xrf = new XrfPuller(cfg, { log, statePath });
 
+// Timbangan RS232: every weight goes to the server (it prefers these over the camera reading).
+let lastScaleSent = { key: '', at: 0 };
+const scale = new ScaleReader(cfg.scale, {
+  log,
+  onReading: (r) => {
+    const key = `${r.value}|${r.stable}|${r.note}`;
+    const now = Date.now();
+    if (key === lastScaleSent.key && now - lastScaleSent.at < 1000) return; // unchanged: at most 1/s
+    if (now - lastScaleSent.at < 200) return; // fast scales (10+ lines/s): at most 5/s
+    lastScaleSent = { key, at: now };
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'scale_device', reading: r }));
+  },
+});
+
 /** Status + settings (never the token) for the website panel /edge, every 5 s while connected. */
 function reportStatus() {
   if (ws?.readyState !== WebSocket.OPEN) return;
@@ -237,8 +267,9 @@ function reportStatus() {
       type: 'edge_status',
       status: {
         ...statusJson(),
-        config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host } },
+        config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host }, scale: st.scale },
         videoDevices: st.videoDevices,
+        serialPorts: st.serialPorts,
         platform: `${os.platform()} ${os.arch()}`,
         uptimeSec: Math.round(process.uptime()),
       },
@@ -262,6 +293,7 @@ function statusJson() {
       lastSentSecAgo: lastSent[c.role] ? Math.round((Date.now() - lastSent[c.role]) / 1000) : null,
     })),
     xrf: { mode: xrf.xrf.mode, ...xrf.status },
+    scale: scale.status,
     host: os.hostname(),
     version: VERSION,
   };
@@ -286,6 +318,8 @@ function settingsJson() {
     fps: c.fps ?? 1,
     width: c.width ?? 960,
     xrf: { mode: 'off', host: '', path: DEFAULT_XRF_PATH, ...(c.xrf ?? {}) },
+    scale: { ...DEFAULT_SCALE, ...(c.scale ?? {}) },
+    serialPorts: listSerialPorts(),
     videoDevices,
     configPath,
   };
@@ -330,6 +364,7 @@ function restartSoon() {
   setTimeout(() => {
     cameras.forEach((c) => c.stop());
     xrf.stop();
+    scale.stop();
     process.exit(0);
   }, 400);
 }
@@ -394,9 +429,10 @@ if (statusPort) {
 
 if (paired) {
   log.info(`Raja Emas Edge ${VERSION} · kamera: ${cameras.map((c) => c.role).join(', ') || '(tidak ada)'} · ffmpeg: ${ffmpegPath}`);
-  log.info(`Alat XRF: ${xrf.xrf.mode}`);
+  log.info(`Alat XRF: ${xrf.xrf.mode} · timbangan: ${scale.cfg.mode === 'rs232' ? `RS232 ${scale.cfg.port} ${scale.cfg.baud} bps` : 'kamera'}`);
   connect();
   xrf.start();
+  scale.start();
 }
 
 for (const sig of ['SIGINT', 'SIGTERM'])

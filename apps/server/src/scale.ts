@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import type { ScaleRoi } from '@rajaemas/shared';
 import { env } from './env.ts';
 import { one } from './db.ts';
-import { broadcast, room, setScale } from './realtime.ts';
+import { broadcast, latestFrame, onDeviceScale, room, setScale } from './realtime.ts';
 
 /**
  * Reads the gold scale's LCD from the "timbangan" camera frame.
@@ -163,12 +163,33 @@ export function frameForReading(counterId: string, value: number): Buffer | null
   return f && f.value === value ? f.buf : null;
 }
 
+// ---------- Timbangan RS232 (edge Linux) ----------
+// A weight from the scale's data cable is exact: while weighing it replaces the camera reading.
+// No RS232 weight for DEVICE_FRESH_MS → the camera (AI) reading takes over again.
+const DEVICE_FRESH_MS = 3000;
+const deviceFresh = (counterId: string) => {
+  const d = room(counterId).deviceScale;
+  return !!d && Date.now() - d.at < DEVICE_FRESH_MS;
+};
+
+function applyDeviceScale(counterId: string) {
+  const r = room(counterId);
+  const d = r.deviceScale;
+  if (!r.weighing || !d) return;
+  // Proof photo = the scale camera at the moment of this reading (the display shows the same weight).
+  const frame = latestFrame(counterId, 'timbangan', 5000);
+  if (d.value != null && frame) readingFrames.set(counterId, { value: d.value, buf: frame });
+  setScale(counterId, { value: d.value, stable: d.stable && d.value != null && d.value > 0, at: new Date(d.at).toISOString(), note: d.value == null ? d.note : null, source: 'rs232' });
+}
+onDeviceScale(applyDeviceScale);
+
 export function startWeighing(counterId: string) {
   stopWeighing(counterId);
   const r = room(counterId);
   r.weighing = true;
   setScale(counterId, { value: null, stable: false, at: new Date().toISOString() });
-  if (!client) return; // manual mode: UI shows live camera + input box
+  if (deviceFresh(counterId)) applyDeviceScale(counterId);
+  if (!client) return; // manual mode: UI shows live camera + input box (RS232 weights still arrive)
 
   const recent: (number | null)[] = [];
   let lastFrameAt = 0;
@@ -183,6 +204,7 @@ export function startWeighing(counterId: string) {
   const tick = async () => {
     if (busy) return;
     if (Date.now() - startedAt > 5 * 60_000) return stopWeighing(counterId);
+    if (deviceFresh(counterId)) return; // RS232 weights are coming in: no camera reading needed
     const f = r.frames.get('timbangan');
     if (!f || f.at === lastFrameAt) return;
     busy = true;
@@ -233,7 +255,8 @@ export function startWeighing(counterId: string) {
         } else verified = value; // agrees, or verifier unavailable -> keep the reading, check once only
       }
       if (value != null) readingFrames.set(counterId, { value, buf: frame });
-      setScale(counterId, { value, stable, at: new Date().toISOString(), note: value == null ? (read.note ?? null) : null });
+      if (deviceFresh(counterId)) return; // an RS232 weight arrived while the camera was being read
+      setScale(counterId, { value, stable, at: new Date().toISOString(), note: value == null ? (read.note ?? null) : null, source: 'kamera' });
     } finally {
       busy = false;
     }
