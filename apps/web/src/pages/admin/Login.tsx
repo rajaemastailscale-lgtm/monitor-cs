@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, setToken } from '../../api';
 import { Brand } from '../../components/ui';
 
 export default function Login() {
   const nav = useNavigate();
+  const [params] = useSearchParams();
+  // Kembali ke halaman asal (mis. /edge) setelah masuk; hanya path di situs ini.
+  const next = /^\/(admin|edge)(\/|$)/.test(params.get('next') ?? '') ? params.get('next')! : '/admin';
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -17,7 +20,7 @@ export default function Login() {
     try {
       const r = await api<{ token: string }>('/api/login', { body: { username, pin }, auth: false });
       setToken(r.token);
-      nav('/admin');
+      nav(next);
     } catch (e: any) {
       setErr(e.message);
     } finally {

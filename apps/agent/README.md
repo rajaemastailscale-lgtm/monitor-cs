@@ -61,6 +61,13 @@ Edge yang belum dipasangkan langsung membuka layar Pengaturan. Pengaturan, prati
 jalankan-ulang hanya bisa dari jendela aplikasi di Orange Pi itu sendiri; dari komputer lain halaman
 `:8090` hanya menampilkan status.
 
+### Dikelola dari website (`/edge`)
+
+Setelah edge online, admin bisa memantau dan mengatur edge dari **https://<domain>/edge**: status,
+pratinjau kamera, Uji kamera, sumber kamera & alat XRF, jalankan ulang — tanpa membuka Orange Pi.
+Edge mengirim status tiap 5 detik dan menerima perintah lewat koneksi WebSocket yang sudah ada
+(tidak ada port tambahan yang dibuka). Alamat server dan token hanya bisa diubah di Orange Pi.
+
 ### Pasangkan ke counter
 
 Cara 1 — **di aplikasi**: ⚙ Pengaturan → tempel link → **Pasang dari link**. Cara 2 — lewat terminal / SSH:

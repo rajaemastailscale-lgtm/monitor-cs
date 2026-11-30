@@ -51,6 +51,7 @@ timbangan digital **tanpa port data**, dan XRF **LANscientific** dengan software
 
 | Peran | Login | Bisa apa |
 |---|---|---|
+| **Admin pusat** (`superadmin`) | Ya (`/admin/login`) | Semua fitur admin di **cabang mana pun**: pilih cabang di app bar (konsol, Pengaturan, `/edge`). Hanya admin pusat yang bisa mengubah password akun admin pusat |
 | **Admin cabang** | Ya (`/admin/login`, username + PIN 6 digit) | Semua fitur CS + ubah harga emas, tambah counter & petugas, lihat token edge & QR pemasangan |
 | **CS / petugas** | Ya | Konsol transaksi, timbang, foto, upload PDF XRF, hapus titik XRF (dengan alasan), tandai lunas, riwayat |
 | **Pelanggan / penjual** | **Tidak pernah login** | Hanya tablet di meja CS (dikenali dari token counter di URL), lalu nota & laporan dari QR (link bertanda tangan) |
@@ -469,6 +470,25 @@ Di Orange Pi dengan monitor + desktop, edge Linux dipakai **seperti aplikasi edg
 pratinjau kamera, status, Uji kamera, dan Pengaturan (pasang dengan link, server, kamera, alat XRF).
 Detail: [apps/agent/README.md](apps/agent/README.md).
 
+### Panel edge di website (`/edge`)
+
+`https://<domain>/edge` (login admin cabang atau admin pusat; menu **Edge**) mengelola semua edge
+counter cabang dari website, tanpa membuka Orange Pi:
+
+| Fitur | Keterangan |
+|---|---|
+| Status | Online/offline tiap counter, host, versi, lama menyala, status tiap kamera, alat XRF + pembacaan terakhir, sedang melayani / uji kamera |
+| **Pratinjau** | Gambar kamera edge langsung di panel (kamera dinyalakan ±90 dtk, diperpanjang selama pratinjau terbuka) |
+| **Uji kamera** | Menyalakan/mematikan Uji kamera 5 menit di edge |
+| **Atur** | Sumber tiap kamera (Mati / Tapo RTSP / webcam USB yang terdeteksi di edge), gambar/detik, lebar, alat XRF (USB / Wi-Fi + IP / tidak dipakai). Dikirim ke edge, edge menjalankan ulang ±5 dtk. Password RTSP disamarkan di tampilan. Alamat server & token tidak bisa diubah dari panel |
+| **Jalankan ulang** | Menjalankan ulang layanan edge |
+| **Pasang edge** | Link pemasangan + QR + perintah Linux untuk counter itu; plus perintah install Orange Pi dari GitHub |
+
+Status rinci dan pengaturan dari panel butuh aplikasi edge Linux **1.1+** (edge melaporkan status tiap
+5 detik lewat koneksi WebSocket yang sudah ada). Tablet edge Android dan edge Linux lama tampil
+online/offline saja. Setiap perintah dari panel dicatat di audit log (`edge.config`, `edge.test`,
+`edge.restart`).
+
 ### Tablet pelanggan
 
 Tablet pelanggan **terikat ke akun CS**, bukan ke link per counter:
@@ -603,6 +623,11 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | Metode | Path | Keterangan |
 |---|---|---|
 | GET | `/api/me` | Profil, cabang, harga, daftar counter |
+| GET | `/api/admin/branches` | Admin pusat: semua cabang + cabang aktif sesi |
+| POST | `/api/admin/branch` | Admin pusat: `{branchId}` → `{token}` sesi baru di cabang itu |
+| GET | `/api/edge` | Admin: edge tiap counter cabang (online, status & pengaturan dari edge ≥ 1.1, token counter untuk pemasangan) |
+| POST | `/api/edge/:cid/config` | Admin: `{cameras:{baki,timbangan,xrf}, fps, width, xrf:{mode,host}}` → dikirim ke edge |
+| POST | `/api/edge/:cid/test` · `/restart` · `/preview` | Admin: `{on}` Uji kamera · jalankan ulang · pratinjau ±90 dtk |
 | GET | `/api/tablet/branches` | Pemasangan tablet: semua cabang `{id, kode, nama}` + `home` (cabang akun) |
 | GET | `/api/tablet/counters?branchId=` | Counter cabang itu `{id, nama, melayani, tablet: {cs, milikSaya}}` (default cabang akun) |
 | POST | `/api/tablet/pair` | `{counterId}` (cabang mana pun) → `{displayToken, counter, branch}`; tablet jadi milik akun, tablet lama akun / tablet lain di counter itu dilepas; dicatat `tablet.pair` |

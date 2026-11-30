@@ -14,6 +14,9 @@ export const ffmpegPath = await (async () => {
   }
 })();
 
+/** rtsp://akun:sandi@host → rtsp://akun:•••@host — ffmpeg errors quote the URL; never show or log the camera password. */
+export const maskSecret = (t) => String(t).replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*@/gi, '$1:•••@');
+
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
 
@@ -72,8 +75,9 @@ export class Camera {
     this.buf = Buffer.alloc(0);
     p.stdout.on('data', (chunk) => this.onData(chunk));
     p.stderr.on('data', (d) => {
-      this.lastError = d.toString().trim().split('\n').at(-1).slice(0, 120);
-      this.log.warn(`[cam ${this.role}] ${d.toString().trim()}`);
+      const text = maskSecret(d.toString().trim());
+      this.lastError = text.split('\n').at(-1).slice(0, 120);
+      this.log.warn(`[cam ${this.role}] ${text}`);
     });
     p.on('exit', (code) => {
       if (this.proc === p) this.proc = null;

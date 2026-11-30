@@ -75,6 +75,9 @@ interface Room {
   weighing: boolean;
   previewUntil: number; // cameras on without a transaction (e.g. KTP photo)
   previewTimer?: NodeJS.Timeout;
+  /** Last status reported by the edge app (Linux edge ≥ 1.1), for the /edge panel. */
+  edgeStatus: Record<string, unknown> | null;
+  edgeAt: number;
 }
 
 const rooms = new Map<string, Room>();
@@ -82,7 +85,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0 };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0 };
     rooms.set(counterId, r);
   }
   return r;
@@ -140,7 +143,16 @@ export function joinAgent(counterId: string, ws: WebSocket) {
   broadcast(counterId, { type: 'agent', online: true });
   void publishTx(counterId);
 
-  ws.on('message', (raw) => onFrameMessage(counterId, raw));
+  r.edgeStatus = null;
+  ws.on('message', (raw) => {
+    const msg = parse(raw);
+    if (msg?.type === 'edge_status' && msg.status && typeof msg.status === 'object' && String(raw).length < 50_000) {
+      r.edgeStatus = msg.status;
+      r.edgeAt = Date.now();
+      return;
+    }
+    onFrameMessage(counterId, raw);
+  });
   ws.on('close', () => {
     if (r.agent === ws) {
       r.agent = null;
@@ -164,13 +176,25 @@ export function joinDeviceCam(counterId: string, ws: WebSocket) {
   });
 }
 
-function onFrameMessage(counterId: string, raw: unknown) {
-  let msg: any;
+function parse(raw: unknown): any {
   try {
-    msg = JSON.parse(String(raw));
+    return JSON.parse(String(raw));
   } catch {
-    return;
+    return null;
   }
+}
+
+/** Send a command to the counter's edge (panel /edge). False when no edge is connected. */
+export function sendToAgent(counterId: string, msg: unknown): boolean {
+  const a = room(counterId).agent;
+  if (!a || a.readyState !== a.OPEN) return false;
+  a.send(JSON.stringify(msg));
+  return true;
+}
+
+function onFrameMessage(counterId: string, raw: unknown) {
+  const msg = parse(raw);
+  if (!msg) return;
   if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf'].includes(msg.cam) && typeof msg.data === 'string') {
     const r = room(counterId);
     r.frames.set(msg.cam, { buf: Buffer.from(msg.data, 'base64'), at: Date.now() });

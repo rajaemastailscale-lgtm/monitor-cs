@@ -6,6 +6,7 @@ const ITEMS = [
   { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true },
   { to: '/admin/riwayat', label: 'Riwayat', icon: 'history' },
   { to: '/admin/kamera', label: 'Kamera', icon: 'videocam' },
+  { to: '/edge', label: 'Edge', icon: 'router', admin: true },
   { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', admin: true },
 ];
 

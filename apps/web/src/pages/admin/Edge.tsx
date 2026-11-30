@@ -1,0 +1,390 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, getToken, useCounterLive } from '../../api';
+import BranchSwitch from '../../components/BranchSwitch';
+import { Qr, TopBar, useToast } from '../../components/ui';
+import AdminLinks from './AdminLinks';
+
+const ROLES = [
+  { key: 'baki', label: 'Baki' },
+  { key: 'timbangan', label: 'Timbangan' },
+  { key: 'xrf', label: 'XRF' },
+] as const;
+type Role = (typeof ROLES)[number]['key'];
+
+interface EdgeStatus {
+  connected: boolean;
+  active: boolean;
+  testing: boolean;
+  testLeftSec: number;
+  cameras: { role: Role; status: string; lastSentSecAgo: number | null }[];
+  xrf: { mode: string; ok: boolean; state: string; lastReading: number | null; sent?: number; host?: string };
+  host: string;
+  version: string;
+  platform?: string;
+  uptimeSec?: number;
+  config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string } };
+  videoDevices: string[];
+}
+interface EdgeCounter {
+  id: string;
+  nama: string;
+  agentToken: string;
+  melayani: boolean;
+  online: boolean;
+  browserCams: number;
+  edge: EdgeStatus | null;
+  edgeAt: string | null;
+}
+interface EdgeList {
+  branch: { id: string; kode: string; nama: string };
+  role: string;
+  counters: EdgeCounter[];
+}
+interface Me {
+  staff: { nama: string; role: string };
+  branch: { nama: string };
+}
+
+const INSTALL = 'sudo apt-get install -y git && git clone https://github.com/syuhadahanif13/monitor-cs.git && cd monitor-cs && sudo bash apps/agent/linux/install.sh';
+const setupLink = (token: string) => `rajaemas-edge://setup?${new URLSearchParams({ server: location.origin, token }).toString()}`;
+/** rtsp://akun:sandi@host/… → rtsp://akun:•••@host/… (tampilan saja) */
+const maskUrl = (u: string) => u.replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*@/gi, '$1:•••@');
+const dur = (s?: number) => (s == null ? '' : s < 3600 ? `${Math.floor(s / 60)} mnt` : s < 86400 ? `${Math.floor(s / 3600)} jam` : `${Math.floor(s / 86400)} hari`);
+
+/**
+ * Panel edge (domain/edge): status semua edge Orange Pi di cabang, pratinjau kamera, Uji kamera,
+ * pengaturan kamera & alat XRF, jalankan ulang, dan cara memasang edge baru — semua dari website.
+ * Admin cabang: cabangnya sendiri. Admin pusat: pilih cabang di app bar.
+ */
+export default function Edge() {
+  const nav = useNavigate();
+  const [me, setMe] = useState<Me | null>(null);
+  const [data, setData] = useState<EdgeList | null>(null);
+  const [err, setErr] = useState('');
+  const [toast, showToast] = useToast();
+
+  const load = () =>
+    api<EdgeList>('/api/edge')
+      .then((d) => {
+        setData(d);
+        setErr('');
+      })
+      .catch((e) => setErr(e.message));
+
+  useEffect(() => {
+    if (!getToken()) {
+      nav('/admin/login?next=/edge');
+      return;
+    }
+    api<Me>('/api/me').then(setMe).catch(() => {});
+    load();
+    const t = window.setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    try {
+      await fn();
+      if (ok) showToast(ok);
+      setTimeout(load, 800);
+    } catch (e: any) {
+      showToast(e.message);
+    }
+  };
+
+  const online = data?.counters.filter((c) => c.online).length ?? 0;
+
+  return (
+    <>
+      <TopBar where={me ? <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> : undefined} right={<AdminLinks role={me?.staff.role} />} />
+      <div className="page edge-page">
+        <div className="row" style={{ alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>Edge counter</h2>
+          {data && (
+            <span className="muted">
+              {online} dari {data.counters.length} counter online
+            </span>
+          )}
+        </div>
+        {err && <div className="error">{err === 'Khusus admin' ? 'Halaman ini khusus admin cabang dan admin pusat.' : err}</div>}
+
+        <div className="edge-grid">
+          {data?.counters.map((c) => <EdgeCard key={c.id} c={c} run={run} />)}
+        </div>
+
+        <details className="card edge-help">
+          <summary>
+            <b>Memasang edge baru (Orange Pi / mini PC Linux)</b>
+          </summary>
+          <div className="body">
+            <ol>
+              <li>
+                Di Orange Pi (Armbian/Ubuntu/Debian), jalankan sekali:
+                <CopyBox text={INSTALL} onCopy={() => showToast('Perintah install disalin')} />
+              </li>
+              <li>
+                Pasangkan ke counter: di kartu counter di atas tekan <b>Pasang edge</b>, lalu tempel linknya di aplikasi <b>Raja Emas Edge</b> (⚙
+                Pengaturan → Pasang dari link) atau jalankan perintah Linux yang ditampilkan.
+              </li>
+              <li>Setelah online, kamera dan alat XRF diatur dari halaman ini (tombol Atur).</li>
+            </ol>
+            <div className="muted">
+              Kode: <a href="https://github.com/syuhadahanif13/monitor-cs/tree/main/apps/agent">github.com/syuhadahanif13/monitor-cs</a> · tablet edge Android memakai
+              link yang sama (pindai QR).
+            </div>
+          </div>
+        </details>
+      </div>
+      {toast}
+    </>
+  );
+}
+
+function CopyBox({ text, onCopy }: { text: string; onCopy: () => void }) {
+  return (
+    <div className="copybox">
+      <code>{text}</code>
+      <button className="btn ghost sm" type="button" onClick={() => navigator.clipboard.writeText(text).then(onCopy)}>
+        Salin
+      </button>
+    </div>
+  );
+}
+
+function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const [panel, setPanel] = useState<'' | 'preview' | 'config' | 'pair'>('');
+  const e = c.edge;
+  const toggle = (p: typeof panel) => setPanel(panel === p ? '' : p);
+  const [copied, setCopied] = useState('');
+
+  return (
+    <div className="card edge-card">
+      <header>
+        <span>
+          {c.nama}{' '}
+          <span className={`pill ${c.online ? 'ok' : 'bad'}`}>{c.online ? 'Edge online' : 'Edge offline'}</span>{' '}
+          {c.melayani && <span className="pill live">Melayani</span>}{' '}
+          {e?.testing && <span className="pill live">Uji kamera</span>}
+        </span>
+        <small>{e ? `${e.host} · v${e.version}` : c.online ? 'Edge Android / versi lama' : ''}</small>
+      </header>
+      <div className="body">
+        {e ? (
+          <>
+            <div className="edge-cams">
+              {e.cameras.length ? (
+                e.cameras.map((cam) => (
+                  <div key={cam.role} className="edge-cam">
+                    <b>{ROLES.find((r) => r.key === cam.role)?.label ?? cam.role}</b>
+                    <span className={cam.status === 'Live' ? 'ok' : cam.status.startsWith('Putus') ? 'bad' : 'muted'}>{maskUrl(cam.status)}</span>
+                    <small className="muted">{maskUrl(e.config.cameras[cam.role] ?? '')}</small>
+                  </div>
+                ))
+              ) : (
+                <div className="muted">Belum ada kamera diatur.</div>
+              )}
+            </div>
+            <div className="edge-xrf">
+              <b>Alat XRF</b>{' '}
+              {e.xrf.mode === 'off' ? (
+                <span className="muted">tidak dipakai</span>
+              ) : (
+                <span className={e.xrf.ok ? 'ok' : 'bad'}>
+                  {e.xrf.ok ? 'terhubung' : e.xrf.state}
+                  {e.xrf.lastReading != null ? ` · pembacaan terakhir #${e.xrf.lastReading}` : ''} ({e.xrf.mode === 'usb' ? 'kabel USB' : `Wi-Fi ${e.config.xrf.host}`})
+                </span>
+              )}
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {e.platform} · menyala {dur(e.uptimeSec)} · {e.config.fps} gbr/dtk · lebar {e.config.width}px
+            </div>
+          </>
+        ) : c.online ? (
+          <div className="muted">Edge tersambung. Status rinci dan pengaturan dari website hanya untuk aplikasi edge Linux versi 1.1 ke atas.</div>
+        ) : (
+          <div className="muted">
+            Belum ada edge yang tersambung untuk counter ini{c.edgeAt ? ` (terakhir ${new Date(c.edgeAt).toLocaleString('id-ID')})` : ''}.
+            {c.browserCams > 0 && ` ${c.browserCams} kamera browser aktif.`}
+          </div>
+        )}
+
+        <div className="row edge-actions">
+          <button className="btn ghost sm" disabled={!c.online} onClick={() => toggle('preview')}>
+            {panel === 'preview' ? 'Tutup pratinjau' : 'Pratinjau'}
+          </button>
+          {e && (
+            <button
+              className="btn ghost sm"
+              disabled={c.melayani}
+              onClick={() => run(() => api(`/api/edge/${c.id}/test`, { body: { on: !e.testing } }), e.testing ? 'Uji kamera dihentikan' : 'Uji kamera 5 menit dimulai')}
+            >
+              {e.testing ? '■ Hentikan uji' : '▶ Uji kamera'}
+            </button>
+          )}
+          {e && (
+            <button className="btn ghost sm" onClick={() => toggle('config')}>
+              Atur
+            </button>
+          )}
+          {e && (
+            <button
+              className="btn ghost sm"
+              onClick={() => window.confirm(`Jalankan ulang edge ${c.nama}?`) && run(() => api(`/api/edge/${c.id}/restart`, { body: {} }), 'Edge dijalankan ulang')}
+            >
+              Jalankan ulang
+            </button>
+          )}
+          <button className="btn ghost sm" onClick={() => toggle('pair')}>
+            Pasang edge
+          </button>
+        </div>
+
+        {panel === 'preview' && <EdgePreview cid={c.id} />}
+        {panel === 'config' && e && <EdgeConfig c={c} e={e} run={run} done={() => setPanel('')} />}
+        {panel === 'pair' && (
+          <div className="edge-pair">
+            <Qr value={setupLink(c.agentToken)} size={150} />
+            <div className="grow" style={{ minWidth: 240 }}>
+              <div className="muted" style={{ fontSize: 13 }}>
+                Aplikasi Raja Emas Edge (Linux): ⚙ Pengaturan → tempel link ini → <b>Pasang dari link</b>. Tablet edge Android: pindai QR.
+              </div>
+              <div className="copybox">
+                <code>{setupLink(c.agentToken)}</code>
+                <button className="btn ghost sm" onClick={() => navigator.clipboard.writeText(setupLink(c.agentToken)).then(() => setCopied('link'))}>
+                  {copied === 'link' ? 'Tersalin' : 'Salin link'}
+                </button>
+              </div>
+              <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+                Atau di terminal Orange Pi:
+              </div>
+              <div className="copybox">
+                <code>sudo rajaemas-edge setup '{setupLink(c.agentToken)}'</code>
+                <button className="btn ghost sm" onClick={() => navigator.clipboard.writeText(`sudo rajaemas-edge setup '${setupLink(c.agentToken)}'`).then(() => setCopied('cmd'))}>
+                  {copied === 'cmd' ? 'Tersalin' : 'Salin perintah'}
+                </button>
+              </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                Link ini berisi token counter: bagikan hanya ke petugas yang memasang.
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Gambar kamera edge lewat /ws/staff; kamera dinyalakan ±90 dtk dan diperpanjang selama pratinjau terbuka. */
+function EdgePreview({ cid }: { cid: string }) {
+  const live = useCounterLive(`/ws/staff?token=${encodeURIComponent(getToken() ?? '')}&counter=${cid}`);
+  useEffect(() => {
+    const on = () => api(`/api/edge/${cid}/preview`, { body: { on: true } }).catch(() => {});
+    on();
+    const t = window.setInterval(on, 60_000);
+    return () => {
+      clearInterval(t);
+      api(`/api/edge/${cid}/preview`, { body: { on: false } }).catch(() => {});
+    };
+  }, [cid]);
+  return (
+    <div className="edge-preview">
+      {ROLES.map((r) => (
+        <figure key={r.key}>
+          {live.frames[r.key] ? <img src={live.frames[r.key]} alt={r.label} /> : <div className="empty">Menunggu gambar…</div>}
+          <figcaption>{r.label}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (fn: () => Promise<unknown>, ok?: string) => void; done: () => void }) {
+  const kind = (v: string) => (!v ? '' : /^rtsp:/i.test(v) ? 'rtsp' : v);
+  const [sel, setSel] = useState<Record<Role, string>>({
+    baki: kind(e.config.cameras.baki ?? ''),
+    timbangan: kind(e.config.cameras.timbangan ?? ''),
+    xrf: kind(e.config.cameras.xrf ?? ''),
+  });
+  const [rtsp, setRtsp] = useState<Record<Role, string>>({
+    baki: /^rtsp:/i.test(e.config.cameras.baki ?? '') ? e.config.cameras.baki : '',
+    timbangan: /^rtsp:/i.test(e.config.cameras.timbangan ?? '') ? e.config.cameras.timbangan : '',
+    xrf: /^rtsp:/i.test(e.config.cameras.xrf ?? '') ? e.config.cameras.xrf : '',
+  });
+  const [fps, setFps] = useState(e.config.fps);
+  const [width, setWidth] = useState(e.config.width);
+  const [xrfMode, setXrfMode] = useState(e.config.xrf.mode);
+  const [xrfHost, setXrfHost] = useState(e.config.xrf.host ?? '');
+  const devices = e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
+
+  const save = () => {
+    const cameras = Object.fromEntries(ROLES.map((r) => [r.key, sel[r.key] === 'rtsp' ? rtsp[r.key].trim() : sel[r.key]]));
+    run(
+      () => api(`/api/edge/${c.id}/config`, { body: { cameras, fps, width, xrf: { mode: xrfMode, host: xrfHost } } }).then(done),
+      'Pengaturan dikirim — edge menjalankan ulang (±5 detik)',
+    );
+  };
+
+  return (
+    <div className="edge-config">
+      {ROLES.map((r) => (
+        <div key={r.key} className="edge-config-row">
+          <b>{r.label}</b>
+          <select className="in" value={sel[r.key]} onChange={(ev) => setSel({ ...sel, [r.key]: ev.target.value })}>
+            <option value="">Mati</option>
+            <option value="rtsp">Kamera Tapo (RTSP)</option>
+            {devices.map((d) => (
+              <option key={d} value={`v4l2:${d}`}>
+                Webcam USB {d}
+              </option>
+            ))}
+            {sel[r.key] && sel[r.key] !== 'rtsp' && !devices.some((d) => `v4l2:${d}` === sel[r.key]) && <option value={sel[r.key]}>{sel[r.key]}</option>}
+          </select>
+          {sel[r.key] === 'rtsp' && (
+            <input
+              className="in"
+              placeholder="rtsp://akun:sandi@192.168.1.21:554/stream1"
+              value={rtsp[r.key]}
+              onChange={(ev) => setRtsp({ ...rtsp, [r.key]: ev.target.value })}
+            />
+          )}
+        </div>
+      ))}
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+        <label className="grow">
+          <span className="f">Gambar per detik</span>
+          <input className="in" type="number" min={0.2} max={5} step={0.5} value={fps} onChange={(ev) => setFps(Number(ev.target.value))} />
+        </label>
+        <label className="grow">
+          <span className="f">Lebar gambar (px)</span>
+          <input className="in" type="number" min={320} max={1920} step={10} value={width} onChange={(ev) => setWidth(Number(ev.target.value))} />
+        </label>
+        <label className="grow">
+          <span className="f">Alat XRF TrueX</span>
+          <select className="in" value={xrfMode} onChange={(ev) => setXrfMode(ev.target.value)}>
+            <option value="usb">Kabel USB</option>
+            <option value="wifi">Wi-Fi ADB</option>
+            <option value="off">Tidak dipakai</option>
+          </select>
+        </label>
+        {xrfMode === 'wifi' && (
+          <label className="grow">
+            <span className="f">IP alat XRF</span>
+            <input className="in" placeholder="192.168.1.50:5555" value={xrfHost} onChange={(ev) => setXrfHost(ev.target.value)} />
+          </label>
+        )}
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn sm" onClick={save}>
+          Simpan ke edge
+        </button>
+        <button className="btn ghost sm" onClick={done}>
+          Batal
+        </button>
+      </div>
+      <div className="muted" style={{ fontSize: 12 }}>
+        Alamat server dan token counter tidak bisa diubah dari sini (agar edge tidak terputus); ubah lewat aplikasi di Orange Pi atau Pasang edge.
+      </div>
+    </div>
+  );
+}

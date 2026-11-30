@@ -4,6 +4,7 @@ import { rupiah, type PriceTable } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import { Qr, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
+import BranchSwitch from '../../components/BranchSwitch';
 
 interface Overview {
   today: { n: number; deal: number; batal: number; nilai: number; rating_avg: number | null; rating_n: number };
@@ -113,7 +114,7 @@ export default function Pengaturan() {
     setHarga(String(m.branch.hargaMurni));
     setReviewUrl(m.branch.googleReviewUrl ?? '');
     setWil({ karat: m.branch.hargaWilayahKarat, beli: m.branch.hargaWilayahBeli });
-    if (m.staff.role === 'admin') {
+    if (m.staff.role === 'admin' || m.staff.role === 'superadmin') {
       setOv(await api<Overview>('/api/admin/overview'));
       setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
       const c = await api<CrmStaff>('/api/admin/crm-staff');
@@ -140,7 +141,7 @@ export default function Pengaturan() {
   };
 
   if (!me) return <TopBar right={<AdminLinks />} />;
-  if (me.staff.role !== 'admin')
+  if (me.staff.role !== 'admin' && me.staff.role !== 'superadmin')
     return (
       <>
         <TopBar right={<AdminLinks role={me.staff.role} />} />
@@ -150,7 +151,7 @@ export default function Pengaturan() {
 
   return (
     <>
-      <TopBar where={me.branch.nama} right={<AdminLinks role="admin" />} />
+      <TopBar where={<BranchSwitch role={me.staff.role} nama={me.branch.nama} />} right={<AdminLinks role={me.staff.role} />} />
       <div className="page">
         <div className="page-head">
           <h1>Pengaturan cabang</h1>
@@ -581,7 +582,7 @@ export default function Pengaturan() {
                     {s.username}
                     {s.email && <div style={{ fontSize: 12 }}>{s.email}</div>}
                   </td>
-                  <td>{s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
+                  <td>{s.role === 'superadmin' ? 'Admin pusat' : s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
                   <td style={{ color: 'var(--gold)' }}>
                     {s.rating_avg != null ? `★ ${s.rating_avg.toLocaleString('id-ID')}` : <span className="muted">belum ada rating</span>}
                     {s.rating_n > 0 && <span className="muted"> ({s.rating_n})</span>}

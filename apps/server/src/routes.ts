@@ -40,7 +40,7 @@ import {
 import { loadTx } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, setPreview } from './realtime.ts';
+import { broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -57,6 +57,9 @@ class HttpError extends Error {
 const bad = (msg: string) => new HttpError(400, msg);
 /** Who signed: kept with the document as audit trail (not shown publicly). */
 const signer = (req: FastifyRequest) => ({ ip: req.ip, agent: String(req.headers['user-agent'] ?? '') });
+
+/** admin = admin cabang; superadmin = admin pusat, bisa pindah ke cabang mana pun. */
+const isAdmin = (role: string) => role === 'admin' || role === 'superadmin';
 
 function staffOf(req: FastifyRequest): StaffSession {
   const h = req.headers.authorization;
@@ -245,7 +248,7 @@ export async function routes(app: FastifyInstance) {
 
   app.put('/api/branch/harga', async (req) => {
     const s = staffOf(req);
-    if (s.role !== 'admin') throw new HttpError(403, 'Hanya admin yang bisa mengubah harga');
+    if (!isAdmin(s.role)) throw new HttpError(403, 'Hanya admin yang bisa mengubah harga');
     if (hargaApiEnabled()) throw bad('Harga mengikuti api-harga Raja Emas — ubah di sheet harga pusat, atau pilih wilayah cabang');
     const { hargaMurni } = req.body as { hargaMurni: number };
     if (!Number.isInteger(hargaMurni) || hargaMurni < 100_000) throw bad('Harga tidak valid');
@@ -257,7 +260,7 @@ export async function routes(app: FastifyInstance) {
   // Which price regions this branch uses (IDs are per table: the two tables split regions differently).
   app.put('/api/branch/harga-wilayah', async (req) => {
     const s = staffOf(req);
-    if (s.role !== 'admin') throw new HttpError(403, 'Khusus admin');
+    if (!isAdmin(s.role)) throw new HttpError(403, 'Khusus admin');
     const b = (req.body ?? {}) as { karat?: string; beli?: string };
     const st = hargaStatus();
     if (!st.wilayah.karat.some((w) => w.id === b.karat)) throw bad('Wilayah tabel Harga per Karat tidak dikenal');
@@ -271,7 +274,7 @@ export async function routes(app: FastifyInstance) {
 
   app.put('/api/branch/google-review-url', async (req) => {
     const s = staffOf(req);
-    if (s.role !== 'admin') throw new HttpError(403, 'Khusus admin');
+    if (!isAdmin(s.role)) throw new HttpError(403, 'Khusus admin');
     const url = String((req.body as any)?.url ?? '').trim();
     if (url && !/^https:\/\/\S+$/.test(url)) throw bad('Link harus diawali https://');
     await q('UPDATE branches SET google_review_url = $1 WHERE id = $2', [url || null, s.branchId]);
@@ -282,7 +285,7 @@ export async function routes(app: FastifyInstance) {
   // ---------- Admin: counters & staff of the admin's branch ----------
   const adminOf = (req: FastifyRequest) => {
     const s = staffOf(req);
-    if (s.role !== 'admin') throw new HttpError(403, 'Khusus admin');
+    if (!isAdmin(s.role)) throw new HttpError(403, 'Khusus admin');
     return s;
   };
 
@@ -358,7 +361,11 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const pin = String((req.body as any)?.pin ?? '');
     if (!/^\d{6}$/.test(pin)) throw bad('PIN harus 6 digit');
-    const r = await one('UPDATE staff SET pin_hash = $1 WHERE id = $2 AND branch_id = $3 RETURNING nama, username', [hashPin(pin), id, s.branchId]);
+    // Akun admin pusat hanya bisa diubah oleh admin pusat sendiri.
+    const r = await one(
+      "UPDATE staff SET pin_hash = $1 WHERE id = $2 AND branch_id = $3 AND (role <> 'superadmin' OR $4) RETURNING nama, username",
+      [hashPin(pin), id, s.branchId, s.role === 'superadmin'],
+    );
     if (!r) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
     await audit(null, s.nama, 'staff.pin', { id, username: r.username });
     return { ok: true };
@@ -1083,6 +1090,106 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- Admin pusat: pilih cabang ----------
+  app.get('/api/admin/branches', async (req) => {
+    const s = staffOf(req);
+    if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    return { current: s.branchId, branches: await q('SELECT id, kode, nama FROM branches ORDER BY nama') };
+  });
+
+  app.post('/api/admin/branch', async (req) => {
+    const s = staffOf(req);
+    const me = await one('SELECT id, nama, role, active FROM staff WHERE id = $1', [s.sid]);
+    if (!me?.active || me.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    const b = await one('SELECT id, nama FROM branches WHERE id = $1', [String((req.body as any)?.branchId ?? '')]);
+    if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
+    await audit(null, me.nama, 'admin.branch', { branchId: b.id, branch: b.nama });
+    return { token: issueStaffToken({ sid: me.id, branchId: b.id, nama: me.nama, role: 'superadmin' }), branch: b.nama };
+  });
+
+  // ---------- Panel edge (/edge): status & pengaturan edge Orange Pi dari website ----------
+  // Admin cabang melihat cabangnya; admin pusat memilih cabang lewat /api/admin/branch.
+  app.get('/api/edge', async (req) => {
+    const s = adminOf(req);
+    const branch = await one('SELECT id, kode, nama FROM branches WHERE id = $1', [s.branchId]);
+    const counters = await q('SELECT id, nama, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    return {
+      branch,
+      role: s.role,
+      counters: counters.map((c) => {
+        const r = room(c.id);
+        return {
+          id: c.id,
+          nama: c.nama,
+          agentToken: c.agent_token,
+          melayani: !!c.active_tx_id,
+          online: !!r.agent,
+          browserCams: r.deviceCams.size,
+          // Linux edge ≥ 1.1 reports its status; the Android edge and older versions only show online/offline.
+          edge: r.edgeStatus && Date.now() - r.edgeAt < 30_000 ? r.edgeStatus : null,
+          edgeAt: r.edgeAt ? new Date(r.edgeAt).toISOString() : null,
+        };
+      }),
+    };
+  });
+
+  const edgeCounter = async (req: FastifyRequest) => {
+    const s = adminOf(req);
+    const { cid } = req.params as { cid: string };
+    const c = await one('SELECT id, nama FROM counters WHERE id = $1 AND branch_id = $2', [cid, s.branchId]);
+    if (!c) throw new HttpError(404, 'Counter tidak ditemukan di cabang ini');
+    return { s, c };
+  };
+  const toEdge = (cid: string, msg: unknown) => {
+    if (!sendToAgent(cid, msg)) throw new HttpError(409, 'Edge counter ini sedang offline');
+  };
+
+  app.post('/api/edge/:cid/config', async (req) => {
+    const { s, c } = await edgeCounter(req);
+    if (!room(c.id).edgeStatus) throw new HttpError(409, 'Edge ini belum mendukung pengaturan dari website (perbarui aplikasi edge Linux)');
+    const b = (req.body ?? {}) as any;
+    const cam = (v: unknown) => {
+      const t = String(v ?? '').trim();
+      if (t && !/^(rtsp:\/\/|v4l2:)/i.test(t)) throw bad('Sumber kamera: rtsp://… atau v4l2:/dev/videoN');
+      return t.slice(0, 500);
+    };
+    const mode = ['usb', 'wifi', 'off'].includes(b.xrf?.mode) ? b.xrf.mode : 'off';
+    const config = {
+      cameras: { baki: cam(b.cameras?.baki), timbangan: cam(b.cameras?.timbangan), xrf: cam(b.cameras?.xrf) },
+      fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
+      width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
+      xrf: { mode, host: String(b.xrf?.host ?? '').trim().slice(0, 100) },
+    };
+    if (mode === 'wifi' && !config.xrf.host) throw bad('Isi IP alat XRF untuk mode Wi-Fi');
+    toEdge(c.id, { type: 'edge_config', config });
+    await audit(null, s.nama, 'edge.config', { counterId: c.id, counter: c.nama, cameras: Object.fromEntries(Object.entries(config.cameras).map(([k, v]) => [k, v ? v.split(':')[0] : ''])), xrf: mode });
+    return { ok: true };
+  });
+
+  app.post('/api/edge/:cid/test', async (req) => {
+    const { s, c } = await edgeCounter(req);
+    const on = !!(req.body as any)?.on;
+    if (on && (await one('SELECT active_tx_id FROM counters WHERE id = $1', [c.id]))?.active_tx_id)
+      throw new HttpError(409, 'Counter sedang melayani pelanggan — kamera sudah menyala, uji tidak diperlukan');
+    toEdge(c.id, { type: 'edge_test', on });
+    await audit(null, s.nama, 'edge.test', { counterId: c.id, on });
+    return { ok: true };
+  });
+
+  app.post('/api/edge/:cid/restart', async (req) => {
+    const { s, c } = await edgeCounter(req);
+    toEdge(c.id, { type: 'edge_restart' });
+    await audit(null, s.nama, 'edge.restart', { counterId: c.id });
+    return { ok: true };
+  });
+
+  // Pratinjau di panel: kamera edge menyala ±90 detik tanpa transaksi; gambar lewat /ws/staff.
+  app.post('/api/edge/:cid/preview', async (req) => {
+    const { c } = await edgeCounter(req);
+    setPreview(c.id, (req.body as any)?.on ? 90 : 0);
+    return { ok: true };
+  });
+
   // ---------- Tablet pelanggan milik akun CS ----------
   // CS masuk di tablet, memilih cabang (semua cabang) lalu counter. Tablet terikat ke akun CS itu:
   // satu tablet per akun dan satu tablet per counter. Konsol CS mengikuti counter tablet-nya, dan bila
@@ -1162,12 +1269,13 @@ export async function routes(app: FastifyInstance) {
          FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN branches b ON b.id = c.branch_id WHERE t.staff_id = $1`,
       [me.id],
     );
-    const branchId = t?.branch_id ?? me.branch_id;
-    const role = branchId === me.branch_id ? me.role : 'cs';
+    // Admin pusat tanpa tablet tetap di cabang yang sedang dipilihnya.
+    const branchId = t?.branch_id ?? (me.role === 'superadmin' ? s.branchId : me.branch_id);
+    const role = me.role === 'superadmin' ? 'superadmin' : branchId === me.branch_id ? me.role : 'cs';
     const token = branchId !== s.branchId || role !== s.role ? issueStaffToken({ sid: me.id, branchId, nama: me.nama, role }) : undefined;
     return {
       tablet: t ? { counterId: t.counter_id, counter: t.counter, branchId: t.branch_id, branch: t.branch } : null,
-      diLuarCabang: branchId !== me.branch_id,
+      diLuarCabang: me.role !== 'superadmin' && branchId !== me.branch_id,
       token,
     };
   });

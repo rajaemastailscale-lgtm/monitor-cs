@@ -187,10 +187,35 @@ function connect() {
   ws.on('open', () => {
     connected = true;
     log.info('Terhubung ke server');
+    reportStatus();
   });
   ws.on('message', (raw) => {
-    const msg = JSON.parse(raw.toString());
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
     if (msg.type === 'active') setActive(!!msg.on);
+    // Commands from the website panel /edge (admin only, checked by the server).
+    else if (msg.type === 'edge_test') (msg.on ? (!active && startTest()) : stopTest(), reportStatus());
+    else if (msg.type === 'edge_restart') restartSoon();
+    else if (msg.type === 'edge_config') {
+      try {
+        const old = readConfig();
+        const c = msg.config ?? {};
+        writeConfig(
+          configFromForm(
+            { serverUrl: old.serverUrl, agentToken: '', cameras: c.cameras, fps: c.fps, width: c.width, xrf: { ...c.xrf, path: old.xrf?.path } },
+            old,
+          ),
+        );
+        log.info('Pengaturan baru dari panel website');
+        restartSoon();
+      } catch (e) {
+        log.warn(`Pengaturan dari panel ditolak: ${e.message}`);
+      }
+    }
   });
   ws.on('close', (code) => {
     connected = false;
@@ -202,6 +227,25 @@ function connect() {
 }
 
 const xrf = new XrfPuller(cfg, { log, statePath });
+
+/** Status + settings (never the token) for the website panel /edge, every 5 s while connected. */
+function reportStatus() {
+  if (ws?.readyState !== WebSocket.OPEN) return;
+  const st = settingsJson();
+  ws.send(
+    JSON.stringify({
+      type: 'edge_status',
+      status: {
+        ...statusJson(),
+        config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host } },
+        videoDevices: st.videoDevices,
+        platform: `${os.platform()} ${os.arch()}`,
+        uptimeSec: Math.round(process.uptime()),
+      },
+    }),
+  );
+}
+if (paired) setInterval(reportStatus, 5000);
 
 // ---------- status (no secrets) ----------
 function statusJson() {

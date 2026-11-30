@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
+import BranchSwitch from '../../components/BranchSwitch';
 import {
   GOOGLE_REVIEW_LABEL,
   JENIS_OPTIONS,
@@ -105,7 +106,7 @@ export default function Console() {
         step={tx && tx.status !== 'batal' ? tx.step : undefined}
         where={
           <>
-            {me.branch.nama} ·{' '}
+            <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> ·{' '}
             <select
               value={counterId ?? ''}
               onChange={(e) => setCounterId(e.target.value)}
@@ -208,7 +209,7 @@ function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn:
         <b className="harga-val">{rupiah(me.branch.hargaMurni)}/g</b>
         {me.branch.hargaUpdatedAt && <span className="muted harga-at">diubah {new Date(me.branch.hargaUpdatedAt).toLocaleString('id-ID')}</span>}
       </span>
-      {me.staff.role === 'admin' &&
+      {(me.staff.role === 'admin' || me.staff.role === 'superadmin') &&
         (edit ? (
           <>
             <input className="in sm" style={{ width: 140 }} value={v} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} />
