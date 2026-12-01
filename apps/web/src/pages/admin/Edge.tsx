@@ -26,6 +26,8 @@ interface EdgeStatus {
   uptimeSec?: number;
   config: { cameras: Record<Role, string>; fps: number; width: number; xrf: { mode: string; host: string }; scale?: ScaleCfg; airScale?: ScaleCfg & { alat?: string } };
   videoDevices: string[];
+  /** Edge ≥ 1.5.5: webcam name per picture node. */
+  videoNames?: Record<string, string>;
   serialPorts?: string[];
   scale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; stable: boolean; note: string | null; at: string | null; lines: string[] };
   /** Edge ≥ 1.4: the scale LCD read from the camera on the edge (no AI). */
@@ -414,9 +416,12 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
             <option value="">Mati</option>
             <option value="rtsp">Kamera Tapo (RTSP)</option>
             {e.tabletCamera && <option value="tablet">Kamera tablet ini</option>}
+            {/* the node set now, even if it is not offered any more (e.g. a webcam's metadata node) */}
+            {sel[r.key].startsWith('v4l2:') && !devices.includes(sel[r.key].slice(5)) && <option value={sel[r.key]}>{sel[r.key].slice(5)} (bukan node gambar?)</option>}
             {devices.map((d) => (
               <option key={d} value={`v4l2:${d}`}>
                 Webcam USB {d}
+                {e.videoNames?.[d] ? ` — ${e.videoNames[d]}` : ''}
               </option>
             ))}
             {sel[r.key] && sel[r.key] !== 'rtsp' && sel[r.key] !== 'tablet' && !devices.some((d) => `v4l2:${d}` === sel[r.key]) && <option value={sel[r.key]}>{sel[r.key]}</option>}

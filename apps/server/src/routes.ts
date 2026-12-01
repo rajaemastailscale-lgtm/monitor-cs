@@ -1621,7 +1621,9 @@ export async function routes(app: FastifyInstance) {
         [rid, it.counter_id],
       );
       if (!r) throw bad('Pembacaan alat tidak ditemukan atau sudah ditautkan');
-      if (r.au == null) throw bad(`Pembacaan #${r.reading_no} tidak punya kadar Au — tidak bisa ditautkan`);
+      // No gold found (e.g. a shot at steel or plating): still attached, as Au 0 % — CS decides which XRF
+      // point counts for the price (acuan), so the reading is kept with its elements as evidence.
+      const au = r.au ?? 0;
 
       // Buat / pakai ulang titik xrf_measurements. row_hash menandai asal device agar tak bentrok
       // dengan dedup PDF PEDX (yang berpola "<sha1>:<i>").
@@ -1639,7 +1641,7 @@ export async function routes(app: FastifyInstance) {
           it.counter_id,
           id,
           phase,
-          r.au,
+          au,
           JSON.stringify(r.elements),
           r.method ?? r.mode ?? null,
           r.name ?? null,
@@ -1654,7 +1656,7 @@ export async function routes(app: FastifyInstance) {
           WHERE id = $5`,
         [id, phase, m!.id, it.counter_id, rid],
       );
-      attached.push({ readingNo: r.reading_no, au: r.au });
+      attached.push({ readingNo: r.reading_no, au });
     }
 
     await audit(it.tx_id, s.nama, 'xrfdev.attach', { itemId: id, phase, readings: attached });

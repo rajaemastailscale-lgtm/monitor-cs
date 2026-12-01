@@ -64,7 +64,8 @@ export class Camera {
     const input = u.startsWith('lavfi:')
       ? ['-re', '-f', 'lavfi', '-i', u.slice(6)]
       : u.startsWith('v4l2:')
-        ? ['-f', 'v4l2', '-input_format', 'mjpeg', '-video_size', '1280x720', '-i', u.slice(5)]
+        ? // MJPEG 1280x720 keeps USB bandwidth and CPU low; a webcam without it gets its own default format
+          ['-f', 'v4l2', ...(this.v4l2Plain ? [] : ['-input_format', 'mjpeg', '-video_size', '1280x720']), '-i', u.slice(5)]
         : u.startsWith('avf:')
           ? ['-f', 'avfoundation', '-framerate', '30', '-i', u.slice(4)]
           : ['-rtsp_transport', 'tcp', '-timeout', '5000000', '-i', u];
@@ -78,15 +79,26 @@ export class Camera {
     ];
     const p = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     this.proc = p;
+    this.startedAt = Date.now();
     this.buf = Buffer.alloc(0);
     p.stdout.on('data', (chunk) => this.onData(chunk));
+    let errText = '';
     p.stderr.on('data', (d) => {
       const text = maskSecret(d.toString().trim());
+      errText = (errText + '\n' + text).slice(-2000);
       this.lastError = text.split('\n').at(-1).slice(0, 120);
+      // UVC webcams make a second /dev/videoN for metadata; it cannot be opened as a camera
+      if (/Inappropriate ioctl for device/i.test(text) && u.startsWith('v4l2:'))
+        this.lastError = `${u.slice(5)} bukan node gambar (node metadata webcam) — pilih /dev/video lain di pengaturan kamera`;
       this.log.warn(`[cam ${this.role}] ${text}`);
     });
     p.on('exit', (code) => {
       if (this.proc === p) this.proc = null;
+      // the webcam refused MJPEG 1280x720: next try lets it pick its own format and size
+      if (u.startsWith('v4l2:') && !this.v4l2Plain && this.lastFrameAt < (this.startedAt ?? 0) && !/Inappropriate ioctl/i.test(errText)) {
+        this.v4l2Plain = true;
+        this.log.warn(`[cam ${this.role}] webcam tidak mendukung MJPEG 1280x720 — dicoba dengan format bawaan webcam`);
+      }
       if (this.running) {
         this.log.warn(`[cam ${this.role}] ffmpeg keluar (${code}), coba lagi 3 detik`);
         setTimeout(() => this.running && !this.proc && this.spawn(), 3000);

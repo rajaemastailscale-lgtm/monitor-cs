@@ -353,10 +353,11 @@ async function previews() {
 }
 
 // ---------- settings ----------
+let NAMES = {}; // /dev/videoN → webcam name (from the edge)
 function camSelect(role, value, devices) {
   const isRtsp = /^rtsp:/i.test(value), isV = /^v4l2:/i.test(value);
   const opts = [['', 'Mati'], ['rtsp', 'Kamera Tapo (RTSP)']]
-    .concat((devices.length ? devices : ['/dev/video0']).map((d) => ['v4l2:' + d, 'Webcam USB ' + d]));
+    .concat((devices.length ? devices : ['/dev/video0']).map((d) => ['v4l2:' + d, 'Webcam USB ' + d + (NAMES[d] ? ' — ' + NAMES[d] : '')]));
   if (value && !isRtsp && !opts.some((o) => o[0] === value)) opts.push([value, value]);
   const sel = isRtsp ? 'rtsp' : value;
   return `<div class="camrow"><b>${role[1]}</b>
@@ -378,6 +379,7 @@ function fillForm() {
   $('serverUrl').value = c.serverUrl;
   $('agentToken').value = '';
   $('agentToken').placeholder = c.hasToken ? `Tersimpan (${c.tokenHint}) — kosongkan bila tidak diganti` : 'Token counter dari Pengaturan admin';
+  NAMES = c.videoNames || {};
   $('camRows').innerHTML = ROLES.map((r) => camSelect(r, c.cameras[r[0]] || '', c.videoDevices)).join('');
   for (const s of document.querySelectorAll('.camsel'))
     s.onchange = () => {

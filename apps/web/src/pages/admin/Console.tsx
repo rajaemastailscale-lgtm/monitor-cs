@@ -1356,7 +1356,7 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
       )}
       <div className="devxrf-au">
         <b>
-          <CountUp value={r.au} />
+          <CountUp value={r.au ?? 0} />
           <i>%</i>
         </b>
         <div className="cap">Emas (Au)</div>
@@ -1385,11 +1385,9 @@ function DeviceReadingCard({ r, onAttach }: { r: UnassignedXrf; onAttach: () => 
 function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXrf[]; itemNo: number; onAttach: (rid: string) => void }) {
   const [showOthers, setShowOthers] = useState(false);
   const latestAny = readings[0]; // paling baru, apa pun hasilnya
-  // Hanya hasil ber-kadar Au yang bisa ditautkan ke item (jadi titik uji kadar emas).
-  const gold = readings.filter((r) => r.au != null);
-  const latestGold = gold[0];
-  const others = gold.filter((r) => r.id !== latestGold?.id);
-  const noGoldLatest = latestAny && latestAny.au == null;
+  // Semua hasil bisa ditautkan, juga yang tanpa emas (Au 0 %): CS yang memilih titik mana yang dipakai untuk harga.
+  const latestGold = latestAny;
+  const others = readings.filter((r) => r.id !== latestAny?.id);
   if (!latestAny)
     return (
       <div className="devxrf">
@@ -1415,22 +1413,6 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
   return (
     <div className="devxrf">
       <div className="lbl">Hasil terbaru dari alat XRF — tautkan ke item {itemNo}:</div>
-      {noGoldLatest && (
-        <div className="devxrf-note">
-          <b>{latestAny.sampleName ?? 'Hasil'}: emas tidak terdeteksi.</b> Tembakan ini bukan logam mulia
-          {Object.keys(latestAny.elements).length > 0 && (
-            <>
-              {' '}
-              ({Object.entries(latestAny.elements)
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 3)
-                .map(([el, v]) => `${ELEMENT_NAMES[el] ?? el} ${persen(v)}`)
-                .join(' · ')})
-            </>
-          )}
-          , jadi tak bisa ditautkan.
-        </div>
-      )}
       {!latestGold ? (
         <div className="devxrf-empty">Belum ada hasil beremas untuk ditautkan.</div>
       ) : (

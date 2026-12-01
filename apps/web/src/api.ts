@@ -25,7 +25,8 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 
 export interface UnassignedXrf {
   id: string;
-  au: number;
+  /** null = no gold found in this shot (still attachable, as Au 0 %) */
+  au: number | null;
   elements: Record<string, number>;
   method: string | null;
   sampleName: string | null;

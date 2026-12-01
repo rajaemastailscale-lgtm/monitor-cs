@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.4';
+const VERSION = '1.5.5';
 // cameras: tray, scale, XRF device, water scale (density meter)
 const ROLES = ['baki', 'timbangan', 'xrf', 'air'];
 const argi = process.argv.indexOf('--config');
@@ -370,6 +370,7 @@ function reportStatus() {
         ...statusJson(),
         config: { cameras: st.cameras, fps: st.fps, width: st.width, xrf: { mode: st.xrf.mode, host: st.xrf.host }, scale: st.scale, airScale: st.airScale },
         videoDevices: st.videoDevices,
+        videoNames: st.videoNames,
         serialPorts: st.serialPorts,
         platform: `${os.platform()} ${os.arch()}`,
         uptimeSec: Math.round(process.uptime()),
@@ -420,12 +421,27 @@ function statusJson() {
 /** Settings for the app window (local only). The token is never sent back, only whether one is set. */
 function settingsJson() {
   const c = readConfig();
+  // USB webcams (UVC) make two nodes each: the picture (index 0) and a metadata node (index 1) that
+  // ffmpeg cannot open ("Inappropriate ioctl for device"). Only picture nodes are offered, with the
+  // webcam's name; without sysfs (not Linux) every /dev/videoN is listed as before.
   let videoDevices = [];
+  const videoNames = {};
   try {
     videoDevices = fs
       .readdirSync('/dev')
       .filter((d) => /^video\d+$/.test(d))
       .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
+      .filter((d) => {
+        const sys = `/sys/class/video4linux/${d}`;
+        try {
+          videoNames[`/dev/${d}`] = fs.readFileSync(`${sys}/name`, 'utf8').trim().slice(0, 60);
+        } catch {}
+        try {
+          return fs.readFileSync(`${sys}/index`, 'utf8').trim() === '0';
+        } catch {
+          return true;
+        }
+      })
       .map((d) => `/dev/${d}`);
   } catch {}
   return {
@@ -441,6 +457,7 @@ function settingsJson() {
     airScale: { ...DEFAULT_AIR_SCALE, ...(c.airScale ?? {}) },
     serialPorts: listSerialPorts(),
     videoDevices,
+    videoNames,
     configPath,
   };
 }
