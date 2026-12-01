@@ -19,6 +19,7 @@ import {
   type Item,
   type Phase,
   type ScaleReading,
+  type ScaleSource,
   type StepKey,
   type Transaction,
   type TxJenis,
@@ -303,18 +304,30 @@ export function CamPanel({ src, empty, children }: { src?: string; empty: string
 /** Where a weight comes from, for the badge: the scale's data cable or the camera on the scale's display. */
 const srcLabel = (r: ScaleReading) => (r.source === 'kamera' ? 'kamera' : 'RS232');
 
+/** Subtitle of the scale card: the weight source as set on the edge. */
+export function scaleSourceText(source: ScaleSource | null | undefined, live: ScaleReading | null | undefined, aiReads: boolean): string {
+  if (source?.mode === 'rs232') return source.ok ? 'kabel data RS232' : 'kabel data RS232 · belum terhubung';
+  if (source?.mode === 'kamera' || live?.source === 'kamera') return 'layar dibaca langsung di edge';
+  if (live) return 'kabel data RS232';
+  return aiReads ? 'dibaca dari kamera' : 'input manual + foto bukti';
+}
+
 export function ScaleBadge({
   p,
   scale,
   weighing,
   live,
+  source,
 }: {
   p: Item['awal'] | null;
   scale: ScaleReading | null;
   weighing: boolean;
   /** Live weight from the edge: RS232 cable or the edge's own LCD reading (CounterLive.scaleLive). */
   live?: ScaleReading | null;
+  /** Weight source set on the edge (CounterLive.scaleSource): with RS232 the badge never says "kamera". */
+  source?: ScaleSource | null;
 }) {
+  const rs232 = source?.mode === 'rs232';
   if (p?.berat != null && !weighing)
     return (
       <div className="badge">
@@ -331,12 +344,22 @@ export function ScaleBadge({
         {live.value == null && live.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{live.note}</small>}
       </div>
     );
+  if (!weighing && rs232)
+    return (
+      <div className="badge">
+        <small>● TIMBANGAN · RS232</small>
+        <b>–</b>
+        <small style={{ display: 'block', color: source!.ok ? undefined : '#ffb4a8' }}>
+          {source!.ok ? 'Taruh emas, tunggu angka diam, lalu tekan PRINT' : `Kabel timbangan belum terhubung${source!.state ? `: ${source!.state}` : ''}`}
+        </small>
+      </div>
+    );
   if (weighing)
     return (
       <div className="badge">
         <small>
           {scale?.stable ? '● STABIL' : '● MENIMBANG…'}
-          {scale?.source ? ` · ${srcLabel(scale)}` : ''}
+          {scale?.source ? ` · ${srcLabel(scale)}` : rs232 ? ' · RS232' : ''}
         </small>
         <b>{scale?.value != null ? gram(scale.value) : '–'}</b>
         {scale?.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{scale.note}</small>}

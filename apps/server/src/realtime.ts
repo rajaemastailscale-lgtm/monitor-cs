@@ -1,5 +1,5 @@
 import type { WebSocket } from 'ws';
-import type { ScaleReading } from '@rajaemas/shared';
+import type { ScaleReading, ScaleSource } from '@rajaemas/shared';
 import { one, q } from './db.ts';
 import { forDisplay, loadTx } from './txview.ts';
 import { fileUrl } from './storage.ts';
@@ -137,6 +137,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, { type: 'agent', online: camsOnline(r) });
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
   send(ws, { type: 'scale_live', reading: deviceScaleReading(r) });
+  send(ws, { type: 'scale_source', source: scaleSource(counterId) });
   send(ws, { type: 'air_live', reading: r.deviceAir });
   send(ws, xrfRunMsg(r));
   if (kind === 'staff') {
@@ -199,6 +200,7 @@ export function joinAgent(counterId: string, ws: WebSocket) {
     if (msg?.type === 'edge_status' && msg.status && typeof msg.status === 'object' && String(raw).length < 50_000) {
       r.edgeStatus = msg.status;
       r.edgeAt = Date.now();
+      publishScaleSource(counterId);
       return;
     }
     if (msg?.type === 'air_device' && msg.reading && typeof msg.reading === 'object') {
@@ -239,6 +241,8 @@ export function joinAgent(counterId: string, ws: WebSocket) {
   ws.on('close', () => {
     if (r.agent === ws) {
       r.agent = null;
+      r.edgeStatus = null;
+      publishScaleSource(counterId);
       broadcast(counterId, { type: 'agent', online: camsOnline(r) });
     }
   });
@@ -265,6 +269,28 @@ function parse(raw: unknown): any {
   } catch {
     return null;
   }
+}
+
+/**
+ * The scale source set on the counter's edge (its status, every 5 s): the screens and the weighing
+ * loop follow it — with RS232 the camera is never read for the weight.
+ */
+export function scaleSource(counterId: string): ScaleSource | null {
+  const r = room(counterId);
+  const st = r.edgeStatus as any;
+  if (!r.agent || !st || Date.now() - r.edgeAt > 30_000) return null;
+  const mode = st.config?.scale?.mode ?? st.scale?.mode;
+  if (mode === 'rs232') return { mode: 'rs232', ok: !!st.scale?.ok, state: typeof st.scale?.state === 'string' ? st.scale.state.slice(0, 120) : null };
+  if (st.lcd) return { mode: 'kamera', ok: !!st.lcd.roi, state: null };
+  return null;
+}
+const lastSource = new Map<string, string>();
+function publishScaleSource(counterId: string) {
+  const src = scaleSource(counterId);
+  const key = JSON.stringify(src);
+  if (lastSource.get(counterId) === key) return;
+  lastSource.set(counterId, key);
+  broadcast(counterId, { type: 'scale_source', source: src });
 }
 
 /** The edge weight as a ScaleReading for the screens (null = no fresh weight from the edge). */

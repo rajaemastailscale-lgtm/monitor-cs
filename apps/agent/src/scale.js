@@ -27,6 +27,12 @@ export function listSerialPorts() {
 }
 
 const UNIT_TO_G = { g: 1, kg: 1000, mg: 0.001, ct: 0.2 };
+/** A weight line with no other one this long before it was sent by the PRINT key. */
+const PRINT_GAP_MS = 2000;
+/** …and no other line follows within this time (a continuous scale sends several per second). */
+const PRINT_SETTLE_MS = 400;
+/** How long a printed weight stays on the screens (re-sent every second) without a new print. */
+const PRINT_HOLD_MS = 60_000;
 
 /**
  * One output line → { value (gram), stable (true/false/null = unknown), unit, note }.
@@ -68,6 +74,22 @@ export class ScaleReader {
     this.pollTimer = null;
     this.history = []; // [{value, at}] to decide stability when the scale sends no flag
     this.stopped = false;
+    // PRINT mode (scale sends one line when PRINT is pressed, e.g. Fujitsu FSR-B "PRT" key mode):
+    // the printed weight is kept and re-sent every second for PRINT_HOLD_MS, otherwise the server
+    // would drop it after 3 s and show the camera reading again.
+    this.printed = null; // { reading, at }
+    this.holdTimer = setInterval(() => this.resendPrinted(), 1000);
+    this.holdTimer.unref?.();
+  }
+
+  resendPrinted() {
+    const p = this.printed;
+    if (!p || this.stopped) return;
+    if (Date.now() - p.at > PRINT_HOLD_MS) {
+      this.printed = null;
+      return;
+    }
+    this.onReading?.({ ...p.reading, held: true });
   }
 
   start() {
@@ -78,6 +100,9 @@ export class ScaleReader {
 
   stop() {
     this.stopped = true;
+    this.printed = null;
+    clearTimeout(this.printTimer);
+    clearInterval(this.holdTimer);
     clearTimeout(this.timer);
     clearInterval(this.pollTimer);
     this.stream?.destroy();
@@ -140,17 +165,34 @@ export class ScaleReader {
     if (!r) return;
     const now = Date.now();
     let stable = r.stable;
+    // A weight line with no other weight line in the 2 s before it = sent by PRINT, not a stream:
+    // the scale prints a settled weight, so it counts as stable unless the scale marks it moving.
+    const isolated = r.value != null && !this.history.some((h) => now - h.at < PRINT_GAP_MS);
     if (r.value != null) {
       this.history.push({ value: r.value, at: now });
       this.history = this.history.filter((h) => now - h.at < 3000);
-      if (stable == null) {
+      if (stable == null && !isolated) {
         // no flag from the scale: the same weight for at least 1.5 s
         const since = this.history.filter((h) => now - h.at <= 1500);
         stable = since.length >= 2 && now - since[0].at >= 1000 && since.every((h) => h.value === r.value);
       }
     }
     const reading = { value: r.value, stable: !!stable && r.value != null && r.value > 0, unit: r.unit, note: r.note, at: new Date(now).toISOString() };
-    this.set({ ok: true, state: 'Terhubung', ...reading });
+    this.printed = null; // any new line replaces a held print
+    clearTimeout(this.printTimer);
+    this.set({ ok: true, state: 'Terhubung', mode: this.cfg.mode, ...reading });
     this.onReading?.(reading);
+    // Isolated line: a PRINT if nothing follows within PRINT_SETTLE_MS (a continuous scale sends the
+    // next line sooner). Then it counts as stable — the scale prints a settled weight — unless the
+    // scale itself marked it moving, and it is held on the screens.
+    if (isolated && r.stable !== false && reading.value > 0) {
+      this.printTimer = setTimeout(() => {
+        if (this.stopped || this.history.at(-1)?.at !== now) return;
+        const held = { ...reading, stable: true };
+        this.printed = { reading: held, at: now };
+        this.set({ stable: true, printMode: true });
+        this.onReading?.(held);
+      }, PRINT_SETTLE_MS);
+    }
   }
 }

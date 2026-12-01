@@ -331,20 +331,45 @@ function readMask(mask, w, h, decimals, debug, scale) {
   for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) rowInk[y] += up.mask[y * W + x];
   const rmax = Math.max(...rowInk);
   // runs of inked rows; runs split only by a small gap are merged (a "0" has no middle bar, so its
-  // upper and lower halves are separate runs), text above/below is too far or too thin to merge
-  const runs = [];
+  // upper and lower halves are separate runs), text above/below is too far or too thin to merge.
+  // A narrow column of icons beside the digits (Fujitsu FSR-B: units, battery, stability) keeps
+  // every row slightly inked and would join the date/time line above to the weight: a run is cut
+  // where its ink drops to a valley (2+ rows under a quarter of the run's typical row).
+  const raw = [];
   for (let y = 0; y < Hh; y++) {
     if (rowInk[y] < rmax * 0.04) continue;
-    const r = runs.at(-1);
-    if (r && y - r.y1 <= 2) (r.y1 = y), (r.sum += rowInk[y]);
-    else runs.push({ y0: y, y1: y, sum: rowInk[y] });
+    const r = raw.at(-1);
+    if (r && y - r.y1 <= 2) r.y1 = y;
+    else raw.push({ y0: y, y1: y });
+  }
+  const runs = [];
+  for (const r of raw) {
+    const vals = [];
+    for (let y = r.y0; y <= r.y1; y++) vals.push(rowInk[y]);
+    const typ = [...vals].sort((a, b) => a - b)[Math.floor(vals.length * 0.8)] ?? 0;
+    let cur = null, low = 0;
+    for (let y = r.y0; y <= r.y1; y++) {
+      const v = rowInk[y];
+      if (v < typ * 0.25) {
+        low++;
+        if (low >= 2 && cur) (runs.push(cur), (cur = null));
+        continue;
+      }
+      low = 0;
+      if (!cur) cur = { y0: y, y1: y, sum: 0 };
+      cur.y1 = y;
+      cur.sum += v;
+    }
+    if (cur) runs.push(cur);
   }
   for (let merged = true; merged; ) {
     merged = false;
     for (let i = 0; i + 1 < runs.length; i++) {
       const a = runs[i], b = runs[i + 1];
       const gap = b.y0 - a.y1 - 1;
-      if (gap <= 0.3 * Math.min(a.y1 - a.y0 + 1, b.y1 - b.y0 + 1) + 1) {
+      const ha = a.y1 - a.y0 + 1, hb = b.y1 - b.y0 + 1;
+      // halves of one digit row are similar in height; a small date/time line is not
+      if (gap <= 0.3 * Math.min(ha, hb) + 1 && Math.max(ha, hb) <= Math.min(ha, hb) * 2.2) {
         runs.splice(i, 2, { y0: a.y0, y1: b.y1, sum: a.sum + b.sum });
         merged = true;
         break;
@@ -354,9 +379,13 @@ function readMask(mask, w, h, decimals, debug, scale) {
   const band = runs.reduce((m, r) => (!m || r.sum > m.sum ? r : m), null);
   const BH = band.y1 - band.y0 + 1;
   if (BH < 10) return { value: null, note: 'Angka di layar timbangan tidak terlihat' };
+  // the weight fills a good part of the area; a thin row of marks in a big area is not it (a few
+  // specks left after the digits merged into a reflection read as "6.96" on a real photo)
+  if (BH < h * 0.22) return { value: null, note: 'Angka terlalu kecil di area layar — atur area lebih pas di angka' };
 
   // parts in the band, as boxes
-  const inBand = [...partBox.values()].filter((b) => b.y1 >= band.y0 && b.y0 <= band.y1);
+  // (mostly inside the band: a date/time digit touching its top edge is not part of the weight)
+  const inBand = [...partBox.values()].filter((b) => Math.min(b.y1, band.y1) - Math.max(b.y0, band.y0) + 1 >= (b.y1 - b.y0 + 1) * 0.6);
   // decimal point candidates: small, squarish, sitting at the bottom of the band
   const isDot = (b) => b.y1 - b.y0 + 1 <= BH * 0.2 && b.x1 - b.x0 + 1 <= BH * 0.2 && b.y0 >= band.y0 + BH * 0.7;
   const dotsC = inBand.filter(isDot);
@@ -372,8 +401,54 @@ function readMask(mask, w, h, decimals, debug, scale) {
     if (c && overlap >= -BH * 0.03) (c.x0 = Math.min(c.x0, b.x0)), (c.x1 = Math.max(c.x1, b.x1)), (c.y0 = Math.min(c.y0, b.y0)), (c.y1 = Math.max(c.y1, b.y1)), (c.n += b.n);
     else cols.push({ ...b });
   }
+  // Two digits printed close together (Fujitsu FSR-B: "26" in 26.36) can touch after the threshold
+  // and form one column: a column much wider than a digit is cut at the thinnest point(s) of its
+  // ink profile, near where the digit borders are expected.
+  // a digit fills the band and does not stick out of it (a stack of icons beside the weight does)
+  const isTall = (c) => c.y1 - c.y0 + 1 >= BH * 0.7 && c.y0 >= band.y0 - BH * 0.15 && c.y1 <= band.y1 + BH * 0.15;
+  const plain = cols.filter((c) => isTall(c) && c.x1 - c.x0 + 1 <= BH * 0.8).map((c) => c.x1 - c.x0 + 1).sort((a, b) => a - b);
+  const refW = Math.max(BH * 0.35, plain.length ? plain[plain.length >> 1] : BH * 0.55);
+  const colInk = (x) => {
+    let n = 0;
+    for (let y = band.y0; y <= band.y1; y++) n += up.mask[y * up.w + x];
+    return n;
+  };
+  const boxOf = (xa, xb) => {
+    let y0 = Infinity, y1 = -1, n = 0;
+    for (let y = band.y0; y <= band.y1; y++)
+      for (let x = xa; x <= xb; x++)
+        if (up.mask[y * up.w + x]) (n++, y < y0 && (y0 = y), y > y1 && (y1 = y));
+    return n ? { x0: xa, x1: xb, y0, y1, n } : null;
+  };
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i], cw = c.x1 - c.x0 + 1;
+    if (!isTall(c) || cw < refW * 1.6) continue;
+    const k = Math.max(2, Math.round(cw / refW));
+    const cuts = [];
+    for (let j = 1; j < k; j++) {
+      const ex = Math.round(c.x0 + (j * cw) / k), r = Math.round(refW * 0.3);
+      let best = ex, bestV = Infinity;
+      for (let x = Math.max(c.x0 + 1, ex - r); x <= Math.min(c.x1 - 1, ex + r); x++) {
+        const v = colInk(x);
+        if (v < bestV) (bestV = v), (best = x);
+      }
+      cuts.push(best);
+    }
+    const pieces = [];
+    let xa = c.x0;
+    for (const x of [...cuts, c.x1 + 1]) {
+      const b = boxOf(xa, x - 1);
+      if (b) pieces.push(b);
+      xa = x + 1;
+    }
+    // every piece must be digit-wide and full height; otherwise this is not two digits side by side
+    // (a blurred digit merged with the point split into "6" + "1" read 0.002 as 61.002)
+    if (pieces.length !== k || pieces.some((b) => b.x1 - b.x0 + 1 < refW * 0.6 || !isTall(b))) continue;
+    cols.splice(i, 1, ...pieces);
+    i += pieces.length - 1;
+  }
   // digits are (nearly) as tall as the band; shorter columns are units/icons, or a minus
-  const tall = cols.filter((c) => c.y1 - c.y0 + 1 >= BH * 0.7);
+  const tall = cols.filter(isTall);
   if (debug) (debug.band = band), (debug.cols = tall);
   if (!tall.length) return { value: null, note: 'Angka di layar timbangan tidak terlihat' };
   const fullW = Math.max(...tall.map((c) => c.x1 - c.x0 + 1));
@@ -384,6 +459,16 @@ function readMask(mask, w, h, decimals, debug, scale) {
   const minus = cols.some(
     (c) => c.x1 < first.x0 && first.x0 - c.x1 < fullW * 1.5 && c.y1 - c.y0 + 1 <= BH * 0.25 && c.y0 > band.y0 + BH * 0.3 && c.y1 < band.y0 + BH * 0.7 && c.x1 - c.x0 + 1 >= fullW * 0.4,
   );
+  // The date ("26-12-01") and clock ("14:19:09") rows look like a weight to everything above: a dash
+  // (a short bar at mid height) or a colon (two small dots stacked) between digits means it is not
+  // the weight (seen on the Orange Pi: the clock row read and decimals learned from it).
+  const midOf = (c) => ((c.y0 + c.y1) / 2 - band.y0) / BH;
+  const dash = cols.some(
+    (c) => !isTall(c) && c.x0 > first.x0 && c.x1 < last.x1 && c.y1 - c.y0 + 1 <= BH * 0.3 && midOf(c) > 0.3 && midOf(c) < 0.7 && c.x1 - c.x0 + 1 >= fullW * 0.25,
+  );
+  const small = inBand.filter((b) => b.y1 - b.y0 + 1 <= BH * 0.25 && b.x1 - b.x0 + 1 <= fullW * 0.35 && b.x0 > first.x0 && b.x1 < last.x1);
+  const colon = small.some((a) => midOf(a) < 0.5 && small.some((b) => b !== a && midOf(b) >= 0.5 && midOf(b) < 0.85 && Math.min(a.x1, b.x1) >= Math.max(a.x0, b.x0) - 2));
+  if (dash || colon) return { value: null, note: 'Yang terbaca tanggal/jam, bukan angka berat', text: '?' };
 
   // safety: a digit lost in the threshold must not turn 12.304 into 1.304. The right edges of the
   // digits (where "1" also sits) are evenly spaced; a gap of two pitches = a missing digit. Ink that
@@ -416,7 +501,7 @@ function readMask(mask, w, h, decimals, debug, scale) {
   // looser "is there a point at all" for finding the display (locateLcd): a small blob at the bottom
   // of the row lying in a gap between two digits, isolated or not. A printed number or a row of
   // knobs has none.
-  const dotHint =
+  let dotHint =
     dots.length > 0 ||
     dotsC.some((b) => {
       const mx = (b.x0 + b.x1) / 2;
@@ -430,6 +515,35 @@ function readMask(mask, w, h, decimals, debug, scale) {
       return tall.some((c, i) => i + 1 < tall.length && mx > c.x1 - fullW * 0.08 && mx < tall[i + 1].x0 + fullW * 0.08);
     });
     if (inGap.length === 1) dots.push(inGap[0]);
+  }
+  // A point printed right against a digit (Fujitsu FSR-B: "26.36", the point touches the 6) is part
+  // of that digit's ink: a small lump in the bottom rows sticking out beyond the digit's body (its
+  // extent over the upper 72% of the row, top bar included), toward the next digit.
+  if (!dots.length && tall.length >= 2) {
+    const yMidB = band.y0 + Math.round(BH * 0.72), yBot0 = band.y0 + Math.round(BH * 0.78), yBot1 = Math.min(up.h - 1, band.y1 + Math.round(BH * 0.08));
+    const extent = (xa, xb, ya, yb) => {
+      let lo = Infinity, hi = -1;
+      for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) if (up.mask[y * up.w + x]) (x < lo && (lo = x), x > hi && (hi = x));
+      return [lo, hi];
+    };
+    const lump = (xa, xb) => {
+      let n = 0, x0 = Infinity, x1 = -1, y0 = Infinity, y1 = -1;
+      for (let y = yBot0; y <= yBot1; y++)
+        for (let x = Math.max(0, xa); x <= Math.min(up.w - 1, xb); x++)
+          if (up.mask[y * up.w + x]) (n++, x < x0 && (x0 = x), x > x1 && (x1 = x), y < y0 && (y0 = y), y > y1 && (y1 = y));
+      if (!n) return null;
+      const okSize = x1 - x0 + 1 <= fullW * 0.35 && y1 - y0 + 1 <= BH * 0.3 && n >= Math.max(4, (BH * 0.05) ** 2);
+      return okSize ? { x0, x1, y0, y1, n } : null;
+    };
+    const fused = [];
+    for (let i = 0; i + 1 < tall.length; i++) {
+      const A = tall[i], B = tall[i + 1];
+      const [, aR] = extent(A.x0, A.x1, band.y0, yMidB);
+      const [bL] = extent(B.x0, B.x1, band.y0, yMidB);
+      const l = aR >= 0 && bL < Infinity ? lump(aR + 2, bL - 2) : null;
+      if (l) fused.push({ ...l, after: i });
+    }
+    if (fused.length === 1) (dots.push(fused[0]), (dotHint = true));
   }
   // the point sits close to the next digit's bottom bar: take it out before sampling segments
   for (const b of dots) for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) up.mask[y * up.w + x] = 0;
@@ -455,10 +569,13 @@ function readMask(mask, w, h, decimals, debug, scale) {
     return { value: null, note: 'Layar timbangan tidak terbaca — pastikan seluruh angka di dalam area layar', text: '?' };
   let text = '';
   let worst = 9;
-  for (const c of tall) {
+  for (const [ci, c] of tall.entries()) {
     const cw = c.x1 - c.x0 + 1;
     let d;
     if (cw < fullW * 0.5) {
+      // a "1" is the right half of a digit cell: it never sits right against the digit before it.
+      // A narrow bar touching its neighbour is a piece of that digit (blurred "0" read as "6" + "1").
+      if (ci > 0 && c.x0 - tall[ci - 1].x1 < fullW * 0.3) return { value: null, note: 'Layar timbangan tidak terbaca', text: text + '?' };
       d = '1';
     } else {
       const box = { x0: c.x0, x1: c.x1, y0: band.y0, y1: band.y1 };
@@ -472,7 +589,7 @@ function readMask(mask, w, h, decimals, debug, scale) {
   if (dots.length > 1) return { value: null, note: 'Layar timbangan tidak terbaca', text };
   if (dots.length === 1) {
     const mx = (dots[0].x0 + dots[0].x1) / 2;
-    const k = tall.filter((c) => c.x1 < mx).length;
+    const k = dots[0].after != null ? dots[0].after + 1 : tall.filter((c) => c.x1 < mx).length;
     text = text.slice(0, k) + '.' + text.slice(k);
   } else if (decimals == null) {
     return { value: null, note: 'Titik desimal di layar timbangan tidak terlihat', text, dotHint };
@@ -642,6 +759,10 @@ function locateIn(src, rot, decimals, maxCandidates) {
     // a display reading: a point seen, and digit-shaped columns (a 7-segment digit is ~1.4–2.6× as
     // tall as wide; round knobs are ~1×)
     if (r.value == null || !r.dotHint || !(r.aspect >= 1.3 && r.aspect <= 3)) continue;
+    // a gold scale shows at least 2 decimals (0.01 g); "17.6" found in the clutter is not the weight
+    if ((r.decimals ?? 0) < 2) continue;
+    // the digit row fills a good part of the box (a box as wide as the picture around a few marks is not a display)
+    if (r.rowPx < roi.h * src.h * 0.3) continue;
     // a box that cut a digit off ("105.72" read as "5.72") must not win: read again with more room on
     // both sides. More digits there → that box is the display; unreadable there → not trusted.
     const wide = (k) => {
@@ -681,8 +802,11 @@ function locateIn(src, rot, decimals, maxCandidates) {
  */
 export class LcdReader {
   /** decimals: digits after the point, or null = learn them from the point on the display. */
-  constructor({ decimals = null, log = console, onReading }) {
-    Object.assign(this, { decimals, log, onReading });
+  /** cv: CvHelper (OpenCV) or null — used when the console set the display's 4 corners. */
+  constructor({ decimals = null, log = console, onReading, cv = null }) {
+    Object.assign(this, { decimals, log, onReading, cv });
+    this.quad = null; // 4 corners of the digits set in the console (fractions), for the OpenCV warp
+    this.via = null; // 'opencv' | 'js': how the last frame was read
     this.learnedDecimals = null;
     this.manualRot = null; // turn that makes the console area readable (display on its side)
     this.manualRoi = null; // area set in the console — wins over the edge's own search
@@ -708,6 +832,8 @@ export class LcdReader {
   setRoi(roi) {
     const ok = roi && [roi.x, roi.y, roi.w, roi.h].every((n) => Number.isFinite(n)) && roi.w > 0.01 && roi.h > 0.01;
     this.manualRoi = ok ? { x: +roi.x, y: +roi.y, w: +roi.w, h: +roi.h } : null;
+    const q = ok && Array.isArray(roi.quad) && roi.quad.length === 4 ? roi.quad.map((p) => [+p[0], +p[1]]) : null;
+    this.quad = q && q.every((p) => p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) ? q : null;
     this.manualRot = null;
     this.recent = [];
   }
@@ -719,11 +845,26 @@ export class LcdReader {
 
   read(src, roi) {
     const r = readLcd(src, roi, { decimals: this.dec });
-    if (r.value != null && r.dot && this.decimals == null && r.decimals !== this.learnedDecimals) {
-      this.learnedDecimals = r.decimals;
-      this.log.info(`[lcd] timbangan menampilkan ${r.decimals} angka di belakang koma`);
-    }
+    // a gold scale shows 2 or 3 decimals: fewer is a misread, never learned or sent
+    if (r.value != null && this.dec == null && (r.decimals ?? 0) < 2) return { value: null, note: 'Layar timbangan tidak terbaca' };
+    if (r.value != null && (r.decimals ?? 0) > 3) return { value: null, note: 'Layar timbangan tidak terbaca' };
+    this.noteDecimals(r);
     return r;
+  }
+
+  /**
+   * Learns the digits after the point from readings whose point is seen — only when 5 of the last 6
+   * such readings agree (one stray read of a clock/date row or an icon taken as the point once set
+   * the edge to 1 decimal for good). A configured value (scaleDecimals) always wins.
+   */
+  noteDecimals(r) {
+    if (this.decimals != null || r.value == null || !r.dot || !(r.decimals >= 2 && r.decimals <= 3)) return;
+    this.decVotes = [...(this.decVotes ?? []), r.decimals].slice(-6);
+    const d = r.decimals;
+    if (d !== this.learnedDecimals && this.decVotes.filter((v) => v === d).length >= 5) {
+      this.learnedDecimals = d;
+      this.log.info(`[lcd] timbangan menampilkan ${d} angka di belakang koma`);
+    }
   }
 
   /** The console area, trying it upright first, then turned (display on its side). */
@@ -732,7 +873,9 @@ export class LcdReader {
     let first = null;
     for (const rot of rots) {
       const r = this.read(src, rotateRoi(this.manualRoi, rot));
-      if (r.value != null) {
+      // which way up the display is, is only decided on a reading whose decimal point is seen at
+      // the bottom: 7-segment "26.36" upside down reads "96.92", with the point at the top
+      if (r.value != null && (this.manualRot != null || r.dot)) {
         if (this.manualRot !== rot) this.manualRot = rot;
         return r;
       }
@@ -752,6 +895,37 @@ export class LcdReader {
 
   frame(buf) {
     if (this.busy) return;
+    if (this.quad && this.cv?.ready) return this.frameCv(buf);
+    this.frameJs(buf);
+  }
+
+  /**
+   * OpenCV path: the 4 corners straighten the display (perspective warp) and CLAHE evens out glare,
+   * then the same 7-segment reading and safety checks run on the upright picture. Any OpenCV
+   * problem → this frame is read the JavaScript way.
+   */
+  frameCv(buf) {
+    this.busy = true;
+    const t0 = performance.now();
+    this.cv
+      .straighten(buf, this.quad)
+      .then((rect) => ({ r: this.read(rect, rect.roi), via: 'opencv' }))
+      .catch((e) => {
+        this.log.warn(`[lcd] OpenCV: ${e.message} — dibaca tanpa OpenCV`);
+        return null;
+      })
+      .then((res) => {
+        this.busy = false;
+        if (!res) return this.frameJs(buf);
+        this.ms = Math.round(performance.now() - t0);
+        this.via = res.via;
+        this.emit(res.r);
+      });
+  }
+
+  frameJs(buf) {
+    if (this.busy) return;
+    this.via = 'js';
     this.busy = true;
     const t0 = performance.now();
     let r;
@@ -767,9 +941,25 @@ export class LcdReader {
           this.autoFails = 0;
           this.recent = [];
           this.log.info(`[lcd] layar timbangan ditemukan otomatis (${found.reading.text})`);
-          if (this.decimals == null && found.reading.dot) this.learnedDecimals = found.reading.decimals;
+          this.autoRowPx = found.reading.rowPx;
+          this.noteDecimals(found.reading);
           r = found.reading;
         } else r = { value: null, note: 'Mencari angka timbangan di gambar kamera…' };
+      } else if (!this.manualRoi && Date.now() - this.lastLocate > 30_000) {
+        // the area found by the edge is checked again every 30 s: a bigger readable row elsewhere
+        // (the weight, after the clock row was locked while the weight was hard to read) takes over
+        this.lastLocate = Date.now();
+        const found = locateLcd(src, { decimals: this.dec });
+        const same = found && Math.abs(found.roi.x - this.autoRoi.x) < 0.02 && Math.abs(found.roi.y - this.autoRoi.y) < 0.02 && (found.roi.rot ?? 0) === (this.autoRoi.rot ?? 0);
+        if (found && !same && found.reading.rowPx > (this.autoRowPx ?? 0) * 1.15) {
+          this.log.info(`[lcd] angka lebih besar ditemukan (${found.reading.text}) — area otomatis dipindah`);
+          this.autoRoi = found.roi;
+          this.autoRowPx = found.reading.rowPx;
+          this.autoFails = 0;
+          this.recent = [];
+          this.noteDecimals(found.reading);
+          r = found.reading;
+        } else r = this.read(src, this.autoRoi);
       } else {
         r = this.manualRoi ? this.readManual(src) : this.read(src, this.autoRoi);
         if (!this.manualRoi) {

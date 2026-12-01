@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ScaleReading, Transaction } from '@rajaemas/shared';
+import type { ScaleReading, ScaleSource, Transaction } from '@rajaemas/shared';
 
 export const getToken = () => localStorage.getItem('re_token');
 export const setToken = (t: string | null) => (t ? localStorage.setItem('re_token', t) : localStorage.removeItem('re_token'));
@@ -44,6 +44,8 @@ export interface CounterLive {
   scale: ScaleReading | null;
   /** Live weight from the scale's RS232 cable (edge Linux), shown on the scale camera frame; null = none. */
   scaleLive: ScaleReading | null;
+  /** Weight source set on the counter's edge (rs232 / kamera); null = not reported (AI or manual). */
+  scaleSource: ScaleSource | null;
   weighing: boolean;
   /** Last measurement from the water scale (density meter) on the edge; null = none. */
   airLive: { densitas: number | null; kadar: number | null; karat: number | null; beratUdara: number | null; beratAir: number | null; alat: string | null; raw: string | null; at: string } | null;
@@ -62,6 +64,7 @@ export function useCounterLive(path: string | null): CounterLive {
     frames: {},
     scale: null,
     scaleLive: null,
+    scaleSource: null,
     airLive: null,
     weighing: false,
     agentOnline: false,
@@ -99,6 +102,8 @@ export function useCounterLive(path: string | null): CounterLive {
               return { ...p, scale: m.reading, weighing: m.weighing };
             case 'scale_live':
               return { ...p, scaleLive: m.reading };
+            case 'scale_source':
+              return { ...p, scaleSource: m.source ?? null };
             case 'air_live':
               return { ...p, airLive: m.reading };
             case 'agent':

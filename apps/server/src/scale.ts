@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import type { ScaleRoi } from '@rajaemas/shared';
 import { env } from './env.ts';
 import { one } from './db.ts';
-import { broadcast, latestFrame, onDeviceScale, room, setScale } from './realtime.ts';
+import { broadcast, latestFrame, onDeviceScale, room, scaleSource, setScale } from './realtime.ts';
 
 /**
  * Reads the gold scale's LCD from the "timbangan" camera frame.
@@ -218,13 +218,22 @@ function applyDeviceScale(counterId: string) {
 }
 onDeviceScale(applyDeviceScale);
 
+/** With the edge on RS232 and no fresh weight: what the screens say instead (cable state / press PRINT). */
+function rs232Waiting(counterId: string): { note: string; source: 'rs232' } | null {
+  const src = scaleSource(counterId);
+  if (src?.mode !== 'rs232') return null;
+  return {
+    source: 'rs232',
+    note: src.ok ? 'Menunggu berat dari kabel RS232 — tekan PRINT di timbangan' : `Kabel timbangan belum terhubung${src.state ? `: ${src.state}` : ''}`,
+  };
+}
+
 export function startWeighing(counterId: string) {
   stopWeighing(counterId);
   const r = room(counterId);
   r.weighing = true;
-  setScale(counterId, { value: null, stable: false, at: new Date().toISOString() });
+  setScale(counterId, { value: null, stable: false, at: new Date().toISOString(), ...rs232Waiting(counterId) });
   if (deviceFresh(counterId)) applyDeviceScale(counterId);
-  if (!client) return; // no AI: edge weights (RS232 / edge LCD reading) still arrive, else CS types the weight
 
   const recent: (number | null)[] = [];
   let lastFrameAt = 0;
@@ -238,8 +247,16 @@ export function startWeighing(counterId: string) {
 
   const tick = async () => {
     if (busy) return;
-    if (Date.now() - startedAt > 5 * 60_000) return stopWeighing(counterId);
+    if (client && Date.now() - startedAt > 5 * 60_000) return stopWeighing(counterId); // AI reading only (cost); without AI weighing stays on as before
     if (deviceFresh(counterId)) return; // the edge sends weights (RS232 or its own LCD reading): no AI needed
+    // The edge is set to the RS232 cable: the weight comes from the cable only, never from the camera
+    // (a PRINT-mode scale is quiet until PRINT is pressed — that is not a reason to read the camera).
+    const wait = rs232Waiting(counterId);
+    if (wait) {
+      if (r.scale?.value != null || r.scale?.note !== wait.note) setScale(counterId, { value: null, stable: false, at: new Date().toISOString(), ...wait });
+      return;
+    }
+    if (!client) return; // no AI: edge weights (edge LCD reading) still arrive, else CS types the weight
     const f = r.frames.get('timbangan');
     if (!f || f.at === lastFrameAt) return;
     busy = true;

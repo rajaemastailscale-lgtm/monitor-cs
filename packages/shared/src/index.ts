@@ -306,6 +306,18 @@ export interface Transaction {
   paidBy?: string | null;
 }
 
+/**
+ * Where the counter's weight comes from, as set on its edge (from the status the Linux edge reports):
+ *  rs232  — the scale's data cable (no camera reading at all; ok/state = cable status)
+ *  kamera — the edge reads the scale display in the camera
+ *  null   — no edge setting known: the server reads the camera with AI, or CS types the weight
+ */
+export interface ScaleSource {
+  mode: 'rs232' | 'kamera';
+  ok: boolean;
+  state: string | null;
+}
+
 export interface ScaleReading {
   value: number | null;
   stable: boolean;

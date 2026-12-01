@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.1';
+const VERSION = '1.5.2';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
@@ -280,6 +280,9 @@ function connect() {
     connected = true;
     log.info('Terhubung ke server');
     reportStatus();
+    // once more shortly after: the server may still be setting up the counter when the first one
+    // arrives, and the screens show the scale source (RS232 / kamera) from this status
+    setTimeout(reportStatus, 1500);
   });
   ws.on('message', (raw) => {
     let msg;
@@ -336,7 +339,8 @@ let lastScaleSent = { key: '', at: 0 };
 function sendScale(r) {
   const key = `${r.value}|${r.stable}|${r.note}`;
   const now = Date.now();
-  if (key === lastScaleSent.key && now - lastScaleSent.at < 1000) return; // unchanged: at most 1/s
+  // unchanged: at most 1/s (a held PRINT weight is re-sent every second on purpose, to stay fresh)
+  if (!r.held && key === lastScaleSent.key && now - lastScaleSent.at < 1000) return;
   if (now - lastScaleSent.at < 200) return; // fast scales (10+ lines/s): at most 5/s
   lastScaleSent = { key, at: now };
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'scale_device', reading: r }));

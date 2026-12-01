@@ -306,6 +306,21 @@ cadangan, 5.4). Foto bukti selalu gambar kamera timbangan, dan sumber berat dica
 komunikasi timbangan (sering *COM*/*Prt*/*rS232*) pilih mode *CONT*/*Continuous*, bukan *KEY*/*Print*
 atau *Stb*. Bila tidak ada mode kontinu, isi **Perintah minta berat** di pengaturan edge.
 
+**Mode PRINT (edge 1.5.2+)** — timbangan hanya mengirim satu baris saat tombol PRINT ditekan (mis. Fujitsu
+FSR-B1200 dengan pengaturan cetak per tombol). Baris yang datang sendirian (tidak ada baris berat lain 2 detik
+sebelumnya dan 0,4 detik sesudahnya) dianggap berat hasil PRINT: **stabil** (kecuali timbangan menandainya
+bergerak) dan **ditahan 60 detik** — edge mengirimnya ulang tiap detik, jadi konsol & tablet tetap
+menampilkan "● Stabil · RS232" dan tidak kembali ke pembacaan kamera. Cara pakai: taruh emas, tunggu angka
+diam, tekan **PRINT**, lalu **Tetapkan berat**. Untuk item berikutnya tekan PRINT lagi — tanpa PRINT baru,
+angka lama tetap tampil sampai 60 detik.
+
+**Tampilan mengikuti pengaturan edge.** Server membaca pengaturan timbangan dari status yang dikirim edge
+(tiap 5 detik) dan menyiarkannya ke konsol & tablet (`scale_source`). Bila edge diatur **RS232**: kartu
+Timbangan bertuliskan "kabel data RS232", tombol atur area layar kamera disembunyikan, server **tidak pernah**
+membaca kamera untuk berat (juga bila AI aktif), dan tanpa berat terbaru layar menampilkan "tekan PRINT di
+timbangan" atau "Kabel timbangan belum terhubung: …" (status port dari edge). Bila edge membaca layar lewat
+kamera: "layar dibaca langsung di edge".
+
 ### 5.4 Timbangan (tanpa port data → kamera, dibaca di edge)
 
 Dirancang untuk timbangan emas analitik (resolusi **0,001 g**, LCD 7-segmen, kotak kaca pelindung

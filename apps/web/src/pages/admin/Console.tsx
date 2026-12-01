@@ -35,7 +35,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
+import { CamPanel, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { AcuanPicker, AirScalePanel } from './AirScale';
@@ -964,14 +964,14 @@ function ActiveTx({
           <div className="card">
             <header>
               Timbangan digital{' '}
-              <small>{live.scaleLive ? (live.scaleLive.source === 'kamera' ? 'layar dibaca langsung di edge' : 'kabel data RS232 · kamera cadangan') : scaleOcr ? 'dibaca dari kamera' : 'input manual + foto bukti'}</small>
+              <small>{scaleSourceText(live.scaleSource, live.scaleLive, scaleOcr)}</small>
             </header>
             <div className="body">
               <CamPanel src={live.frames.timbangan} empty="Kamera timbangan belum mengirim gambar">
-                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} />
+                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} source={live.scaleSource} />
               </CamPanel>
               <WeighControls item={item} phase={phase} counterId={counterId} live={live} run={run} />
-              {(scaleOcr || !!live.frames.timbangan) && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
+              {live.scaleSource?.mode !== 'rs232' && (scaleOcr || !!live.frames.timbangan) && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
             </div>
           </div>
 
