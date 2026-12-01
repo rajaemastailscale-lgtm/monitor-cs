@@ -82,5 +82,5 @@ jobs:
           name: Raja Emas Edge ${{ github.ref_name }}
           body: |
             Pasang di Orange Pi (arm64):
-                wget https://github.com/${{ github.repository }}/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+                wget -O rajaemas-edge_arm64.deb https://github.com/${{ github.repository }}/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
             Mini PC / laptop x86-64: rajaemas-edge_amd64.deb.

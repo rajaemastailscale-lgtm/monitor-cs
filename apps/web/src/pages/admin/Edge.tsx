@@ -61,7 +61,7 @@ interface Me {
   branch: { nama: string };
 }
 
-const INSTALL = 'wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb';
+const INSTALL = 'wget -O rajaemas-edge_arm64.deb https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb';
 const setupLink = (token: string) => `rajaemas-edge://setup?${new URLSearchParams({ server: location.origin, token }).toString()}`;
 /** rtsp://akun:sandi@host/… → rtsp://akun:•••@host/… (tampilan saja) */
 const maskUrl = (u: string) => u.replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*@/gi, '$1:•••@');

@@ -643,7 +643,7 @@ dalam satu paket untuk arm64 / amd64, dibuat otomatis oleh GitHub Actions
 ([apps/edge-linux-app](apps/edge-linux-app/README.md)):
 
 ```bash
-wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+wget -O rajaemas-edge_arm64.deb https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
 ```
 
 ### Panel edge di website (`/edge`)

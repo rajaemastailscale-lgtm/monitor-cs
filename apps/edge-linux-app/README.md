@@ -16,7 +16,7 @@ OS: Ubuntu 22.04+, Debian 12+, Armbian (bookworm / jammy) — arm64 atau amd64.
 ## Pasang di Orange Pi
 
 ```bash
-wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+wget -O rajaemas-edge_arm64.deb https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
 ```
 
 Mini PC / laptop x86-64: ganti `arm64` dengan `amd64`.

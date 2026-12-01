@@ -41,7 +41,7 @@ edge dipakai seperti aplikasi: ikon **Raja Emas Edge** di menu dan terbuka otoma
 tanpa `git`). Lihat [apps/edge-linux-app/README.md](../edge-linux-app/README.md):
 
 ```bash
-wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
+wget -O rajaemas-edge_arm64.deb https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajaemas-edge_arm64.deb && sudo apt install -y ./rajaemas-edge_arm64.deb
 ```
 
 Cara lama, dari kode sumber (aplikasi dibuka di jendela Chromium):
