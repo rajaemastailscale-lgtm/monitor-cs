@@ -1400,10 +1400,13 @@ table.items tr.sub-item .sub-note { font-size: 12px; }
 body:has(.appnav) .page.page { display: flex; flex-direction: column; gap: var(--s5); max-width: calc(var(--content-w) + 2 * var(--s6)); }
 body:has(.appnav) .page.page > * { margin-top: 0 !important; margin-bottom: 0 !important; }
 body:has(.appnav) .page .page-title { margin: 0; }
-body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-@media (max-width: 760px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
 /* side-by-side cards share one height */
 body:has(.appnav) .page .row:has(> .card) { align-items: stretch; gap: var(--s5); }
 body:has(.appnav) .page .row > .card { margin: 0; }
 @media (max-width: 900px) { body:has(.appnav) .page.page { max-width: none; } }
 body:has(.appnav) .grid3.grid4 { grid-auto-rows: 1fr; }
+
+/* check cards (baki, timbangan, XRF, timbangan air): 4 in one row; 2×2 on narrow screens, 1 on phones */
+body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: var(--s4); }
+@media (max-width: 1100px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+@media (max-width: 640px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
