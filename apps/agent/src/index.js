@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.5';
+const VERSION = '1.5.6';
 // cameras: tray, scale, XRF device, water scale (density meter)
 const ROLES = ['baki', 'timbangan', 'xrf', 'air'];
 const argi = process.argv.indexOf('--config');
@@ -228,6 +228,13 @@ function onFrame(role, buf) {
   }
 }
 
+if (paired && pinCamerasToPorts(cfg)) {
+  const saved = readConfig();
+  saved.cameras = cfg.cameras;
+  writeConfig(saved);
+  log.info(`Kamera webcam dikunci ke port USB: ${JSON.stringify(cfg.cameras)}`);
+}
+
 const cameras = paired
   ? Object.entries(cfg.cameras ?? {})
       .filter(([, url]) => url)
@@ -380,6 +387,77 @@ function reportStatus() {
 }
 if (paired) setInterval(reportStatus, 5000);
 
+// ---------- USB webcams ----------
+// A webcam is addressed by its USB port (/dev/v4l/by-path/…-video-index0), not by /dev/videoN: the
+// number changes when a webcam drops off the USB bus and comes back (weak power, a hub, bandwidth),
+// and the old number may then be another device — e.g. the SoC's video decoder, which only root may
+// open ("Permission denied"). The by-path link stays on the same port, and "-video-index0" is the
+// picture node (index 1 is the webcam's metadata node, which ffmpeg cannot open).
+function listVideoDevices() {
+  const videoDevices = [];
+  const videoNames = {}; // path → label shown in the settings
+  const nameOf = (node) => {
+    try {
+      return fs.readFileSync(`/sys/class/video4linux/${path.basename(node)}/name`, 'utf8').trim().slice(0, 50);
+    } catch {
+      return '';
+    }
+  };
+  const covered = new Set();
+  try {
+    const dir = '/dev/v4l/by-path';
+    for (const l of fs.readdirSync(dir).filter((d) => /-video-index0$/.test(d)).sort()) {
+      const link = `${dir}/${l}`;
+      let node = '';
+      try {
+        node = fs.realpathSync(link);
+      } catch {
+        continue;
+      }
+      covered.add(node);
+      const port = /usb-[^-]*?:([\d.]+):\d+\.\d+-video/.exec(l)?.[1];
+      videoDevices.push(link);
+      videoNames[link] = `${nameOf(node) || 'Webcam'}${port ? ` · port USB ${port}` : ''} (${path.basename(node)})`;
+    }
+  } catch {}
+  // other picture nodes (CSI camera, systems without /dev/v4l)
+  try {
+    for (const d of fs.readdirSync('/dev').filter((x) => /^video\d+$/.test(x)).sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))) {
+      const node = `/dev/${d}`;
+      if (covered.has(node)) continue;
+      let idx = '0';
+      try {
+        idx = fs.readFileSync(`/sys/class/video4linux/${d}/index`, 'utf8').trim();
+      } catch {}
+      if (idx !== '0') continue;
+      videoDevices.push(node);
+      const n = nameOf(node);
+      if (n) videoNames[node] = `${n} (${d})`;
+    }
+  } catch {}
+  return { videoDevices, videoNames };
+}
+
+/** Saved cameras still on /dev/videoN: switched to their port path (while the number is still right). */
+function pinCamerasToPorts(c) {
+  const byNode = new Map();
+  try {
+    for (const l of fs.readdirSync('/dev/v4l/by-path').filter((d) => /-video-index0$/.test(d)))
+      byNode.set(fs.realpathSync(`/dev/v4l/by-path/${l}`), `/dev/v4l/by-path/${l}`);
+  } catch {
+    return false;
+  }
+  let changed = false;
+  for (const [role, url] of Object.entries(c.cameras ?? {})) {
+    const m = /^v4l2:(\/dev\/video\d+)$/.exec(url ?? '');
+    if (m && byNode.has(m[1])) {
+      c.cameras[role] = `v4l2:${byNode.get(m[1])}`;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 // ---------- status (no secrets) ----------
 function statusJson() {
   return {
@@ -421,29 +499,7 @@ function statusJson() {
 /** Settings for the app window (local only). The token is never sent back, only whether one is set. */
 function settingsJson() {
   const c = readConfig();
-  // USB webcams (UVC) make two nodes each: the picture (index 0) and a metadata node (index 1) that
-  // ffmpeg cannot open ("Inappropriate ioctl for device"). Only picture nodes are offered, with the
-  // webcam's name; without sysfs (not Linux) every /dev/videoN is listed as before.
-  let videoDevices = [];
-  const videoNames = {};
-  try {
-    videoDevices = fs
-      .readdirSync('/dev')
-      .filter((d) => /^video\d+$/.test(d))
-      .sort((a, b) => Number(a.slice(5)) - Number(b.slice(5)))
-      .filter((d) => {
-        const sys = `/sys/class/video4linux/${d}`;
-        try {
-          videoNames[`/dev/${d}`] = fs.readFileSync(`${sys}/name`, 'utf8').trim().slice(0, 60);
-        } catch {}
-        try {
-          return fs.readFileSync(`${sys}/index`, 'utf8').trim() === '0';
-        } catch {
-          return true;
-        }
-      })
-      .map((d) => `/dev/${d}`);
-  } catch {}
+  const { videoDevices, videoNames } = listVideoDevices();
   return {
     serverUrl: c.serverUrl ?? 'https://monitor-cs.rajaemas.cloud',
     hasToken: !!c.agentToken,

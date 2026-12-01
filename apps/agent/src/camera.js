@@ -23,6 +23,14 @@ export const ffmpegPath = await (async () => {
 /** rtsp://akun:sandi@host → rtsp://akun:•••@host — ffmpeg errors quote the URL; never show or log the camera password. */
 export const maskSecret = (t) => String(t).replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*@/gi, '$1:•••@');
 
+/** USB webcam formats tried in turn (see spawn / exit). */
+const V4L2_STEPS = [
+  ['-input_format', 'mjpeg', '-video_size', '1280x720'],
+  ['-input_format', 'mjpeg', '-video_size', '640x480'],
+  [],
+];
+const V4L2_LABEL = ['MJPEG 1280x720', 'MJPEG 640x480', 'bawaan webcam'];
+
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
 
@@ -64,8 +72,9 @@ export class Camera {
     const input = u.startsWith('lavfi:')
       ? ['-re', '-f', 'lavfi', '-i', u.slice(6)]
       : u.startsWith('v4l2:')
-        ? // MJPEG 1280x720 keeps USB bandwidth and CPU low; a webcam without it gets its own default format
-          ['-f', 'v4l2', ...(this.v4l2Plain ? [] : ['-input_format', 'mjpeg', '-video_size', '1280x720']), '-i', u.slice(5)]
+        ? // MJPEG keeps USB bandwidth and CPU low: 1280x720, then 640x480 (several webcams on one USB 2.0
+          // bus run out of bandwidth), and only a webcam without MJPEG gets its own default format
+          ['-f', 'v4l2', ...V4L2_STEPS[Math.min(this.v4l2Step ?? 0, V4L2_STEPS.length - 1)], '-i', u.slice(5)]
         : u.startsWith('avf:')
           ? ['-f', 'avfoundation', '-framerate', '30', '-i', u.slice(4)]
           : ['-rtsp_transport', 'tcp', '-timeout', '5000000', '-i', u];
@@ -87,17 +96,28 @@ export class Camera {
       const text = maskSecret(d.toString().trim());
       errText = (errText + '\n' + text).slice(-2000);
       this.lastError = text.split('\n').at(-1).slice(0, 120);
-      // UVC webcams make a second /dev/videoN for metadata; it cannot be opened as a camera
-      if (/Inappropriate ioctl for device/i.test(text) && u.startsWith('v4l2:'))
-        this.lastError = `${u.slice(5)} bukan node gambar (node metadata webcam) — pilih /dev/video lain di pengaturan kamera`;
+      if (u.startsWith('v4l2:')) {
+        const dev = u.slice(5);
+        // UVC webcams make a second /dev/videoN for metadata; it cannot be opened as a camera
+        if (/Inappropriate ioctl for device/i.test(text)) this.lastError = `${dev} bukan node gambar (node metadata webcam) — pilih webcam lain di pengaturan kamera`;
+        // the number now belongs to another device (webcam re-plugged / dropped off USB) — e.g. the SoC decoder
+        else if (/Permission denied/i.test(text)) this.lastError = `tidak boleh membuka ${dev} — nomor webcam berubah setelah terputus? Pilih ulang webcam (per port USB) di pengaturan`;
+        else if (/No such file|No such device/i.test(text)) this.lastError = `webcam ${dev} tidak ada — terputus dari USB? Cek kabel/hub (pakai hub USB berdaya)`;
+        else if (/No space left on device/i.test(text)) this.lastError = 'bandwidth USB penuh (terlalu banyak webcam di satu port) — resolusi diturunkan; pakai port USB lain bila tetap gagal';
+      }
       this.log.warn(`[cam ${this.role}] ${text}`);
     });
     p.on('exit', (code) => {
       if (this.proc === p) this.proc = null;
-      // the webcam refused MJPEG 1280x720: next try lets it pick its own format and size
-      if (u.startsWith('v4l2:') && !this.v4l2Plain && this.lastFrameAt < (this.startedAt ?? 0) && !/Inappropriate ioctl/i.test(errText)) {
-        this.v4l2Plain = true;
-        this.log.warn(`[cam ${this.role}] webcam tidak mendukung MJPEG 1280x720 — dicoba dengan format bawaan webcam`);
+      // No picture at all from this try, and not a missing / wrong / forbidden device: step down the format
+      // (1280x720 MJPEG → 640x480 MJPEG → the webcam's own format). USB bandwidth errors stop at 640x480
+      // MJPEG — the uncompressed default needs far more bandwidth.
+      const step = this.v4l2Step ?? 0;
+      const deviceProblem = /Inappropriate ioctl|Permission denied|No such file|No such device/i.test(errText);
+      const bandwidth = /No space left on device/i.test(errText);
+      if (u.startsWith('v4l2:') && this.lastFrameAt < (this.startedAt ?? 0) && !deviceProblem && step < (bandwidth ? 1 : V4L2_STEPS.length - 1)) {
+        this.v4l2Step = step + 1;
+        this.log.warn(`[cam ${this.role}] webcam: format ${V4L2_LABEL[step]} gagal — dicoba ${V4L2_LABEL[step + 1]}`);
       }
       if (this.running) {
         this.log.warn(`[cam ${this.role}] ffmpeg keluar (${code}), coba lagi 3 detik`);

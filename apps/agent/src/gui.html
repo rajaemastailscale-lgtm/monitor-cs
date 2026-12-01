@@ -357,7 +357,7 @@ let NAMES = {}; // /dev/videoN → webcam name (from the edge)
 function camSelect(role, value, devices) {
   const isRtsp = /^rtsp:/i.test(value), isV = /^v4l2:/i.test(value);
   const opts = [['', 'Mati'], ['rtsp', 'Kamera Tapo (RTSP)']]
-    .concat((devices.length ? devices : ['/dev/video0']).map((d) => ['v4l2:' + d, 'Webcam USB ' + d + (NAMES[d] ? ' — ' + NAMES[d] : '')]));
+    .concat((devices.length ? devices : ['/dev/video0']).map((d) => ['v4l2:' + d, NAMES[d] ? 'Webcam ' + NAMES[d] : 'Webcam USB ' + d]));
   if (value && !isRtsp && !opts.some((o) => o[0] === value)) opts.push([value, value]);
   const sel = isRtsp ? 'rtsp' : value;
   return `<div class="camrow"><b>${role[1]}</b>

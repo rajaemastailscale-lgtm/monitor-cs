@@ -125,6 +125,7 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `serverUrl` | `https://monitor-cs.rajaemas.cloud` | Alamat server |
 | `agentToken` | dari *Pengaturan* admin | Token counter (rahasia) |
 | `cameras.baki` / `timbangan` / `xrf` / `air` | `rtsp://…/stream1`, `v4l2:/dev/video0` | Kosong = mati; `lavfi:…` kamera tiruan; `avf:0` webcam macOS. `air` = kamera timbangan air (edge 1.5.4+): tampil di kartu Timbangan air konsol & tablet, fotonya disimpan saat pengukuran dicatat |
+| (webcam USB) | `v4l2:/dev/v4l/by-path/…-video-index0` | Edge 1.5.6+: webcam disimpan per **port USB** (tidak berubah bila webcam terputus lalu tersambung lagi; `/dev/videoN` lama otomatis dipindah). Format dicoba MJPEG 1280×720 → 640×480 → bawaan webcam. Webcam sering terputus = daya/bandwidth USB kurang: pakai hub USB berdaya |
 | `fps`, `width` | `1`, `960` | Gambar per detik per kamera, lebar gambar |
 | `xrf.mode` | `usb` \| `wifi` \| `off` | Sambungan ke alat XRF TrueX |
 | `xrf.host` | `192.168.1.50:5555` | Untuk `wifi` (alat dalam mode `adb tcpip 5555`) |
