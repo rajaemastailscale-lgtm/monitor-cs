@@ -18,6 +18,8 @@ export const env = {
   // api.co.id: KTP OCR + ID Verification (same key)
   idvApiKey: process.env.API_CO_ID_KEY || process.env.IDV_API_KEY || '',
   idvBaseUrl: (process.env.API_CO_ID_BASE_URL || process.env.IDV_BASE_URL || 'https://use.api.co.id').replace(/\/$/, ''),
+  // api.co.id Bank Validation (cek rekening): own subscription, same account key unless set apart
+  bankApiCoIdKey: process.env.BANK_API_CO_ID_KEY || process.env.API_CO_ID_KEY || '',
   // WhatsApp via api.co.id Chat Gateway (separate key from KTP/IDV)
   waApiCoIdKey: process.env.WA_API_CO_ID_KEY || '',
   waApiCoIdBaseUrl: (process.env.WA_API_CO_ID_BASE_URL || 'https://chat.api.co.id').replace(/\/$/, ''),

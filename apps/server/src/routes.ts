@@ -2,6 +2,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import {
   XRF_POINTS,
+  BANK_CODES,
+  type BankValidasi,
   normSerial,
   stepsFor,
   densitasDariBerat,
@@ -50,6 +52,7 @@ import { loadTx, loadTxMany } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
+import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -241,6 +244,47 @@ function stepGuard(tx: Transaction, to: StepKey) {
   if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
     throw bad('Tahap ini berjalan otomatis: BAST ditandatangani → bukti transfer diunggah → pelanggan menandatangani tanda terima');
 }
+
+// ---------- Payout account check (api.co.id Bank Validation) ----------
+// Last check per transaction, so finalize does not pay for the same account twice.
+type BankCheckEntry = { key: string; result: BankCheck | null; err: BankValError | null; at: number; tries: number; timeouts: number };
+const bankChecks = new Map<string, BankCheckEntry>();
+const BANK_CHECK_MAX = 6; // per transaction — stops guessing account numbers on a public tablet
+
+async function resolveBankCode(bank: string, bankCode?: string): Promise<string> {
+  const known = BANK_CODES[bank];
+  if (known) return known;
+  const code = String(bankCode ?? '').trim();
+  if (!code) throw bad('Pilih bank dari daftar');
+  const list = await listBanks().catch(() => []);
+  if (list.length && !list.some((b) => b.code === code)) throw bad('Bank tidak dikenal');
+  return code;
+}
+
+/** Checks the account against the KTP name; result null + err = no verdict from the service. */
+async function bankCheckFor(txId: string, bankCode: string, norek: string, name: string): Promise<BankCheckEntry> {
+  const key = `${bankCode}|${norek}`;
+  const prev = bankChecks.get(txId);
+  if (prev && prev.key === key && Date.now() - prev.at < 30 * 60_000 && prev.result) return prev;
+  const tries = (prev?.tries ?? 0) + 1;
+  if (tries > BANK_CHECK_MAX) throw bad('Terlalu banyak percobaan cek rekening — minta bantuan petugas');
+  let entry: BankCheckEntry;
+  try {
+    entry = { key, result: await checkAccount({ bankCode, norek, name }), err: null, at: Date.now(), tries, timeouts: prev?.timeouts ?? 0 };
+  } catch (e) {
+    if (!(e instanceof BankValError)) throw e;
+    entry = { key, result: null, err: e, at: Date.now(), tries, timeouts: (prev?.timeouts ?? 0) + (e.status === 504 ? 1 : 0) };
+  }
+  bankChecks.set(txId, entry);
+  return entry;
+}
+
+/** The bank did not answer (often a wrong account number): ask to re-check, accept unchecked only after 2 tries. */
+const needsRecheck = (c: BankCheckEntry) => !c.result && c.err?.status === 504 && c.timeouts < 2;
+const NO_ANSWER = 'Bank tidak menjawab untuk rekening ini — periksa kembali nomor rekening dan banknya, lalu tekan Cek rekening lagi.';
+
+const MISMATCH = (nama: string) =>
+  `Nama pemilik rekening tidak cocok dengan nama di KTP (${nama}). Dana hanya bisa ditransfer ke rekening atas nama Anda sendiri — periksa nomor rekening dan banknya, atau pilih tunai.`;
 
 export async function routes(app: FastifyInstance) {
   app.setErrorHandler((err: any, _req, reply: FastifyReply) => {
@@ -1974,11 +2018,45 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // Banks the tablet can check (the "Lainnya" list) — provider list, cached.
+  app.get('/api/display/:token/banks', async (req) => {
+    const { token } = req.params as { token: string };
+    await txForDisplay(token);
+    if (!bankValEnabled()) return { enabled: false, banks: [] };
+    const banks = await listBanks().catch(() => []);
+    return { enabled: true, banks };
+  });
+
+  // Customer checks the payout account before signing: holder must match the KTP name.
+  app.post('/api/display/:token/check-bank', async (req) => {
+    const { token } = req.params as { token: string };
+    const { tx } = await txForDisplay(token);
+    if (tx.step !== 'tinjau') throw bad('Bukan tahap tinjau');
+    const b = (req.body ?? {}) as { bank?: string; bankCode?: string; norek?: string };
+    const norek = String(b.norek ?? '').replace(/\D/g, '');
+    if (!b.bank) throw bad('Pilih bank');
+    if (norek.length < 6 || norek.length > 20) throw bad('Nomor rekening tidak valid');
+    if (!bankValEnabled()) return { status: 'tidak_dicek', alasan: 'Cek rekening belum diaktifkan' };
+    const code = await resolveBankCode(b.bank, b.bankCode);
+    const c = await bankCheckFor(tx.id, code, norek, tx.customer.nama);
+    await audit(tx.id, 'pelanggan', 'bank.check', {
+      bankCode: code,
+      norek4: norek.slice(-4),
+      valid: c.result?.valid ?? null,
+      score: c.result?.score ?? null,
+      error: c.err?.message ?? null,
+    });
+    if (c.result) return c.result.valid ? { status: 'cocok', score: c.result.score, namaBank: c.result.name } : { status: 'tidak_cocok', pesan: MISMATCH(tx.customer.nama) };
+    if (needsRecheck(c)) return { status: 'tidak_cocok', pesan: NO_ANSWER };
+    if (c.err && !c.err.providerDown) throw bad(c.err.message);
+    return { status: 'tidak_dicek', alasan: c.err?.message ?? 'Layanan cek rekening tidak tersedia' };
+  });
+
   app.post('/api/display/:token/finalize', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token);
     if (tx.step !== 'tinjau') throw bad('Bukan tahap tinjau');
-    const b = req.body as { bank: string; norek: string; signature: string; setuju: boolean; metode?: MetodeBayar };
+    const b = req.body as { bank: string; bankCode?: string; norek: string; signature: string; setuju: boolean; metode?: MetodeBayar };
     if (!b.setuju) throw bad('Centang persetujuan BAST');
     // Payout: transfer to the seller's own account (default) or cash at the counter.
     const metode: MetodeBayar = b.metode === 'tunai' ? 'tunai' : 'transfer';
@@ -1990,7 +2068,24 @@ export async function routes(app: FastifyInstance) {
     const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');
     if (!m) throw bad('Tanda tangan wajib');
     const total = totalTx(tx, 'final');
-    const bankData = metode === 'transfer' ? { bank: b.bank, norek, atasNama: tx.customer.nama } : null;
+    // Transfer only to the seller's own account: the bank must confirm the holder matches the KTP name.
+    // Service down / quota out → accepted unchecked (validasi.status = tidak_dicek), finance checks it.
+    let bankData: Transaction['bank'] = null;
+    if (metode === 'transfer') {
+      let bankCode: string | undefined;
+      let validasi: BankValidasi | undefined;
+      if (bankValEnabled()) {
+        bankCode = await resolveBankCode(b.bank, b.bankCode);
+        const c = await bankCheckFor(tx.id, bankCode, norek, tx.customer.nama);
+        if (c.result && !c.result.valid) throw bad(MISMATCH(tx.customer.nama));
+        if (needsRecheck(c)) throw bad(NO_ANSWER);
+        if (c.err && !c.err.providerDown) throw bad(c.err.message);
+        validasi = c.result
+          ? { status: 'cocok', score: c.result.score, namaBank: c.result.name, at: new Date(c.at).toISOString() }
+          : { status: 'tidak_dicek', alasan: c.err?.message ?? null, at: new Date().toISOString() };
+      } else validasi = { status: 'tidak_dicek', alasan: 'Cek rekening belum diaktifkan', at: new Date().toISOString() };
+      bankData = { bank: b.bank, norek, atasNama: tx.customer.nama, ...(bankCode ? { bankCode } : {}), validasi };
+    }
     // The BAST signature signs the Surat Persetujuan Transaksi (frozen copy + hash).
     const skk = tx.documents.find((d) => d.kind === 'kepemilikan')?.no ?? null;
     const doc = await createDocument(tx.id, persetujuanContent(tx, bankData, skk), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
@@ -2012,9 +2107,11 @@ export async function routes(app: FastifyInstance) {
     } finally {
       client.release();
     }
+    bankChecks.delete(tx.id);
     await audit(tx.id, 'pelanggan', 'tx.finalize', {
       total,
       metode,
+      rekening: bankData?.validasi ? { status: bankData.validasi.status, score: bankData.validasi.score ?? null } : undefined,
       spt: doc.no,
       items: tx.items.map((it) => ({ no: it.no, ...finalPhase(it), xrf: undefined })),
     });

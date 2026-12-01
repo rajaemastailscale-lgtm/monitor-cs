@@ -3,9 +3,9 @@
 // undo a payout recorded by mistake, and follows each payout until the seller signs the receipt.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { STATUS_LABEL, rupiah, type TxStatus } from '@rajaemas/shared';
+import { STATUS_LABEL, rupiah, type Transaction, type TxStatus } from '@rajaemas/shared';
 import { api, fmtDate, getToken } from '../../api';
-import { TopBar, useToast } from '../../components/ui';
+import { RekeningBadge, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
 
 interface Row {
@@ -13,7 +13,7 @@ interface Row {
   no: string;
   status: TxStatus;
   total: number;
-  bank: { bank: string; norek: string; atasNama: string } | null;
+  bank: Transaction['bank'];
   pembayaran: { metode: 'tunai' | 'transfer' } | null;
   paid_at: string | null;
   paid_by: string | null;
@@ -211,6 +211,9 @@ export default function Finance() {
                         {r.bank ? (
                           <>
                             {r.bank.bank} <b>{r.bank.norek}</b>
+                            <div>
+                              <RekeningBadge v={r.bank.validasi} />
+                            </div>
                           </>
                         ) : (
                           <b>Tunai di counter</b>
@@ -271,6 +274,9 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
           {row.bank ? (
             <div style={{ fontSize: 15 }}>
               {row.bank.bank} · <b style={{ letterSpacing: 1 }}>{row.bank.norek}</b> a.n. {row.bank.atasNama}
+              <div style={{ marginTop: 6 }}>
+                <RekeningBadge v={row.bank.validasi} />
+              </div>
               <div>
                 <button className="btn gold sm" style={{ marginTop: 8 }} onClick={() => navigator.clipboard.writeText(row.bank!.norek)}>
                   Salin nomor rekening

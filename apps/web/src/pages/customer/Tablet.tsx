@@ -142,7 +142,7 @@ export default function Tablet() {
         ) : tx.step === 'persetujuan' ? (
           <Approval tx={tx} post={post} />
         ) : tx.step === 'tinjau' ? (
-          <Review tx={tx} post={post} />
+          <Review tx={tx} post={post} token={token} />
         ) : tx.step === 'pembayaran' ? (
           <Payment tx={tx} post={post} />
         ) : tx.step === 'tanda_terima' ? (
@@ -570,11 +570,41 @@ function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void
   );
 }
 
-function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
+type BankCheckRes = { status: 'cocok' | 'tidak_cocok' | 'tidak_dicek'; score?: number | null; namaBank?: string | null; pesan?: string; alasan?: string };
+
+function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void; token: string }) {
   const total = totalTx(tx, 'final');
   const [metode, setMetode] = useState<'transfer' | 'tunai'>('transfer');
-  const [bank, setBank] = useState('');
-  const [norek, setNorek] = useState('');
+  const [bank, setBankRaw] = useState('');
+  const [norek, setNorekRaw] = useState('');
+  // "Lainnya": the customer picks one of every bank the account check supports
+  const [others, setOthers] = useState<{ name: string; code: string }[] | null>(null);
+  const [otherCode, setOtherCode] = useState('');
+  const [check, setCheck] = useState<BankCheckRes | null>(null);
+  const [checking, setChecking] = useState(false);
+  const setBank = (v: string) => {
+    setBankRaw(v);
+    setCheck(null);
+    if (v === 'Lainnya' && !others)
+      api<{ banks: { name: string; code: string }[] }>(`/api/display/${token}/banks`, { auth: false })
+        .then((r) => setOthers(r.banks))
+        .catch(() => setOthers([]));
+  };
+  const setNorek: typeof setNorekRaw = (v) => {
+    setNorekRaw(v);
+    setCheck(null);
+  };
+  const otherBank = others?.find((b) => b.code === otherCode) ?? null;
+  const bankName = bank === 'Lainnya' && otherBank ? otherBank.name : bank;
+  const bankCode = bank === 'Lainnya' ? otherCode || undefined : undefined;
+  const bankReady = !!bank && (bank !== 'Lainnya' || !others?.length || !!otherCode) && norek.length >= 6;
+  const runCheck = async () => {
+    setChecking(true);
+    const r = (await post('check-bank', { bank: bankName, bankCode, norek })) as BankCheckRes | undefined;
+    setChecking(false);
+    if (r) setCheck(r);
+  };
+  const rekeningOk = metode === 'tunai' || check?.status === 'cocok' || check?.status === 'tidak_dicek';
   const [sig, setSig] = useState<string | null>(null);
   const [setuju, setSetuju] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -663,6 +693,24 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
                 <option key={b}>{b}</option>
               ))}
             </select>
+            {bank === 'Lainnya' && !!others?.length && (
+              <select
+                className="in"
+                style={{ marginTop: 10 }}
+                value={otherCode}
+                onChange={(e) => {
+                  setOtherCode(e.target.value);
+                  setCheck(null);
+                }}
+              >
+                <option value="">Pilih bank lain…</option>
+                {others.map((b) => (
+                  <option key={b.code} value={b.code}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="in" style={{ margin: '10px 0', fontSize: 22, fontWeight: 700, minHeight: 48, letterSpacing: 2 }}>
               {norek || <span className="muted" style={{ fontSize: 15, letterSpacing: 0 }}>Nomor rekening</span>}
             </div>
@@ -676,6 +724,22 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
               Atas nama (sesuai KTP): <b>{tx.customer.nama}</b>
             </div>
+            {(!check || check.status === 'tidak_cocok') && (
+              <button className="btn lg" style={{ width: '100%', marginTop: 10 }} disabled={!bankReady || checking} onClick={runCheck}>
+                {checking ? 'Mengecek rekening ke bank… (maks. ±25 detik)' : check ? 'Cek ulang rekening' : 'Cek rekening'}
+              </button>
+            )}
+            {check?.status === 'cocok' && (
+              <div className="bank-check ok">
+                ✓ Rekening terverifikasi — pemilik {check.namaBank ? <b>{check.namaBank}</b> : 'rekening'} cocok dengan nama di KTP.
+              </div>
+            )}
+            {check?.status === 'tidak_cocok' && <div className="bank-check bad">✕ {check.pesan}</div>}
+            {check?.status === 'tidak_dicek' && (
+              <div className="bank-check warn">
+                Rekening belum bisa dicek otomatis saat ini. Petugas keuangan akan memastikan nama pemilik rekening sebelum mentransfer.
+              </div>
+            )}
           </div>
         </div>
         )}
@@ -691,15 +755,20 @@ function Review({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) =
             <button
               className="btn gold lg"
               style={{ width: '100%' }}
-              disabled={busy || (metode === 'transfer' && (!bank || norek.length < 6)) || !sig || !setuju}
+              disabled={busy || (metode === 'transfer' && (!bankReady || !rekeningOk)) || !sig || !setuju}
               onClick={async () => {
                 setBusy(true);
-                await post('finalize', { metode, bank, norek, signature: sig, setuju });
+                await post('finalize', { metode, bank: bankName, bankCode, norek, signature: sig, setuju });
                 setBusy(false);
               }}
             >
               Setujui & tanda tangani
             </button>
+            {metode === 'transfer' && bankReady && !rekeningOk && (
+              <div className="muted" style={{ fontSize: 13, marginTop: 8, textAlign: 'center' }}>
+                Tekan <b>Cek rekening</b> dulu — rekening harus atas nama Anda sendiri.
+              </div>
+            )}
           </div>
         </div>
       </div>

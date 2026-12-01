@@ -1463,3 +1463,10 @@ body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)
 .xrf-scan-els span.on { color: #fff; border-color: var(--gold-2, #e6c770); box-shadow: 0 0 10px rgba(230,199,112,.35); }
 .xrf-scan-note { font-size: 11px; color: rgba(255,255,255,.55); }
 @media (prefers-reduced-motion: reduce) { .xrf-scan-reticle .ring, .xrf-scan-reticle .sweep { animation: none; } }
+
+/* Cek rekening (api.co.id): result on the customer tablet + badge for CS / finance */
+.bank-check { margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; }
+.bank-check.ok { background: #e7f6ec; color: #1d6b3a; border: 1px solid #a9dcb9; }
+.bank-check.bad { background: #fde8e7; color: #9b2c22; border: 1px solid #f2b8b2; }
+.bank-check.warn { background: #fff4dc; color: #8b6508; border: 1px solid #ecd08a; }
+.rek-badge { display: inline-block; font-size: 12px; white-space: normal; }

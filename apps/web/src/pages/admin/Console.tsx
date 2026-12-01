@@ -31,7 +31,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, ItemTable, Qr, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
+import { CamPanel, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { AcuanPicker, AirScalePanel } from './AirScale';
@@ -1586,6 +1586,9 @@ function DoneTx({
           {tx.bank ? (
             <>
               {tx.bank.bank} · <b style={{ letterSpacing: 1 }}>{tx.bank.norek}</b> a.n. {tx.bank.atasNama}
+              <div style={{ marginTop: 6 }}>
+                <RekeningBadge v={tx.bank.validasi} />
+              </div>
             </>
           ) : (
             <b>💵 Dibayar tunai di counter</b>

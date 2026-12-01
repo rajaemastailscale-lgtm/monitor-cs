@@ -63,6 +63,33 @@ export const ASAL_EMAS_OPTIONS = ['Beli di toko emas', 'Warisan', 'Hadiah / pemb
 export const HUBUNGAN_OPTIONS = ['Suami / istri', 'Orang tua', 'Anak', 'Saudara kandung', 'Lainnya'];
 
 export const BANK_OPTIONS = ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'Jago', 'SeaBank', 'Lainnya'];
+/** api.co.id bank_code per option above ("Lainnya" = customer picks from the provider's full list). */
+export const BANK_CODES: Record<string, string> = {
+  BCA: 'bank_bca',
+  BRI: 'bank_bri',
+  BNI: 'bank_bni',
+  Mandiri: 'bank_mandiri',
+  BSI: 'bank_bsm',
+  'CIMB Niaga': 'bank_cimb',
+  Permata: 'bank_permata',
+  Danamon: 'bank_danamon',
+  BTN: 'bank_btn',
+  Jago: 'bank_artos',
+  SeaBank: 'bank_kesejahteraan_ekonomi',
+};
+
+/**
+ * Payout account check against the bank (api.co.id): does the account holder match the KTP name?
+ * cocok = matched; tidak_dicek = the check service was unavailable, so the account was accepted
+ * unchecked and finance must verify the holder name before transferring.
+ */
+export interface BankValidasi {
+  status: 'cocok' | 'tidak_dicek';
+  score?: number | null;
+  namaBank?: string | null; // masked holder name returned by the bank, e.g. "Rif**** Eln****"
+  alasan?: string | null;
+  at: string;
+}
 
 export interface XrfPoint {
   id: string;
@@ -245,7 +272,7 @@ export interface Transaction {
   /** Official price list (api-harga) frozen when the transaction started. Null = legacy: kadar × hargaMurni. */
   hargaTabel: PriceTable | null;
   approvedAt: string | null;
-  bank: { bank: string; norek: string; atasNama: string } | null;
+  bank: { bank: string; norek: string; atasNama: string; bankCode?: string; validasi?: BankValidasi } | null;
   signatureUrl: string | null;          // TTD BAST
   notaUrl: string | null;
   hasKtp: boolean;                      // KTP photo itself is staff-only (GET /api/tx/:id/ktp)

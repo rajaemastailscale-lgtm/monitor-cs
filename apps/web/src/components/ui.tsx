@@ -15,6 +15,7 @@ import {
   nilaiPhase,
   persen,
   rupiah,
+  type BankValidasi,
   type Item,
   type Phase,
   type ScaleReading,
@@ -388,5 +389,21 @@ export function PrintBar({ label = 'Cetak / simpan PDF' }: { label?: string }) {
         {label}
       </button>
     </div>
+  );
+}
+
+/** Payout account check result (api.co.id): holder matched the KTP name, or not checked → verify by hand. */
+export function RekeningBadge({ v }: { v?: BankValidasi | null }) {
+  if (!v) return null;
+  if (v.status === 'cocok')
+    return (
+      <span className="pill ok rek-badge" title={`Skor kecocokan nama ${v.score ?? '–'}/10`}>
+        ✓ Rekening cocok dengan KTP{v.namaBank ? ` · ${v.namaBank}` : ''}
+      </span>
+    );
+  return (
+    <span className="pill bad rek-badge" title={v.alasan ?? ''}>
+      ⚠ Rekening belum dicek — pastikan nama pemilik sebelum transfer
+    </span>
   );
 }
