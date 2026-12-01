@@ -1406,10 +1406,20 @@ body:has(.appnav) .page .row > .card { margin: 0; }
 @media (max-width: 900px) { body:has(.appnav) .page.page { max-width: none; } }
 body:has(.appnav) .grid3.grid4 { grid-auto-rows: 1fr; }
 
-/* check cards (baki, timbangan, XRF, timbangan air): 4 in one row; 2×2 on narrow screens, 1 on phones */
+/* check cards (baki, timbangan, XRF, timbangan air): 4 in one row down to tablet width (laptops with
+   scaled displays are ~1000 px wide); 2×2 on small tablets, 1 column on phones */
 body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: var(--s4); }
-@media (max-width: 1100px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
-@media (max-width: 640px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
+@media (max-width: 760px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+@media (max-width: 480px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
+/* narrow cards: tighter padding, controls wrap */
+@media (max-width: 1400px) {
+  body:has(.appnav) .grid4 > .card { padding: var(--s4); }
+  body:has(.appnav) .grid4 > .card .row { flex-wrap: wrap; }
+  body:has(.appnav) .grid4 > .card header { flex-wrap: wrap; gap: 4px; }
+  /* a long card (XRF with readings) scrolls inside instead of stretching the whole row */
+  body:has(.appnav) .grid4 > .card > .body { max-height: 480px; overflow-y: auto; overscroll-behavior: contain; }
+  body:has(.appnav) .grid4 .devxrf-note { font-size: 12px; }
+}
 
 /* camera with a weight badge (scale card): the badge is a strip under the picture, never on top of
    it, and the scale camera is shown whole (contain) so the LCD digits stay visible */
