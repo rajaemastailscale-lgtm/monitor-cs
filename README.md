@@ -306,6 +306,15 @@ cadangan, 5.4). Foto bukti selalu gambar kamera timbangan, dan sumber berat dica
 komunikasi timbangan (sering *COM*/*Prt*/*rS232*) pilih mode *CONT*/*Continuous*, bukan *KEY*/*Print*
 atau *Stb*. Bila tidak ada mode kontinu, isi **Perintah minta berat** di pengaturan edge.
 
+**Fujitsu FSR-B1200 (diuji dengan timbangan asli, adaptor Prolific PL2303 `067b:23a3`).** Dengan pengaturan cetak
+**PRT R120** dan baud **96** (9600 8N1), timbangan mengirim satu rekaman lengkap ±2,5×/detik tanpa menekan PRINT,
+satu kolom per baris: `TYPE:12002`, `ID:1`, `DATE:26-12-01`, `TIME:16-44-17`, `TEMP:24.5C`, `BAT:6.6V(EXT)`,
+`MODE:COUNT`, `REF:500.00g`, `STATUS:STEADY`, `STEP:NONE`, `TARE:NO`, `ZERO:NO`, `CT:50000pcs`,
+`UW:0.01000g`, `WT:500.00g`. Edge (1.5.3+) hanya mengambil **`WT:`** sebagai berat dan **`STATUS:`** sebagai tanda
+stabil (`STEADY` = stabil, nilai lain = berubah); kolom lain diabaikan — angkanya (tipe, ID, suhu, jumlah pcs,
+berat satuan, referensi) tidak pernah dianggap berat. Di Orange Pi adaptor ini memakai driver bawaan kernel
+(`pl2303`); di macOS perlu aplikasi **PL2303 Serial** dari Prolific (App Store) dan izin Driver Extension.
+
 **Mode PRINT (edge 1.5.2+)** — timbangan hanya mengirim satu baris saat tombol PRINT ditekan (mis. Fujitsu
 FSR-B1200 dengan pengaturan cetak per tombol). Baris yang datang sendirian (tidak ada baris berat lain 2 detik
 sebelumnya dan 0,4 detik sesudahnya) dianggap berat hasil PRINT: **stabil** (kecuali timbangan menandainya

@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.2';
+const VERSION = '1.5.3';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');

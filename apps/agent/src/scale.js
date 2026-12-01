@@ -6,6 +6,14 @@
 // weight that stays the same for ~1.5 s counts as stable. The last raw lines are kept for
 // "Uji timbangan" so the format can be checked on the real scale.
 //
+// Fujitsu FSR-B1200 (print setting "PRT R120", 9600 8N1, checked on the real scale) sends a whole
+// KEY:VALUE record ~2.5 times a second, one field per line:
+//   TYPE:12002  ID:1  DATE:26-12-01  TIME:16-44-17  TEMP:24.5C  BAT:6.6V(EXT)  MODE:COUNT
+//   REF:500.00g  STATUS:STEADY  STEP:NONE  TARE:NO  ZERO:NO  CT:50000pcs  UW:0.01000g  WT:500.00g
+// Only WT is the weight; STATUS (STEADY = stable) comes before it in the same record. Every other
+// KEY:VALUE line is skipped — their numbers (type 12002, id 1, 24.5 °C, 50000 pcs, unit weight
+// 0.01 g, reference 500 g) must never be taken for the weight.
+//
 // No native module: the port is set up with `stty` and read as a stream.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -27,8 +35,12 @@ export function listSerialPorts() {
 }
 
 const UNIT_TO_G = { g: 1, kg: 1000, mg: 0.001, ct: 0.2 };
+/** Field names that carry the weight in KEY:VALUE output (Fujitsu "WT:500.00g"; NET/GROSS on others). */
+const WEIGHT_KEYS = new Set(['WT', 'W', 'WEIGHT', 'NET', 'NT', 'N', 'GROSS', 'GS', 'G', 'BERAT']);
 /** A weight line with no other one this long before it was sent by the PRINT key. */
 const PRINT_GAP_MS = 2000;
+/** Raw lines kept for "Uji timbangan" (a Fujitsu record is 15 lines). */
+const RAW_LINES = 16;
 /** …and no other line follows within this time (a continuous scale sends several per second). */
 const PRINT_SETTLE_MS = 400;
 /** How long a printed weight stays on the screens (re-sent every second) without a new print. */
@@ -42,6 +54,12 @@ export function parseScaleLine(raw) {
   const line = String(raw).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ' ').trim();
   if (!line) return null;
   const up = line.toUpperCase();
+  // KEY:VALUE records (Fujitsu FSR-B "PRT R120"): only the weight field carries the weight
+  const kv = /^([A-Z][A-Z ]{0,11}?)\s*:\s*(.*)$/.exec(up);
+  if (kv && !/\d[:/]\d/.test(kv[1])) {
+    if (!WEIGHT_KEYS.has(kv[1].trim())) return null;
+    return parseScaleLine(kv[2]);
+  }
   if (/\b(OL|OVER|OVERLOAD)\b|-OL-|\bERR/.test(up)) return { value: null, stable: false, unit: null, note: 'Timbangan kelebihan beban / error' };
   // last number in the line, with an optional sign (spaces allowed between sign and digits)
   const nums = [...line.matchAll(/([+-])?\s*(\d+(?:[.,]\d+)?)/g)];
@@ -160,11 +178,20 @@ export class ScaleReader {
   onLine(raw) {
     const text = raw.replace(/[^\x20-\x7e]/g, '').trim();
     if (!text) return;
-    this.status.lines = [...this.status.lines, text].slice(-8);
+    this.status.lines = [...this.status.lines, text].slice(-RAW_LINES);
+    // STATUS field of a KEY:VALUE record (Fujitsu): stability of the WT line that follows it
+    const st = /^STATUS\s*:\s*(\S+)/i.exec(text);
+    if (st) {
+      const v = st[1].toUpperCase();
+      this.recordStatus = { stable: /^(STEADY|STABLE|ST)$/.test(v), over: /OVER|OL|ERR/.test(v), at: Date.now() };
+      return;
+    }
     const r = parseScaleLine(text);
     if (!r) return;
     const now = Date.now();
-    let stable = r.stable;
+    const rs = this.recordStatus && now - this.recordStatus.at < 1000 ? this.recordStatus : null;
+    if (rs?.over) Object.assign(r, { value: null, stable: false, note: 'Timbangan kelebihan beban / error' });
+    let stable = r.stable ?? (rs ? rs.stable : null);
     // A weight line with no other weight line in the 2 s before it = sent by PRINT, not a stream:
     // the scale prints a settled weight, so it counts as stable unless the scale marks it moving.
     const isolated = r.value != null && !this.history.some((h) => now - h.at < PRINT_GAP_MS);
