@@ -2,7 +2,9 @@
 // A frame takes a few tens of milliseconds, so the weight reaches the console and the customer
 // tablet as the display changes (the AI reading on the server took seconds per frame).
 //
-// Steps, on the LCD area set in the console (counter scale_roi, sent by the server):
+// Where the display is: found by the edge itself (locateLcd: digit-shaped rows in the whole picture,
+// each candidate confirmed by actually reading it), or the area set in the console (scale_roi),
+// which then takes precedence. Steps, on that area:
 //  1. crop + grayscale + resize to a fixed height;
 //  2. adaptive threshold (local mean): glare from the draft shield changes the brightness across
 //     the display, a single threshold would lose half the digits. Dark digits on a light LCD and
@@ -42,6 +44,39 @@ export function decodeGray(buf) {
   const gray = new Uint8Array(w * h);
   for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8;
   return { w, h, gray };
+}
+
+/**
+ * The frame turned clockwise by `rot` (0/90/180/270). A camera beside the scale often sees the
+ * display on its side (digits running up the picture); the reader works on upright rows.
+ */
+const rotCache = new WeakMap();
+export function rotateGray(src, rot) {
+  if (!rot) return src;
+  let byRot = rotCache.get(src);
+  if (!byRot) rotCache.set(src, (byRot = new Map()));
+  if (byRot.has(rot)) return byRot.get(rot);
+  const { w, h, gray } = src;
+  const W = rot === 180 ? w : h, H = rot === 180 ? h : w;
+  const out = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      // clockwise: new (x, y) comes from old (y, h-1-x) for 90, (w-1-x, h-1-y) for 180, (w-1-y, x) for 270
+      const sx = rot === 90 ? y : rot === 180 ? w - 1 - x : w - 1 - y;
+      const sy = rot === 90 ? h - 1 - x : rot === 180 ? h - 1 - y : x;
+      out[y * W + x] = gray[sy * w + sx];
+    }
+  const r = { w: W, h: H, gray: out };
+  byRot.set(rot, r);
+  return r;
+}
+
+/** An area in the unturned picture (fractions) as an area in the picture turned by `rot`. */
+export function rotateRoi(roi, rot) {
+  if (!rot) return roi;
+  if (rot === 90) return { x: 1 - (roi.y + roi.h), y: roi.x, w: roi.h, h: roi.w, rot };
+  if (rot === 180) return { x: 1 - (roi.x + roi.w), y: 1 - (roi.y + roi.h), w: roi.w, h: roi.h, rot };
+  return { x: roi.y, y: 1 - (roi.x + roi.w), w: roi.h, h: roi.w, rot };
 }
 
 /** Crop the ROI (fractions) with a small margin and resample (bilinear) to H_WORK rows high. */
@@ -194,11 +229,13 @@ function matchDigit(on) {
 }
 
 /**
- * Reads a frame. `roi` = LCD area (fractions), `decimals` = digits the scale shows after the point.
+ * Reads a frame. `roi` = LCD area (fractions, optional `rot`), `decimals` = digits the scale shows
+ * after the point, or null = take them from the point seen on the display (no point seen → no value).
  * Exported pieces are used by the tests.
  */
 export function readLcd(input, roi, { decimals = 3, debug = null } = {}) {
-  const src = input.gray ? input : decodeGray(input);
+  // roi.rot = the area is in the picture turned clockwise by that much (display on its side)
+  const src = rotateGray(input.gray ? input : decodeGray(input), roi?.rot ?? 0);
   const img = roi ? cropResize(src, roi) : cropResize(src, { x: 0, y: 0, w: 1, h: 1 });
   if (!img) return { value: null, note: 'Area layar timbangan terlalu kecil' };
   const { w, h } = img;
@@ -376,6 +413,24 @@ function readMask(mask, w, h, decimals, debug, scale) {
         if (up.mask[y * up.w + x] && !(x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1)) n++;
     return n <= b.n * 0.15;
   });
+  // looser "is there a point at all" for finding the display (locateLcd): a small blob at the bottom
+  // of the row lying in a gap between two digits, isolated or not. A printed number or a row of
+  // knobs has none.
+  const dotHint =
+    dots.length > 0 ||
+    dotsC.some((b) => {
+      const mx = (b.x0 + b.x1) / 2;
+      return tall.some((c, i) => i + 1 < tall.length && mx > c.x1 - fullW * 0.15 && mx < tall[i + 1].x0 + fullW * 0.15);
+    });
+  // no isolated point, but exactly one point-sized blob sitting in a gap between two digits: that is
+  // the point (it can sit close to a digit at an angle, which fails the isolation test)
+  if (!dots.length) {
+    const inGap = dotsC.filter((b) => {
+      const mx = (b.x0 + b.x1) / 2;
+      return tall.some((c, i) => i + 1 < tall.length && mx > c.x1 - fullW * 0.08 && mx < tall[i + 1].x0 + fullW * 0.08);
+    });
+    if (inGap.length === 1) dots.push(inGap[0]);
+  }
   // the point sits close to the next digit's bottom bar: take it out before sampling segments
   for (const b of dots) for (let y = b.y0; y <= b.y1; y++) for (let x = b.x0; x <= b.x1; x++) up.mask[y * up.w + x] = 0;
   // dropped ink where the digit before the first or after the last one would be = a lost digit.
@@ -419,19 +474,205 @@ function readMask(mask, w, h, decimals, debug, scale) {
     const mx = (dots[0].x0 + dots[0].x1) / 2;
     const k = tall.filter((c) => c.x1 < mx).length;
     text = text.slice(0, k) + '.' + text.slice(k);
+  } else if (decimals == null) {
+    return { value: null, note: 'Titik desimal di layar timbangan tidak terlihat', text, dotHint };
   } else if (decimals > 0 && text.length > decimals) {
     // dot not seen (glare/too small): the scale always shows `decimals` digits after it
     text = text.slice(0, -decimals) + '.' + text.slice(-decimals);
   }
   const dec = text.includes('.') ? text.split('.')[1].length : 0;
-  if (decimals > 0 && dec !== decimals) return { value: null, note: 'Layar timbangan tidak terbaca', text };
+  if (decimals != null && decimals > 0 && dec !== decimals) return { value: null, note: 'Layar timbangan tidak terbaca', text };
+  if (decimals == null && !(dec >= 1 && dec <= 4)) return { value: null, note: 'Layar timbangan tidak terbaca', text };
   if (minus) return { value: null, note: 'Timbangan menunjukkan angka minus — tekan TARE/ZERO', text: '-' + text };
   const value = Number(text);
   if (!Number.isFinite(value) || value >= 100_000) return { value: null, note: 'Layar timbangan tidak terbaca', text };
   // confidence: how far the least clear digit is from its nearest other digit (0..1)
   const confidence = Math.max(0, Math.min(1, worst === 9 ? 1 : worst / 0.6));
   if (confidence < 0.08) return { value: null, note: 'Layar timbangan tidak terbaca', text };
-  return { value: Math.round(value * 1000) / 1000, text, confidence, shear: { row: t, slant: s } };
+  return { value: Math.round(value * 1000) / 1000, text, confidence, dot: dots.length === 1, dotHint, decimals: dec, digits: tall.length, aspect: BH / fullW, rowPx: BH / scale, shear: { row: t, slant: s } };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Finding the display without a console area: the whole picture is searched for rows of
+// digit-shaped ink, and every candidate row is confirmed by reading it with readLcd. Only a
+// reading with a visible decimal point counts (a scale always shows one; a printed model number
+// such as "1200" on the case never has one), so a label or a sticker is not taken for the display.
+
+/** Box-average downscale of the gray frame to at most `maxW` wide. */
+function downscale(src, maxW) {
+  const f = Math.max(1, Math.ceil(src.w / maxW));
+  const w = Math.floor(src.w / f), h = Math.floor(src.h / f);
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let dy = 0; dy < f; dy++) {
+        const row = (y * f + dy) * src.w + x * f;
+        for (let dx = 0; dx < f; dx++) sum += src.gray[row + dx];
+      }
+      gray[y * w + x] = sum / (f * f);
+    }
+  return { w, h, gray, f };
+}
+
+/** Ink masks (dark and light) by local mean with window r. */
+function localMasks(img, r) {
+  const { w, h, gray } = img;
+  const I = integral(img);
+  const dark = new Uint8Array(w * h), light = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const ya = Math.max(0, y - r), yb = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const xa = Math.max(0, x - r), xb = Math.min(w, x + r + 1);
+      const sum = I[yb * (w + 1) + xb] - I[ya * (w + 1) + xb] - I[yb * (w + 1) + xa] + I[ya * (w + 1) + xa];
+      const mu = sum / ((xb - xa) * (yb - ya));
+      const g = gray[y * w + x];
+      if (g < mu - 14) dark[y * w + x] = 1;
+      else if (g > mu + 14) light[y * w + x] = 1;
+    }
+  }
+  return [dark, light];
+}
+
+/** 3×3 dilation: joins the segments of one 7-segment digit into one part. */
+function dilate(mask, w, h) {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (!mask[y * w + x]) continue;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const X = x + dx, Y = y + dy;
+          if (X >= 0 && Y >= 0 && X < w && Y < h) out[Y * w + X] = 1;
+        }
+    }
+  return out;
+}
+
+/** Candidate display rows (boxes in small-image pixels), most promising first. */
+function candidateRows(small) {
+  const { w, h } = small;
+  const out = [];
+  for (const r of [Math.max(4, Math.round(Math.min(w, h) * 0.04)), Math.max(6, Math.round(Math.min(w, h) * 0.09))])
+    for (const raw of localMasks(small, r)) {
+      const mask = dilate(raw, w, h);
+      const { parts } = components(mask, w, h);
+      // digit-sized parts: 3–45 % of the picture height, not a long line, not touching the border
+      const digits = parts
+        .map((p) => ({ ...p, pw: p.x1 - p.x0 + 1, ph: p.y1 - p.y0 + 1 }))
+        .filter((p) => !p.edge && p.ph >= Math.max(6, h * 0.03) && p.ph <= h * 0.45 && p.pw <= w * 0.6 && p.pw >= 2 && p.n >= p.pw * p.ph * 0.12);
+      // rows: neighbours of similar height, side by side (union-find on close pairs)
+      const parent = digits.map((_, i) => i);
+      const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+      digits.sort((a, b) => a.x0 - b.x0);
+      for (let i = 0; i < digits.length; i++)
+        for (let j = i + 1; j < digits.length; j++) {
+          const a = digits[i], b = digits[j];
+          const H = Math.max(a.ph, b.ph);
+          if (b.x0 - a.x1 > H * 1.6) break;
+          const ratio = Math.min(a.ph, b.ph) / H;
+          const dy = Math.abs((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2);
+          if (ratio >= 0.55 && dy <= H * 0.45) parent[find(j)] = find(i);
+        }
+      const groups = new Map();
+      digits.forEach((d, i) => {
+        const k = find(i);
+        const g = groups.get(k) ?? { x0: w, y0: h, x1: 0, y1: 0, n: 0, hs: [] };
+        g.x0 = Math.min(g.x0, d.x0);
+        g.y0 = Math.min(g.y0, d.y0);
+        g.x1 = Math.max(g.x1, d.x1);
+        g.y1 = Math.max(g.y1, d.y1);
+        g.n++;
+        g.hs.push(d.ph);
+        groups.set(k, g);
+      });
+      for (const g of groups.values()) {
+        const gh = Math.max(...g.hs), gw = g.x1 - g.x0 + 1;
+        // a display row: 3+ digit parts, or one wide part (digits merged by the dilation)
+        if (g.n < 3 && gw < gh * 1.8) continue;
+        if (gw > w * 0.9) continue;
+        out.push({ ...g, rowH: gh, score: Math.min(g.n, 6) * 10 + gh });
+      }
+    }
+  // drop near-duplicates (same row from several masks), best first
+  out.sort((a, b) => b.score - a.score);
+  const uniq = [];
+  for (const c of out) {
+    const dup = uniq.some((u) => {
+      const ix = Math.max(0, Math.min(u.x1, c.x1) - Math.max(u.x0, c.x0)), iy = Math.max(0, Math.min(u.y1, c.y1) - Math.max(u.y0, c.y0));
+      const inter = ix * iy, area = (c.x1 - c.x0) * (c.y1 - c.y0) || 1;
+      return inter / area > 0.7;
+    });
+    if (!dup) uniq.push(c);
+  }
+  return uniq;
+}
+
+/**
+ * Finds the scale display in a whole camera picture. Returns { roi (fractions), reading } for the
+ * best confirmed candidate, or null. A few hundred ms on an Orange Pi; run it now and then, not on
+ * every frame.
+ */
+export function locateLcd(input, { decimals = 3, maxCandidates = 8, rotations = [0, 90, 270, 180] } = {}) {
+  const src0 = input.gray ? input : decodeGray(input);
+  let best = null;
+  for (const rot of rotations) {
+    const r = locateIn(rotateGray(src0, rot), rot, decimals, maxCandidates);
+    if (r && (!best || r.score > best.score)) best = r;
+  }
+  return best && { roi: best.roi, reading: best.reading };
+}
+
+function locateIn(src, rot, decimals, maxCandidates) {
+  const small = downscale(src, 480);
+  const cands = candidateRows(small).slice(0, maxCandidates);
+  let best = null;
+  for (const c of cands) {
+    // room around the digits: a little above/below, a digit's width left/right (camera at the side)
+    const padX = c.rowH * 0.7, padY = c.rowH * 0.35;
+    const x0 = Math.max(0, c.x0 - padX), y0 = Math.max(0, c.y0 - padY);
+    const x1 = Math.min(small.w, c.x1 + 1 + padX), y1 = Math.min(small.h, c.y1 + 1 + padY);
+    const roi = { x: x0 / small.w, y: y0 / small.h, w: (x1 - x0) / small.w, h: (y1 - y0) / small.h, ...(rot ? { rot } : {}) };
+    let r;
+    try {
+      r = readLcd(src, { ...roi, rot: 0 }, { decimals });
+    } catch {
+      continue;
+    }
+    // a display reading: a point seen, and digit-shaped columns (a 7-segment digit is ~1.4–2.6× as
+    // tall as wide; round knobs are ~1×)
+    if (r.value == null || !r.dotHint || !(r.aspect >= 1.3 && r.aspect <= 3)) continue;
+    // a box that cut a digit off ("105.72" read as "5.72") must not win: read again with more room on
+    // both sides. More digits there → that box is the display; unreadable there → not trusted.
+    const wide = (k) => {
+      const ex = c.rowH * k;
+      const xa = Math.max(0, x0 - ex), xb = Math.min(small.w, x1 + ex);
+      return { x: xa / small.w, y: roi.y, w: (xb - xa) / small.w, h: roi.h };
+    };
+    let grew = false;
+    for (const k of [1.3, 2.6]) {
+      const wr = wide(k);
+      let r2;
+      try {
+        r2 = readLcd(src, { ...wr, rot: 0 }, { decimals: r.decimals ?? decimals });
+      } catch {
+        r2 = { value: null };
+      }
+      if (r2.value != null && r2.digits > r.digits && r2.text.endsWith(r.text.replace(/^0+(?=\d)/, ''))) {
+        r = r2;
+        Object.assign(roi, wr);
+        grew = true;
+      } else if (r2.value == null && !grew) {
+        r = null;
+        break;
+      } else break;
+    }
+    if (!r) continue;
+    // the weight is the biggest number on the display (date, clock and reflections are smaller)
+    const score = (r.rowPx / src.h) * 10 + (r.confidence ?? 0) + Math.min(r.digits ?? 0, 6) * 0.05;
+    if (!best || score > best.score) best = { roi, reading: r, score };
+  }
+  return best;
 }
 
 /**
@@ -439,35 +680,68 @@ function readMask(mask, w, h, decimals, debug, scale) {
  * onReading({ value, stable, note, source: 'kamera', text, confidence }) for every frame read.
  */
 export class LcdReader {
-  constructor({ decimals = 3, log = console, onReading }) {
+  /** decimals: digits after the point, or null = learn them from the point on the display. */
+  constructor({ decimals = null, log = console, onReading }) {
     Object.assign(this, { decimals, log, onReading });
-    this.roi = null;
+    this.learnedDecimals = null;
+    this.manualRot = null; // turn that makes the console area readable (display on its side)
+    this.manualRoi = null; // area set in the console — wins over the edge's own search
+    this.autoRoi = null; // area the edge found itself
+    this.autoFails = 0;
+    this.lastLocate = 0;
     this.recent = [];
     this.busy = false;
     this.last = null; // last result, for the edge app status
     this.ms = 0;
   }
 
+  /** Area in use (console area first), or null while still searching. */
+  get roi() {
+    return this.manualRoi ?? this.autoRoi;
+  }
+
+  /** How the area was set: 'console', 'otomatis' or null (searching). */
+  get roiSource() {
+    return this.manualRoi ? 'console' : this.autoRoi ? 'otomatis' : null;
+  }
+
   setRoi(roi) {
     const ok = roi && [roi.x, roi.y, roi.w, roi.h].every((n) => Number.isFinite(n)) && roi.w > 0.01 && roi.h > 0.01;
-    this.roi = ok ? { x: +roi.x, y: +roi.y, w: +roi.w, h: +roi.h } : null;
+    this.manualRoi = ok ? { x: +roi.x, y: +roi.y, w: +roi.w, h: +roi.h } : null;
+    this.manualRot = null;
     this.recent = [];
   }
 
-  frame(buf) {
-    if (!this.roi || this.busy) return; // no LCD area set yet → the server's reading (AI) stays in charge
-    this.busy = true;
-    const t0 = performance.now();
-    let r;
-    try {
-      r = readLcd(buf, this.roi, { decimals: this.decimals });
-    } catch (e) {
-      r = { value: null, note: 'Layar timbangan tidak terbaca' };
-      this.log.warn(`[lcd] ${e.message}`);
-    } finally {
-      this.busy = false;
+  /** Digits after the point in use: configured, else learned from a point seen on the display. */
+  get dec() {
+    return this.decimals ?? this.learnedDecimals;
+  }
+
+  read(src, roi) {
+    const r = readLcd(src, roi, { decimals: this.dec });
+    if (r.value != null && r.dot && this.decimals == null && r.decimals !== this.learnedDecimals) {
+      this.learnedDecimals = r.decimals;
+      this.log.info(`[lcd] timbangan menampilkan ${r.decimals} angka di belakang koma`);
     }
-    this.ms = Math.round(performance.now() - t0);
+    return r;
+  }
+
+  /** The console area, trying it upright first, then turned (display on its side). */
+  readManual(src) {
+    const rots = this.manualRot != null ? [this.manualRot] : [0, 90, 270, 180];
+    let first = null;
+    for (const rot of rots) {
+      const r = this.read(src, rotateRoi(this.manualRoi, rot));
+      if (r.value != null) {
+        if (this.manualRot !== rot) this.manualRot = rot;
+        return r;
+      }
+      first ??= r;
+    }
+    return first;
+  }
+
+  emit(r) {
     this.recent.push(r.value);
     if (this.recent.length > 3) this.recent.shift();
     const vals = this.recent.filter((v) => v != null);
@@ -475,4 +749,60 @@ export class LcdReader {
     this.last = { ...r, stable, at: Date.now(), ms: this.ms };
     this.onReading?.({ value: r.value, stable, note: r.value == null ? (r.note ?? null) : null, source: 'kamera', text: r.text ?? null, confidence: r.confidence ?? null });
   }
+
+  frame(buf) {
+    if (this.busy) return;
+    this.busy = true;
+    const t0 = performance.now();
+    let r;
+    try {
+      const src = decodeGray(buf);
+      if (!this.roi) {
+        // no area yet: search the whole picture, at most every 1.5 s (the search is the slow part)
+        if (Date.now() - this.lastLocate < 2500) return;
+        this.lastLocate = Date.now();
+        const found = locateLcd(src, { decimals: this.dec });
+        if (found) {
+          this.autoRoi = found.roi;
+          this.autoFails = 0;
+          this.recent = [];
+          this.log.info(`[lcd] layar timbangan ditemukan otomatis (${found.reading.text})`);
+          if (this.decimals == null && found.reading.dot) this.learnedDecimals = found.reading.decimals;
+          r = found.reading;
+        } else r = { value: null, note: 'Mencari angka timbangan di gambar kamera…' };
+      } else {
+        r = this.manualRoi ? this.readManual(src) : this.read(src, this.autoRoi);
+        if (!this.manualRoi) {
+          // found area stops working (camera moved, another thing in view): search again
+          this.autoFails = r.value == null ? this.autoFails + 1 : 0;
+          if (this.autoFails >= 12) {
+            this.log.info('[lcd] layar timbangan tidak terbaca lagi di area otomatis — mencari ulang');
+            this.autoRoi = null;
+            this.autoFails = 0;
+          }
+        }
+      }
+    } catch (e) {
+      r = { value: null, note: 'Layar timbangan tidak terbaca' };
+      this.log.warn(`[lcd] ${e.message}`);
+    } finally {
+      this.busy = false;
+    }
+    if (!r) return;
+    this.ms = Math.round(performance.now() - t0);
+    this.emit(r);
+  }
+}
+
+/** Debug: every candidate area with what readLcd made of it. */
+export function candidates(input, { decimals = 3, rot = 0 } = {}) {
+  const src = rotateGray(input.gray ? input : decodeGray(input), rot);
+  const small = downscale(src, 480);
+  return candidateRows(small).slice(0, 12).map((c) => {
+    const padX = c.rowH * 0.7, padY = c.rowH * 0.35;
+    const x0 = Math.max(0, c.x0 - padX), y0 = Math.max(0, c.y0 - padY);
+    const x1 = Math.min(small.w, c.x1 + 1 + padX), y1 = Math.min(small.h, c.y1 + 1 + padY);
+    const roi = { x: +(x0 / small.w).toFixed(3), y: +(y0 / small.h).toFixed(3), w: +((x1 - x0) / small.w).toFixed(3), h: +((y1 - y0) / small.h).toFixed(3) };
+    return { roi, n: c.n, reading: readLcd(src, roi, { decimals }) };
+  });
 }

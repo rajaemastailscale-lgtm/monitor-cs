@@ -8,7 +8,9 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
   dari kabel data, dipakai lebih dulu dari pembacaan kamera (README utama 5.4a).
 - **Timbangan tanpa kabel data** → layar LCD 7-segmen dibaca dari kamera timbangan **di edge ini**
   (`src/lcdreader.js`, pengolahan citra tanpa AI, 4 gambar/detik) → server → konsol & tablet hampir
-  seketika. Area layar diatur di konsol dan dikirim server ke edge. Butuh edge **1.4.0+** (README utama 5.4).
+  seketika. Sejak **1.5.0** edge menemukan angka berat sendiri di gambar kamera (juga bila layar terlihat
+  menyamping/miring, layar gelap angka terang atau sebaliknya), memilih angka terbesar (bukan jam/tanggal) dan
+  hanya menerima bacaan dengan titik desimal. Area di konsol opsional dan selalu didahulukan.
 - **Timbangan air RS232** (Alfa Mirage / Matsuhaku TWS-153, adaptor USB-serial **kedua**) → server:
   setiap pengukuran (massa jenis, kadar Au %, karat, berat di udara/air) tampil di konsol & tablet
   (README utama 5.4b). Butuh edge **1.2.0+**.
@@ -128,7 +130,7 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `xrf.host` | `192.168.1.50:5555` | Untuk `wifi` (alat dalam mode `adb tcpip 5555`) |
 | `xrf.path` | `/mnt/media_rw/extsd/TrueX` | Folder TrueX di kartu SD alat |
 | `scale.mode` | `rs232` \| `off` | Timbangan lewat kabel data RS232 (USB-serial); `off` = layar dibaca dari kamera timbangan di edge (kamera itu 4 fps, gambar ke server tetap `fps`) |
-| `scaleDecimals` | `3` | Angka di belakang titik yang selalu tampil di layar timbangan (0,001 g = 3) |
+| `scaleDecimals` | kosong (otomatis) | Angka di belakang titik di layar timbangan. Kosong = dipelajari dari titik desimal di layar (FSR-B1200: 2). Isi `2`/`3` bila titik sering tidak terlihat |
 | `scale.port` | `auto`, `/dev/ttyUSB0` | Port serial; `auto` = adaptor USB-serial pertama |
 | `scale.baud`, `scale.parity` | `9600`, `none` | Samakan dengan menu komunikasi timbangan (`none` = 8N1, `even`, `odd`) |
 | `scale.poll` | `P`, `SI` | Perintah minta-berat untuk timbangan yang tidak mengirim otomatis; kosong = tidak dikirim |

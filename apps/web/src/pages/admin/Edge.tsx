@@ -28,7 +28,7 @@ interface EdgeStatus {
   serialPorts?: string[];
   scale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; stable: boolean; note: string | null; at: string | null; lines: string[] };
   /** Edge ≥ 1.4: the scale LCD read from the camera on the edge (no AI). */
-  lcd?: { roi: boolean; value: number | null; text: string | null; stable: boolean; note: string | null; ms: number | null; secAgo: number | null } | null;
+  lcd?: { roi: boolean; roiSource?: 'console' | 'otomatis' | null; decimals?: number | null; value: number | null; text: string | null; stable: boolean; note: string | null; ms: number | null; secAgo: number | null } | null;
   airScale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; at: string | null; lines: string[] };
   /** Tablet edge Android: sumber "tablet" = kamera belakang tablet. */
   tabletCamera?: boolean;
@@ -218,7 +218,7 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
               <div className="edge-xrf">
                 <b>Layar timbangan (dibaca di edge)</b>{' '}
                 {!e.lcd.roi ? (
-                  <span className="bad">area layar belum diatur — atur di Console</span>
+                  <span className="muted">mencari angka di gambar kamera (otomatis)…</span>
                 ) : (
                   <span className={e.lcd.value != null ? 'ok' : 'muted'}>
                     {e.lcd.secAgo == null || e.lcd.secAgo > 5
@@ -227,6 +227,7 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
                         ? `${e.lcd.text ?? e.lcd.value} g${e.lcd.stable ? ' (stabil)' : ''}`
                         : (e.lcd.note ?? 'tidak terbaca')}
                     {e.lcd.ms ? ` · ${e.lcd.ms} ms/gambar` : ''}
+                    {e.lcd.roiSource ? ` · area ${e.lcd.roiSource === 'console' ? 'dari Console' : 'otomatis'}` : ''}
                   </span>
                 )}
               </div>

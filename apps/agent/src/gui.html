@@ -305,11 +305,11 @@ function render() {
   $('lcdPanel').hidden = !s.paired || !lc;
   if (lc) {
     $('lcdState').textContent = !lc.roi
-      ? 'Area layar belum diatur — atur di Console (Pengaturan counter → Area layar timbangan)'
-      : 'Dibaca di perangkat ini, tanpa AI' + (lc.ms ? ` · ${lc.ms} ms per gambar` : '');
+      ? 'Mencari angka timbangan di gambar kamera (otomatis, tanpa perlu atur area)…'
+      : 'Dibaca di perangkat ini, tanpa AI · area ' + (lc.roiSource === 'console' ? 'dari Console' : 'ditemukan otomatis') + (lc.decimals != null ? ` · ${lc.decimals} desimal` : '') + (lc.ms ? ` · ${lc.ms} ms per gambar` : '');
     const fresh = lc.secAgo != null && lc.secAgo < 5;
     $('lcdValue').textContent = fresh && lc.value != null ? lc.value.toLocaleString('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' g' : '–';
-    $('lcdNote').textContent = !lc.roi ? '' : !fresh ? 'Kamera timbangan menyala saat ada transaksi / uji kamera' : lc.note || (lc.stable ? '● Stabil' : '● Bergerak…');
+    $('lcdNote').textContent = !lc.roi ? 'Arahkan kamera timbangan ke layar angka; kamera boleh dari samping.' : !fresh ? 'Kamera timbangan menyala saat ada transaksi / uji kamera' : lc.note || (lc.stable ? '● Stabil' : '● Bergerak…');
   }
   $('xrfPanel').hidden = !s.paired || s.xrf.mode === 'off';
   $('xrfText').textContent = s.xrf.mode === 'off' ? '' : (s.xrf.ok ? 'Terhubung' : s.xrf.state) + (s.xrf.lastReading != null ? ` · pembacaan terakhir #${s.xrf.lastReading}` : '') + (s.xrf.sent ? ` · ${s.xrf.sent} terkirim sejak aplikasi menyala` : '') + (s.xrf.mode === 'usb' ? ' (kabel USB)' : ` (Wi-Fi ${s.xrf.host || ''})`);

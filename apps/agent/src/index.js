@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.4.2';
+const VERSION = '1.5.0';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
@@ -296,7 +296,7 @@ function connect() {
     // LCD area of the scale camera, set in the console (sent on connect and whenever it changes)
     else if (msg.type === 'scale_roi') {
       lcd.setRoi(msg.roi);
-      if (readLcdOnEdge) log.info(msg.roi ? 'Area layar timbangan diterima — layar dibaca di edge' : 'Area layar timbangan belum diatur di Console');
+      if (readLcdOnEdge) log.info(msg.roi ? 'Area layar timbangan dari Console dipakai' : 'Area layar timbangan dicari otomatis di gambar kamera');
     }
     // Commands from the website panel /edge (admin only, checked by the server).
     else if (msg.type === 'edge_test') (msg.on ? (!active && startTest()) : stopTest(), reportStatus());
@@ -344,7 +344,7 @@ function sendScale(r) {
 // Timbangan RS232 (exact)
 const scale = new ScaleReader(cfg.scale, { log, onReading: (r) => sendScale({ ...r, source: 'rs232' }) });
 // …or the scale LCD read from the camera on this edge
-const lcd = new LcdReader({ decimals: Number(cfg.scaleDecimals ?? 3), log, onReading: (r) => sendScale(r) });
+const lcd = new LcdReader({ decimals: cfg.scaleDecimals != null ? Number(cfg.scaleDecimals) : null, log, onReading: (r) => sendScale(r) });
 
 // Timbangan air (Alfa Mirage / Matsuhaku TWS-153): each finished measurement goes to the server.
 const airScale = new AirScaleReader(cfg.airScale, {
@@ -396,6 +396,8 @@ function statusJson() {
     lcd: readLcdOnEdge
       ? {
           roi: !!lcd.roi,
+          roiSource: lcd.roiSource, // 'console' | 'otomatis' | null (still searching)
+          decimals: lcd.dec,
           value: lcd.last?.value ?? null,
           text: lcd.last?.text ?? null,
           stable: !!lcd.last?.stable,

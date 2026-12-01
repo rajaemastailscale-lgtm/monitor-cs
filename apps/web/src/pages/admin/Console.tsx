@@ -1869,7 +1869,7 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
           if (!open && roi) loadPreview();
         }}
       >
-        {open ? 'Tutup pengaturan area' : roi ? '▣ Area layar timbangan: diatur' : '▣ Atur area layar timbangan'}
+        {open ? 'Tutup pengaturan area' : roi ? '▣ Area layar timbangan: diatur manual' : '▣ Atur area layar (opsional — edge mencari otomatis)'}
       </button>
       {open && (
         <div style={{ marginTop: 8 }}>
@@ -1880,8 +1880,9 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
           ) : (
             <>
               <p className="muted" style={{ fontSize: 13, margin: '0 0 6px' }}>
-                Seret kotak mengelilingi <b>semua angka di layar LCD</b> — pas di layar, sisakan sedikit ruang dan jangan sampai angka
-                terpotong. Kamera boleh di samping; edge membaca area ini beberapa kali per detik.
+                Tidak wajib: edge Linux 1.5+ menemukan angka timbangan sendiri, juga bila layar terlihat miring atau menyamping. Atur di
+                sini hanya bila pencarian otomatis keliru — seret kotak mengelilingi <b>angka berat</b> (sisakan sedikit ruang, jangan
+                sampai angka terpotong). Area yang diatur di sini selalu didahulukan.
               </p>
               <div
                 ref={box}
