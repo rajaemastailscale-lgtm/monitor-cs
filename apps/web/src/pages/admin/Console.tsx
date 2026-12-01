@@ -1399,6 +1399,18 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
   );
 }
 
+/** mm:ss since `since` (ISO), ticking every second. */
+function RunClock({ since }: { since?: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!since) return null;
+  const sec = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
+  return <small className="xrf-run-clock">{`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</small>;
+}
+
 function XrfUpload({
   item,
   phase,
@@ -1438,8 +1450,30 @@ function XrfUpload({
     }
   }
 
+  const proc = live.xrfProcessing;
+  const running = proc?.mode === 'device' && proc.itemId === item.id && proc.phase === phase;
+  const otherItem = proc?.mode === 'device' && !running;
+  const setRun = (on: boolean) =>
+    run(() => api(`/api/items/${item.id}/xrf-run`, { body: { phase, on } }), on ? `Uji XRF item ${item.no} dimulai — tablet pelanggan menampilkan analisis` : 'Uji XRF selesai');
+
   return (
     <div>
+      <div className={`xrf-run ${running ? 'on' : ''}`}>
+        {running ? (
+          <>
+            <span className="xrf-run-state">
+              <span className="dot" /> Uji XRF berjalan <RunClock since={proc!.startedAt} />
+            </span>
+            <button type="button" className="btn ghost sm" onClick={() => setRun(false)}>
+              ■ Selesai
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn gold" onClick={() => setRun(true)}>
+            ▶ Mulai uji XRF{otherItem ? ` item ${item.no}` : ''}
+          </button>
+        )}
+      </div>
       <DeviceXrfPanel
         readings={devReadings}
         itemNo={item.no}

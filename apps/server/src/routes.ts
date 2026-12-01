@@ -49,7 +49,7 @@ import {
 import { loadTx, loadTxMany } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -1428,6 +1428,19 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- XRF test start/stop (CS "Mulai uji XRF"): the customer tablet shows the analysis ----------
+  app.post('/api/items/:id/xrf-run', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const body = (req.body ?? {}) as { phase?: Phase; on?: boolean };
+    const phase = parsePhase(body.phase);
+    const on = body.on !== false;
+    setXrfRun(it.counter_id, on ? { itemId: id, phase } : null);
+    await audit(it.tx_id, s.nama, on ? 'xrf.start' : 'xrf.stop', { itemId: id, phase });
+    return { ok: true, on };
+  });
+
   // ---------- XRF (PDF export from PEDX, uploaded by CS) ----------
   app.post('/api/items/:id/xrf-pdf', { bodyLimit: 20 * 1024 * 1024 }, async (req) => {
     const s = staffOf(req);
@@ -1450,7 +1463,7 @@ export async function routes(app: FastifyInstance) {
     try {
       result = await readXrfPdf(pdf);
     } finally {
-      broadcast(it.counter_id, { type: 'xrf_processing', itemId: id, phase, on: false });
+      publishXrfRun(it.counter_id);
     }
     if (!result.points.length) {
       throw bad(['Kadar emas tidak ditemukan di PDF.', ...result.warnings].join(' '));
@@ -2150,6 +2163,7 @@ export async function routes(app: FastifyInstance) {
     }
     const r = await saveReading(b.reading as TruexReading, c.id, photo);
     if (r.created) await audit(null, 'tablet-edge', 'xrf_device.received', { readingNo: (b.reading as TruexReading).readingNo });
+    if (r.created) touchXrfRun(c.id);
     await publishUnassigned(c.id);
     return { ok: true, id: r.id, created: r.created };
   });

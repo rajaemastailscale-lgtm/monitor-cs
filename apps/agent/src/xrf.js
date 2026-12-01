@@ -20,6 +20,8 @@ async function adb(args, timeout = 30_000) {
   return stdout;
 }
 
+let lastAdbRestart = 0; // at most one adb server restart per minute
+
 /** Serial of the analyzer: USB = the LANSCIENTIFIC device (or the only device); Wi-Fi = host:port. */
 async function findDevice(xrf) {
   if (xrf.mode === 'wifi') {
@@ -31,13 +33,83 @@ async function findDevice(xrf) {
     if (!/\tdevice/.test(line)) throw new Error(`status alat XRF: ${line.split('\t')[1] || 'tidak tersambung'}`);
     return target;
   }
-  const lines = (await adb(['devices', '-l'])).split('\n').slice(1).filter((l) => l.trim());
+  let lines = await adbDevices();
+  if (!lines.length) {
+    // Nothing listed. Look at the USB bus ourselves to say WHICH step fails, and restart the adb
+    // server once when the analyzer is on the bus with an ADB interface (a server started earlier —
+    // by another user, or before the udev rule applied — keeps a stale view of the USB devices).
+    const usb = scanUsb();
+    if (usb.adb.length && Date.now() - lastAdbRestart > 60_000) {
+      lastAdbRestart = Date.now();
+      await adb(['kill-server'], 10_000).catch(() => {});
+      await adb(['start-server'], 15_000).catch(() => {});
+      lines = await adbDevices();
+    }
+    if (!lines.length) throw new Error(usbHint(usb));
+  }
   const pick = lines.find((l) => /model:LANSCIENTIFIC/i.test(l)) ?? (lines.length === 1 ? lines[0] : null);
-  if (!pick) throw new Error(lines.length ? 'beberapa perangkat Android tersambung — cabut selain alat XRF' : 'alat XRF belum tersambung kabel USB (USB debugging aktif?)');
+  if (!pick) throw new Error('beberapa perangkat Android tersambung — cabut selain alat XRF');
   const [serial, state] = pick.trim().split(/\s+/);
   if (state === 'unauthorized') throw new Error('izinkan debugging di layar alat XRF (centang "Selalu izinkan")');
+  if (state === 'no') throw new Error('alat XRF terlihat tapi edge tidak punya izin USB — cabut-pasang kabel, atau jalankan: sudo udevadm trigger && sudo systemctl restart rajaemas-edge');
+  if (state === 'offline') throw new Error('alat XRF offline — cabut-pasang kabel USB, lalu izinkan debugging di layar alat');
   if (state !== 'device') throw new Error(`status alat XRF: ${state}`);
   return serial;
+}
+
+async function adbDevices() {
+  return (await adb(['devices', '-l']))
+    .split('\n')
+    .filter((l) => l.trim() && !/^List of devices/.test(l) && !l.startsWith('*') && !/^adb server/i.test(l));
+}
+
+const readSys = (f) => {
+  try {
+    return fs.readFileSync(f, 'utf8').trim();
+  } catch {
+    return '';
+  }
+};
+
+/**
+ * USB devices on the edge (Linux sysfs), without root: which ones look like an Android device and
+ * which expose an ADB interface (class ff / subclass 42 / protocol 01 — only when USB debugging is on).
+ */
+export function scanUsb(root = '/sys/bus/usb/devices') {
+  const out = { devices: [], adb: [] };
+  let names = [];
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    if (n.includes(':') || n.startsWith('usb')) continue; // interfaces and root hubs
+    const d = path.join(root, n);
+    if (readSys(path.join(d, 'bDeviceClass')) === '09') continue; // hubs
+    const dev = {
+      id: `${readSys(path.join(d, 'idVendor'))}:${readSys(path.join(d, 'idProduct'))}`,
+      name: [readSys(path.join(d, 'manufacturer')), readSys(path.join(d, 'product'))].filter(Boolean).join(' ') || n,
+    };
+    out.devices.push(dev);
+    const ifaces = names.filter((x) => x.startsWith(n + ':'));
+    const isAdb = ifaces.some(
+      (i) =>
+        readSys(path.join(root, i, 'bInterfaceClass')) === 'ff' &&
+        readSys(path.join(root, i, 'bInterfaceSubClass')) === '42' &&
+        readSys(path.join(root, i, 'bInterfaceProtocol')) === '01',
+    );
+    if (isAdb) out.adb.push(dev);
+  }
+  return out;
+}
+
+function usbHint(usb) {
+  if (usb.adb.length)
+    return `alat ${usb.adb[0].name} terlihat di USB dengan ADB aktif, tapi adb tidak bisa membukanya — cabut-pasang kabel; bila tetap, jalankan: sudo udevadm trigger && sudo systemctl restart rajaemas-edge`;
+  if (usb.devices.length)
+    return `ada perangkat USB (${usb.devices.map((d) => d.name).join(', ')}) tapi tanpa ADB — di alat XRF aktifkan Opsi pengembang → USB debugging, dan pilih mode USB "Transfer file", bukan hanya mengisi daya`;
+  return 'alat XRF tidak terdeteksi di USB edge — pakai kabel data (bukan kabel charge saja) di port USB-A Orange Pi (bukan port USB-C daya/OTG), dan pastikan alat menyala';
 }
 
 function readDb(file, afterNo) {

@@ -83,6 +83,9 @@ interface Room {
   deviceScale: { value: number | null; stable: boolean; note: string | null; at: number; source: 'rs232' | 'kamera' } | null;
   /** Last measurement from the water scale (density meter) on the edge. */
   deviceAir: DeviceAir | null;
+  /** XRF test started by CS ("Mulai uji XRF"): the customer tablet animates until it stops. */
+  xrfRun: { itemId: string; phase: string; startedAt: number } | null;
+  xrfRunTimer?: NodeJS.Timeout;
 }
 
 const rooms = new Map<string, Room>();
@@ -90,7 +93,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null, xrfRun: null };
     rooms.set(counterId, r);
   }
   return r;
@@ -135,12 +138,43 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, { type: 'scale', reading: r.scale, weighing: r.weighing });
   send(ws, { type: 'scale_live', reading: deviceScaleReading(r) });
   send(ws, { type: 'air_live', reading: r.deviceAir });
+  send(ws, xrfRunMsg(r));
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
     startXrfWatch();
   }
   await publishTx(counterId); // transaction first, camera frames after
   for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
+}
+
+const XRF_RUN_IDLE_MS = 5 * 60_000; // stops by itself when CS forgets "Selesai"
+
+function xrfRunMsg(r: Room) {
+  return r.xrfRun
+    ? { type: 'xrf_processing', on: true, itemId: r.xrfRun.itemId, phase: r.xrfRun.phase, startedAt: new Date(r.xrfRun.startedAt).toISOString(), mode: 'device' }
+    : { type: 'xrf_processing', on: false };
+}
+
+/** CS starts / stops the XRF test of an item; every screen of the counter follows. */
+export function setXrfRun(counterId: string, run: { itemId: string; phase: string } | null) {
+  const r = room(counterId);
+  clearTimeout(r.xrfRunTimer);
+  r.xrfRun = run ? { ...run, startedAt: Date.now() } : null;
+  if (run) r.xrfRunTimer = setTimeout(() => setXrfRun(counterId, null), XRF_RUN_IDLE_MS);
+  broadcast(counterId, xrfRunMsg(r));
+}
+
+/** Back to the CS-started state (after a PDF was read): running test → keep animating, else off. */
+export function publishXrfRun(counterId: string) {
+  broadcast(counterId, xrfRunMsg(room(counterId)));
+}
+
+/** A reading arrived from the analyzer while the test runs: keep it running (reset the idle stop). */
+export function touchXrfRun(counterId: string) {
+  const r = room(counterId);
+  if (!r.xrfRun) return;
+  clearTimeout(r.xrfRunTimer);
+  r.xrfRunTimer = setTimeout(() => setXrfRun(counterId, null), XRF_RUN_IDLE_MS);
 }
 
 /** The scale LCD area (counter scale_roi) to the edge, which reads the display itself. */

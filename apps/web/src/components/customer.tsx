@@ -45,10 +45,14 @@ export function XrfReveal({ item, phase, processing }: { item: Item | null; phas
           </span>
         ))}
       </div>
-      {analysing && (
-        <div className="analysing">
-          <span className="dot" /> Mesin XRF sedang menganalisis kandungan logam…
-        </div>
+      {processing ? (
+        <XrfScan point={points.length + 1} />
+      ) : (
+        analysing && (
+          <div className="analysing">
+            <span className="dot" /> Mesin XRF sedang menganalisis kandungan logam…
+          </div>
+        )
       )}
       {!analysing && !visible.length && <div className="muted-dark">Menunggu uji kadar dimulai. Petugas akan menembakkan XRF di beberapa titik.</div>}
       {visible.map((x) => (
@@ -85,6 +89,60 @@ export function XrfReveal({ item, phase, processing }: { item: Item | null; phas
           Rata-rata {visible.length} titik: <b>{persen(k)}</b> <span className="karat">{karat(k)}K</span>
         </div>
       )}
+    </div>
+  );
+}
+
+const SCAN_ELS = ['Au', 'Ag', 'Cu', 'Zn'];
+const SPECTRUM = 28;
+
+/**
+ * "Pengecekan XRF" animation while the officer tests the gold: an X-ray reticle with expanding rings
+ * and a sweep, a flickering energy spectrum, and the elements being looked for, until the real result
+ * arrives (then XrfReveal shows the point). Purely visual: no numbers, so nothing can be mistaken for a result.
+ */
+export function XrfScan({ point }: { point: number }) {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setT((n) => n + 1), 140);
+    return () => clearInterval(id);
+  }, []);
+  // deterministic pseudo-random per tick so all bars move together without Math.random churn
+  const rnd = (i: number) => {
+    const x = Math.sin((t + 1) * 12.9898 + i * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  return (
+    <div className="xrf-scan" aria-live="polite">
+      <div className="xrf-scan-reticle" aria-hidden>
+        <span className="ring r1" />
+        <span className="ring r2" />
+        <span className="ring r3" />
+        <span className="sweep" />
+        <span className="cross" />
+        <span className="core" />
+      </div>
+      <div className="xrf-scan-side">
+        <div className="xrf-scan-title">
+          <span className="dot" /> Sinar-X menganalisis titik {point}…
+        </div>
+        <div className="xrf-scan-spectrum" aria-hidden>
+          {Array.from({ length: SPECTRUM }).map((_, i) => {
+            // a travelling wave plus noise — decorative, it does not suggest any element
+            const h = Math.min(1, 0.12 + Math.abs(Math.sin(i * 0.45 - t * 0.35)) * 0.55 + rnd(i) * 0.25);
+            return <span key={i} style={{ height: `${Math.round(h * 100)}%` }} />;
+          })}
+        </div>
+        <div className="xrf-scan-els">
+          {SCAN_ELS.map((el, i) => (
+            <span key={el} className={Math.floor(t / 4) % SCAN_ELS.length === i ? 'on' : ''}>
+              <i style={{ background: ELEMENT_COLORS[el] ?? '#6f6175' }} />
+              {ELEMENT_NAMES[el]}
+            </span>
+          ))}
+        </div>
+        <div className="xrf-scan-note">Hasil tampil di sini begitu alat selesai mengukur.</div>
+      </div>
     </div>
   );
 }
@@ -133,23 +191,46 @@ export function AirReveal({ item, phase, live }: { item: Item | null; phase: Pha
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
   // a device result from the last 2 minutes that is not recorded yet = "sedang diukur"
   const fresh = live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at) ? live : null;
+  // not measuring: the box shows the measurement chosen for the price, else the latest one
+  const shownAir = airs.find((a) => a.id === chosen) ?? airs.at(-1) ?? null;
   return (
     <div className="xrf-reveal air-reveal">
-      {fresh && (
-        <div className="air-now">
-          <div className="analysing">
-            <span className="dot" /> Hasil terbaru dari timbangan air
-          </div>
-          <b>{fresh.kadar != null ? `Emas ${persen(fresh.kadar)}` : fresh.densitas != null ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³` : '–'}</b>
-          <small>
-            {fresh.densitas != null && `densitas ${fresh.densitas.toLocaleString('id-ID')} g/cm³`}
-            {fresh.karat != null && ` · ${fresh.karat}K`}
-          </small>
+      {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
+      <div className="panel air-display">
+        <div className="empty">
+          {fresh ? (
+            <>
+              <span className="air-display-dev">
+                <span className="dot" /> Hasil terbaru dari timbangan air
+              </span>
+              <span>
+                {fresh.densitas != null && `densitas ${fresh.densitas.toLocaleString('id-ID')} g/cm³`}
+                {fresh.karat != null && ` · ${fresh.karat}K`}
+              </span>
+            </>
+          ) : shownAir ? (
+            `Pengukuran ${airs.indexOf(shownAir) + 1}${shownAir.densitas != null ? ` · densitas ${shownAir.densitas.toLocaleString('id-ID')} g/cm³` : ''}`
+          ) : (
+            'Menunggu pengukuran. Emas ditimbang di udara lalu di dalam air untuk mengukur massa jenisnya.'
+          )}
         </div>
-      )}
-      {!fresh && !airs.length && (
-        <div className="muted-dark">Menunggu pengukuran. Emas ditimbang di udara lalu di dalam air untuk mengukur massa jenisnya.</div>
-      )}
+        <div className="overlay">
+          <div className="badge">
+            <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? '✓ DIPAKAI UNTUK HARGA' : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
+            <b>
+              {fresh
+                ? fresh.kadar != null
+                  ? persen(fresh.kadar)
+                  : fresh.densitas != null
+                    ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³`
+                    : '–'
+                : shownAir?.kadar != null
+                  ? persen(shownAir.kadar)
+                  : '–'}
+            </b>
+          </div>
+        </div>
+      </div>
       {airs.map((a, i) => (
         <div key={a.id} className={`xrf-point ${chosen === a.id ? 'chosen' : ''}`}>
           <div className="xrf-head">

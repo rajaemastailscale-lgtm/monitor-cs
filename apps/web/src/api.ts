@@ -49,7 +49,8 @@ export interface CounterLive {
   airLive: { densitas: number | null; kadar: number | null; karat: number | null; beratUdara: number | null; beratAir: number | null; alat: string | null; raw: string | null; at: string } | null;
   agentOnline: boolean;
   unassigned: UnassignedXrf[];
-  xrfProcessing: { itemId: string; phase: string } | null;
+  /** XRF analysis in progress: CS pressed "Mulai uji XRF" (mode device) or a PEDX PDF is being read. */
+  xrfProcessing: { itemId: string; phase: string; startedAt?: string; mode?: 'device' | 'pdf' } | null;
 }
 
 /** Live counter state over WebSocket (reconnects automatically). */
@@ -103,7 +104,7 @@ export function useCounterLive(path: string | null): CounterLive {
             case 'agent':
               return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
             case 'xrf_processing':
-              return { ...p, xrfProcessing: m.on ? { itemId: m.itemId, phase: m.phase } : null };
+              return { ...p, xrfProcessing: m.on ? { itemId: m.itemId, phase: m.phase, startedAt: m.startedAt, mode: m.mode ?? 'pdf' } : null };
             case 'xrf_unassigned':
               return { ...p, unassigned: m.list };
             default:

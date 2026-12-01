@@ -21,24 +21,34 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
 
   return (
     <div className="air-panel">
-      <div className={`air-live ${d ? '' : 'empty'}`}>
-        {d ? (
-          <>
-            <small>
-              ● {ALAT[d.alat ?? 'auto'] ?? d.alat} · {fmtTime(d.at)}
-            </small>
-            <b>{d.kadar != null ? persen(d.kadar) : d.densitas != null ? `${d.densitas.toLocaleString('id-ID')} g/cm³` : '–'}</b>
-            <span>
-              {d.densitas != null && `densitas ${d.densitas.toLocaleString('id-ID')}`}
-              {d.karat != null && ` · ${d.karat}K`}
-              {d.kadar == null && d.densitas != null && ` · ≈ ${persen(kadarDariDensitas(d.densitas))}`}
-              {d.beratUdara != null && ` · udara ${gram(d.beratUdara)}`}
-              {d.beratAir != null && ` · air ${gram(d.beratAir)}`}
-            </span>
-          </>
-        ) : (
-          <span>Belum ada data dari timbangan air. Ukur di alat — hasilnya tampil di sini, atau isi manual.</span>
-        )}
+      {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
+      <div className="panel air-display">
+        <div className="empty">
+          {d ? (
+            <>
+              <span className="air-display-dev">
+                ● {ALAT[d.alat ?? 'auto'] ?? d.alat} · {fmtTime(d.at)}
+              </span>
+              <span>
+                {d.densitas != null && `densitas ${d.densitas.toLocaleString('id-ID')} g/cm³`}
+                {d.karat != null && ` · ${d.karat}K`}
+                {d.kadar == null && d.densitas != null && ` · ≈ ${persen(kadarDariDensitas(d.densitas))}`}
+              </span>
+              <span>
+                {d.beratUdara != null && `udara ${gram(d.beratUdara)}`}
+                {d.beratAir != null && ` · air ${gram(d.beratAir)}`}
+              </span>
+            </>
+          ) : (
+            'Belum ada data dari timbangan air. Ukur di alat — hasilnya tampil di sini, atau isi manual.'
+          )}
+        </div>
+        <div className="overlay">
+          <div className="badge">
+            <small>{d ? (d.kadar != null ? '● KADAR ALAT' : '● DENSITAS') : 'TIMBANGAN AIR'}</small>
+            <b>{d ? (d.kadar != null ? persen(d.kadar) : d.densitas != null ? `${d.densitas.toLocaleString('id-ID')} g/cm³` : '–') : '–'}</b>
+          </div>
+        </div>
       </div>
       {d && airs.some((x) => x.deviceAt === d.at) && (
         <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>

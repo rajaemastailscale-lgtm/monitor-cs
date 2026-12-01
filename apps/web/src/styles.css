@@ -1023,11 +1023,6 @@ select.pill-select:focus-visible { outline: 2px solid var(--c-primary); outline-
 .grid3.grid4 { grid-template-columns: repeat(4, 1fr); }
 @container (max-width: 1200px) { .grid3.grid4 { grid-template-columns: repeat(2, 1fr); } }
 @container (max-width: 640px) { .grid3.grid4 { grid-template-columns: 1fr; } }
-.air-live { background: var(--c-primary-dark, #3a1b47); color: #fff; border-radius: 14px; padding: 14px; min-height: 120px; display: flex; flex-direction: column; justify-content: center; gap: 4px; text-align: center; }
-.air-live small { font-size: 10px; letter-spacing: .7px; text-transform: uppercase; opacity: .8; }
-.air-live b { font-size: 28px; }
-.air-live span { font-size: 12px; opacity: .85; }
-.air-live.empty span { opacity: .65; }
 .air-saved { margin-top: 10px; padding: 10px; border: 1px solid var(--c-border, #dfe5ee); border-radius: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .air-manual { margin-top: 8px; }
 .acuan .chip:disabled { opacity: .55; cursor: not-allowed; }
@@ -1046,9 +1041,6 @@ select.pill-select:focus-visible { outline: 2px solid var(--c-primary); outline-
 .acuan-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--c-border, #b9c2d0); flex: none; }
 .acuan-opt.on .acuan-radio { border: 6px solid var(--c-primary, #78439d); }
 /* Tablet pelanggan: kartu timbangan air */
-.air-reveal .air-now { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0 14px; text-align: center; }
-.air-reveal .air-now b { font-size: 26px; }
-.air-reveal .air-now small { opacity: .75; font-size: 12px; }
 .air-reveal .air-meta { font-size: 12px; opacity: .8; margin-top: 4px; }
 .xrf-reveal .xrf-point.chosen { box-shadow: inset 0 0 0 2px var(--gold, #c9a24a); }
 .xrf-reveal .air-chosen { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--gold, #c9a24a); color: #1d1322; font-weight: 700; }
@@ -1222,13 +1214,12 @@ body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)
 @media (max-width: 760px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr; } }
 body:has(.appnav) .grid4 > .card > .body { gap: 0; }
 body:has(.appnav) .grid4 > .card > .body > .panel,
-body:has(.appnav) .grid4 .air-live,
+body:has(.appnav) .grid4 .air-display,
 body:has(.appnav) .grid4 .devxrf-card {
   height: 240px; min-height: 240px; border-radius: var(--r-xl); box-sizing: border-box;
 }
 body:has(.appnav) .grid4 .devxrf-card { overflow-y: auto; }
 body:has(.appnav) .grid4 .devxrf .lbl { display: none; }
-body:has(.appnav) .grid4 .air-live { justify-content: center; }
 body:has(.appnav) .grid4 .chips.photo-src .chip { padding: 6px 14px; font-size: 13px; }
 body:has(.appnav) .grid4 .xrf-pdf-opt { margin-top: var(--s3); }
 body:has(.appnav) .grid4 .card .body > .row { gap: var(--s2); }
@@ -1421,12 +1412,54 @@ body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)
   body:has(.appnav) .grid4 .devxrf-note { font-size: 12px; }
 }
 
-/* camera with a weight badge (scale card): the badge is a strip under the picture, never on top of
-   it, and the scale camera is shown whole (contain) so the LCD digits stay visible */
+/* camera with a weight badge (scale card): the scale camera is shown whole (contain) so the LCD
+   digits stay visible, and the weight box sits compact in the bottom-right corner of the picture */
 .panel:has(> .overlay) { display: flex; flex-direction: column; align-items: stretch; place-items: stretch; }
 .panel:has(> .overlay) > img { position: relative; inset: auto; flex: 1 1 0; min-height: 0; height: auto; width: 100%; object-fit: contain; background: #000; }
-.panel:has(> .overlay) > .empty { flex: 1 1 0; display: grid; place-items: center; min-height: 0; padding: 8px; }
-.panel:has(> .overlay) > .overlay { position: static; inset: auto; flex: none; padding: 8px; display: flex; justify-content: center; }
-.panel:has(> .overlay) .badge { width: 100%; padding: 6px 12px; text-align: center; }
+.panel:has(> .overlay) > .empty { flex: 1 1 0; display: grid; place-items: center; min-height: 0; padding: 8px 8px 64px; }
+.panel:has(> .overlay) > .overlay { position: absolute; inset: auto 8px 8px auto; max-width: calc(100% - 16px); padding: 0; display: flex; justify-content: flex-end; pointer-events: none; }
+.panel:has(> .overlay) .badge { width: auto; padding: 6px 12px; text-align: right; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .panel:has(> .overlay) .badge b { font-size: 24px; line-height: 30px; }
 .panel:has(> .overlay) .badge small { line-height: 14px; }
+
+/* Timbangan air: same dark panel as the digital scale, measurement box bottom-right */
+.panel.air-display { min-height: 200px; }
+.panel.air-display > .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px 12px 72px; line-height: 1.4; }
+.air-display .air-display-dev { display: inline-flex; align-items: center; gap: 6px; color: var(--gold-2, #e6c770); font-weight: 700; text-transform: uppercase; letter-spacing: .6px; font-size: 11px; }
+.air-display .air-display-dev .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite; }
+.xrf-reveal.air-reveal > .panel.air-display { height: 150px; min-height: 150px; flex: none; margin-bottom: 10px; }
+.xrf-reveal.air-reveal > .panel.air-display > .empty { padding-bottom: 60px; }
+
+/* Uji XRF: start/stop bar (console) */
+.xrf-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--s3, 12px); }
+.xrf-run > .btn.gold { width: 100%; }
+.xrf-run.on { padding: 8px 8px 8px 14px; border-radius: 12px; background: #fff4dc; border: 1px solid var(--gold, #c9a24a); }
+.xrf-run-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: #8b6508; }
+.xrf-run-state .dot { width: 10px; height: 10px; border-radius: 50%; background: #e0a100; animation: pulse 1s infinite; }
+.xrf-run-clock { font-variant-numeric: tabular-nums; font-weight: 600; opacity: .8; }
+
+/* Uji XRF: analysis animation (customer tablet) */
+.xrf-scan { display: flex; gap: 14px; align-items: center; padding: 10px 4px 14px; }
+.xrf-scan-reticle { position: relative; width: 104px; height: 104px; flex: none; border-radius: 50%; overflow: hidden; background: radial-gradient(circle, rgba(230,199,112,.18), rgba(0,0,0,0) 70%); }
+.xrf-scan-reticle .ring { position: absolute; inset: 50%; width: 0; height: 0; border: 2px solid var(--gold-2, #e6c770); border-radius: 50%; transform: translate(-50%, -50%); animation: xrf-ring 2.1s ease-out infinite; opacity: 0; }
+.xrf-scan-reticle .r2 { animation-delay: .7s; }
+.xrf-scan-reticle .r3 { animation-delay: 1.4s; }
+.xrf-scan-reticle .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(230,199,112,.55), rgba(230,199,112,0) 70deg, rgba(0,0,0,0) 360deg); animation: xrf-sweep 1.6s linear infinite; }
+.xrf-scan-reticle .cross { position: absolute; inset: 0; background:
+  linear-gradient(rgba(230,199,112,.45), rgba(230,199,112,.45)) center / 1px 100% no-repeat,
+  linear-gradient(rgba(230,199,112,.45), rgba(230,199,112,.45)) center / 100% 1px no-repeat;
+  border: 1px solid rgba(230,199,112,.35); border-radius: 50%; }
+.xrf-scan-reticle .core { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--gold-2, #e6c770); box-shadow: 0 0 18px 6px rgba(230,199,112,.6); animation: pulse 1s infinite; }
+@keyframes xrf-ring { 0% { width: 0; height: 0; opacity: .9; } 100% { width: 104px; height: 104px; opacity: 0; } }
+@keyframes xrf-sweep { to { transform: rotate(360deg); } }
+.xrf-scan-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.xrf-scan-title { display: flex; align-items: center; gap: 8px; color: var(--gold-2, #e6c770); font-weight: 700; font-size: 14px; }
+.xrf-scan-title .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite; }
+.xrf-scan-spectrum { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
+.xrf-scan-spectrum span { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: linear-gradient(to top, rgba(230,199,112,.35), var(--gold-2, #e6c770)); transition: height .14s linear; }
+.xrf-scan-els { display: flex; flex-wrap: wrap; gap: 6px; }
+.xrf-scan-els span { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.15); transition: all .2s; }
+.xrf-scan-els span i { width: 8px; height: 8px; border-radius: 50%; }
+.xrf-scan-els span.on { color: #fff; border-color: var(--gold-2, #e6c770); box-shadow: 0 0 10px rgba(230,199,112,.35); }
+.xrf-scan-note { font-size: 11px; color: rgba(255,255,255,.55); }
+@media (prefers-reduced-motion: reduce) { .xrf-scan-reticle .ring, .xrf-scan-reticle .sweep { animation: none; } }
