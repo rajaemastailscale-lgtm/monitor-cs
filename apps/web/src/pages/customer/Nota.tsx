@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction, identitas } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -41,7 +41,9 @@ export default function Nota() {
             <div className="eyebrow">Penjual</div>
             <b>{tx.customer.nama}</b>
             <div>{tx.customer.hp}</div>
-            <div>NIK {tx.customer.nik}</div>
+            <div>
+              {identitas(tx.customer).label} {identitas(tx.customer).nomor}
+            </div>
           </div>
           <div className="grow">
             <div className="eyebrow">Dokumen</div>
@@ -201,7 +203,9 @@ function NotaBeli({ tx }: { tx: Transaction }) {
             <div className="eyebrow">Pembeli</div>
             <b>{tx.customer.nama}</b>
             <div>{tx.customer.hp}</div>
-            <div>NIK {tx.customer.nik}</div>
+            <div>
+              {identitas(tx.customer).label} {identitas(tx.customer).nomor}
+            </div>
           </div>
           <div className="grow">
             <div className="eyebrow">Dokumen</div>

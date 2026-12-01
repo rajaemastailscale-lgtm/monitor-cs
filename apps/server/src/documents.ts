@@ -34,6 +34,7 @@ import {
   type DocKind,
   type Ownership,
   type Transaction,
+  identitas,
 } from '@rajaemas/shared';
 import { one } from './db.ts';
 import { env } from './env.ts';
@@ -88,7 +89,18 @@ function parties(tx: Transaction) {
   return {
     gerai: { nama: tx.branch.nama, alamat: tx.branch.alamat },
     petugas: tx.staff.nama,
-    pihak: { nama: tx.customer.nama, nik: tx.customer.nik, tgl_lahir: tx.customer.tglLahir ?? null, umur: umur(tx.customer.tglLahir), hp: tx.customer.hp || null },
+    pihak: {
+      nama: tx.customer.nama,
+      nik: tx.customer.nik,
+      // identity document (KTP → NIK; SIM / passport → their number, no NIK)
+      id_dokumen: identitas(tx.customer).dokumen,
+      id_label: identitas(tx.customer).label,
+      id_nomor: identitas(tx.customer).nomor,
+      kewarganegaraan: tx.customer.idJenis === 'paspor' ? (tx.customer.kewarganegaraan ?? null) : null,
+      tgl_lahir: tx.customer.tglLahir ?? null,
+      umur: umur(tx.customer.tglLahir),
+      hp: tx.customer.hp || null,
+    },
   };
 }
 

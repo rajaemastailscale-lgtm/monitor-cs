@@ -429,3 +429,8 @@ CREATE TABLE IF NOT EXISTS edge_logins (
   last_seen_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS edge_logins_staff_idx ON edge_logins (staff_id);
+
+-- v21: identity documents besides KTP (SIM / passport, no Dukcapil). For those customers.nik holds
+-- the key SIM-<number> / PASPOR-<number>; id_jenis says which document it is.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS id_jenis text NOT NULL DEFAULT 'ktp';
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS kewarganegaraan text;

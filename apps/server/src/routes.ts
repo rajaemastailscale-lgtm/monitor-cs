@@ -28,10 +28,13 @@ import {
   type StepKey,
   type Transaction,
   type TxStatus,
+  ID_JENIS_LABEL,
+  idKey,
+  type IdJenis,
 } from '@rajaemas/shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { cleanDob, readKtp } from './ktp.ts';
+import { cleanDob, readIdDoc, readKtp } from './ktp.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q } from './db.ts';
@@ -529,18 +532,22 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
     await counterForStaff(s, cid);
-    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean };
+    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string };
+    // jenis: identity document — 'ktp' (default), 'sim' or 'paspor' (the latter two without Dukcapil)
+    const jenis = b.jenis === 'sim' || b.jenis === 'paspor' ? b.jenis : 'ktp';
     let img: { buf: Buffer; ext: string; mime: string };
     if (b.fromCamera) {
       const frame = latestFrame(cid, 'baki');
-      if (!frame) throw bad('Kamera baki tidak mengirim gambar. Unggah foto KTP sebagai gantinya.');
+      if (!frame) throw bad(`Kamera baki tidak mengirim gambar. Unggah foto ${jenis === 'ktp' ? 'KTP' : jenis === 'sim' ? 'SIM' : 'paspor'} sebagai gantinya.`);
       img = { buf: frame, ext: 'jpg', mime: 'image/jpeg' };
     } else {
       img = decodeUpload(b.image ?? '', false);
     }
     const path = await saveFile('ktp', img.buf, img.ext);
+    const preview = `data:${img.mime};base64,${img.buf.toString('base64')}`;
+    if (jenis !== 'ktp') return { ref: ktpRef(path), preview, jenis, ...(await readIdDoc(jenis, img.buf, img.mime)) };
     const read = await readKtp(img.buf, img.mime as 'image/jpeg' | 'image/png');
-    return { ref: ktpRef(path), preview: `data:${img.mime};base64,${img.buf.toString('base64')}`, ...read };
+    return { ref: ktpRef(path), preview, jenis, ...read };
   });
 
   // Verify NIK + name + date of birth (+ KTP photo) against official population data.
@@ -640,8 +647,10 @@ export async function routes(app: FastifyInstance) {
   // Customer lookup by NIK (filled by KTP OCR or typed) — verified customers skip verification.
   app.get('/api/customers/:nik', async (req) => {
     staffOf(req);
-    const nik = String((req.params as { nik: string }).nik ?? '').replace(/\D/g, '');
-    if (nik.length !== 16) throw bad('NIK harus 16 digit');
+    // NIK, or the key of a SIM / passport customer (SIM-<no>, PASPOR-<no>)
+    const raw = String((req.params as { nik: string }).nik ?? '').toUpperCase();
+    const nik = /^(SIM|PASPOR)-[A-Z0-9]{6,16}$/.test(raw) ? raw : raw.replace(/\D/g, '');
+    if (!/^(SIM|PASPOR)-/.test(nik) && nik.length !== 16) throw bad('NIK harus 16 digit');
     const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
     if (!c) return { found: false };
     return {
@@ -661,7 +670,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
-    if (!t.ktp_path) throw new HttpError(404, 'Foto KTP tidak ada');
+    if (!t.ktp_path) throw new HttpError(404, 'Foto identitas tidak ada');
     const buf = await fs.readFile(path.join(env.storageDir, t.ktp_path));
     return reply.type(t.ktp_path.endsWith('.png') ? 'image/png' : 'image/jpeg').header('cache-control', 'private, no-store').send(buf);
   });
@@ -675,7 +684,7 @@ export async function routes(app: FastifyInstance) {
       if (cur?.status === 'aktif') throw bad('Masih ada transaksi aktif di counter ini');
     }
     const body = req.body as {
-      customer: { nama: string; nik: string; hp: string; tglLahir?: string };
+      customer: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
       ktpRef: string;
       idvRef?: string;
       idvOverride?: string;
@@ -684,17 +693,31 @@ export async function routes(app: FastifyInstance) {
     const jenis = body.jenis && body.jenis in JENIS_TX_LABEL ? body.jenis : 'jual';
     const demo = !!(await one('SELECT demo FROM staff WHERE id = $1', [s.sid]))?.demo;
     const ktpPath = parseKtpRef(body.ktpRef);
-    if (!ktpPath && !demo) throw bad('Foto KTP wajib diambil dulu');
-    const cust: { nama: string; nik: string; hp: string; tglLahir?: string } = {
+    // Identity document: KTP (NIK + Dukcapil), or SIM / passport — no NIK on those, so no Dukcapil
+    // check; the document number becomes the customer key (SIM-<no> / PASPOR-<no>) and the reason
+    // is written into the transaction's identity record.
+    const idJenis: IdJenis = body.customer?.idJenis === 'sim' || body.customer?.idJenis === 'paspor' ? body.customer.idJenis : 'ktp';
+    const docLabel = ID_JENIS_LABEL[idJenis];
+    if (!ktpPath && !demo) throw bad(`Foto ${docLabel} wajib diambil dulu`);
+    const idNomor = idJenis === 'ktp' ? '' : String(body.customer?.idNomor ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (idJenis === 'sim' && !/^\d{10,16}$/.test(idNomor)) throw bad('Nomor SIM harus 10–16 angka');
+    if (idJenis === 'paspor' && !/^[A-Z0-9]{6,12}$/.test(idNomor)) throw bad('Nomor paspor harus 6–12 huruf/angka');
+    const kewarganegaraan = idJenis === 'ktp' || idJenis === 'sim' ? 'INDONESIA' : String(body.customer?.kewarganegaraan ?? '').trim().toUpperCase().slice(0, 60);
+    if (idJenis === 'paspor' && !kewarganegaraan) throw bad('Kewarganegaraan pemegang paspor wajib diisi');
+    const cust: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string } = {
       nama: String(body.customer?.nama ?? '').trim().toUpperCase(),
-      nik: String(body.customer?.nik ?? '').replace(/\D/g, ''),
+      nik: idJenis === 'ktp' ? String(body.customer?.nik ?? '').replace(/\D/g, '') : idKey(idJenis, idNomor),
       hp: String(body.customer?.hp ?? '').replace(/[^\d+]/g, ''),
+      ...(idJenis === 'ktp' ? {} : { idJenis, idNomor, kewarganegaraan }),
     };
     if (!cust.nama) throw bad('Nama pelanggan wajib diisi');
-    if (cust.nik.length !== 16) throw bad('NIK harus 16 digit');
+    if (idJenis === 'ktp' && cust.nik.length !== 16) throw bad('NIK harus 16 digit');
     const tglLahir = cleanDob(body.customer?.tglLahir);
+    if (idJenis !== 'ktp' && !tglLahir) throw bad('Tanggal lahir wajib diisi');
     let idv: Record<string, unknown> | null = null;
-    if (demo) {
+    if (idJenis !== 'ktp') {
+      idv = { result: 'override', alasan: `Identitas ${docLabel} — tanpa verifikasi Dukcapil`, by: s.nama, dokumen: idJenis };
+    } else if (demo) {
       idv = { result: 'override', alasan: 'Akun demo — tanpa verifikasi', by: s.nama };
     } else if (idvEnabled()) {
       const checkId = parseIdvRef(body.idvRef ?? '');
@@ -735,12 +758,13 @@ export async function routes(app: FastifyInstance) {
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
-      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at) VALUES ($1,$2,$3,$4,1,now())
+      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan) VALUES ($1,$2,$3,$4,1,now(),$5,$6)
        ON CONFLICT (nik) DO UPDATE SET hp = COALESCE(NULLIF(EXCLUDED.hp, ''), customers.hp),
+         id_jenis = EXCLUDED.id_jenis, kewarganegaraan = COALESCE(EXCLUDED.kewarganegaraan, customers.kewarganegaraan),
          tx_count = customers.tx_count + 1, last_tx_at = now(), updated_at = now(),
          nama = CASE WHEN customers.verified_at IS NULL THEN EXCLUDED.nama ELSE customers.nama END,
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
-      [cust.nik, cust.nama, tglLahir, cust.hp],
+      [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null],
     );
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);

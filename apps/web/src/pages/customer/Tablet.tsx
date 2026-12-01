@@ -23,6 +23,7 @@ import {
   type Ownership,
   type Phase,
   type Transaction,
+  identitas,
 } from '@rajaemas/shared';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
@@ -454,8 +455,8 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
           <dl className="kv">
             <dt>Nama</dt>
             <dd>{tx.customer.nama}</dd>
-            <dt>NIK</dt>
-            <dd>{tx.customer.nik}</dd>
+            <dt>{identitas(tx.customer).label}</dt>
+            <dd>{identitas(tx.customer).nomor}</dd>
             {tx.customer.tglLahir && (
               <>
                 <dt>Tanggal lahir</dt>
@@ -671,8 +672,8 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
             <dd>{tx.no}</dd>
             <dt>Penjual</dt>
             <dd>{tx.customer.nama}</dd>
-            <dt>NIK</dt>
-            <dd>{tx.customer.nik}</dd>
+            <dt>{identitas(tx.customer).label}</dt>
+            <dd>{identitas(tx.customer).nomor}</dd>
             <dt>Gerai</dt>
             <dd>{tx.branch.nama}</dd>
           </dl>

@@ -467,7 +467,7 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 4. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
    punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
-### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil
+### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil (atau SIM / paspor)
 
 1. CS memotret KTP dari **kamera baki**, **kamera perangkat** (webcam laptop/kamera tablet), atau
    mengunggah file. Pilihan yang sama tersedia untuk **foto emas** di tahap Cek/Validasi. Kamera baki dinyalakan sementara (mode pratinjau) walau belum ada transaksi.
@@ -487,6 +487,22 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
      verifikasi ulang.
 4. Foto KTP **privat**: tidak bisa dibuka lewat `/files`, hanya lewat `GET /api/tx/:id/ktp` oleh
    petugas yang login.
+
+**SIM atau paspor sebagai pengganti KTP.** Di langkah 1 konsol, CS memilih dokumen **KTP / SIM / Paspor**.
+
+- **SIM** dibaca **OCR SIM api.co.id** (`POST /ocr/sim-extract`, field `file`, JPG/PNG ≤ 5 MB, kunci yang
+  sama `API_CO_ID_KEY`): nomor SIM, nama, tanggal lahir terisi otomatis; cadangan: AI.
+- **Paspor** (WNI atau WNA) dibaca **OCR paspor api.co.id** (`POST /ocr/passport-extract`; jalurnya bisa
+  diganti dengan `PASSPORT_OCR_PATH`); cadangan: AI, yang juga membaca baris MRZ. Format respons OCR paspor
+  api.co.id belum dipublikasikan — nama kolom umum (`nomor_paspor`/`passport_number`, `nama` atau
+  `given_names` + `surname`, `tanggal_lahir`/`date_of_birth`, `kewarganegaraan`/`nationality`) dicoba,
+  dan **periksa sekali dengan paspor asli** setelah kunci aktif. Kewarganegaraan wajib diisi.
+- SIM dan paspor **tidak memuat NIK**, jadi **tidak diverifikasi ke Dukcapil**: transaksi tercatat
+  "Identitas SIM/Paspor — tanpa verifikasi Dukcapil" (tampil sebagai pil di konsol dan di audit).
+- Kunci pelanggan (`customers.nik`, `transactions.customer.nik`) menjadi `SIM-<nomor>` / `PASPOR-<nomor>`,
+  dengan `customers.id_jenis` dan `kewarganegaraan`. Pelanggan yang kembali dengan dokumen yang sama
+  dikenali dari nomornya. Nota, tablet, dan surat menampilkan "No. SIM" / "No. Paspor" (+ kewarganegaraan)
+  menggantikan NIK. API CRM menambahkan `id_type`, `id_number`, `nationality`.
 
 ### 5.9 Dokumen dan arsip
 
@@ -795,6 +811,7 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
 | `PUBLIC_WEB_URL` | – | Alamat web publik untuk link nota/laporan di pesan WhatsApp |
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
+| `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |
 | `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
 | `WA_API_CO_ID_KEY` | – | WhatsApp lewat api.co.id Chat Gateway (WhatsApp Business API resmi) |
 | `WA_TEMPLATE`, `WA_TEMPLATE_LANG` | – | Template WhatsApp yang sudah disetujui Meta, body 4 variabel: `{{1}}` nama, `{{2}}` no. transaksi, `{{3}}` total, `{{4}}` link nota. Tanpa template, WhatsApp hanya mengantar teks bila pelanggan pernah chat ke nomor bisnis dalam 24 jam terakhir |

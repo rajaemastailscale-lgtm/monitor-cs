@@ -236,6 +236,10 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     number: tx.no,
     customer_nik: tx.customer.nik,
     customer_snapshot: {
+      // identity document: ktp (customer_nik = NIK) or sim / paspor (customer_nik = SIM-<no> / PASPOR-<no>)
+      id_type: tx.customer.idJenis ?? 'ktp',
+      id_number: tx.customer.idJenis ? (tx.customer.idNomor ?? null) : tx.customer.nik,
+      nationality: tx.customer.kewarganegaraan ?? 'INDONESIA',
       name: tx.customer.nama,
       phone: tx.customer.hp || null,
       phone_e164: e164(tx.customer.hp),
@@ -354,6 +358,10 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
   const withSurvey = sorted.find((v) => v.survey?.source);
   return {
     nik: c.nik,
+    // ktp: nik is the NIK; sim / paspor: nik is SIM-<no> / PASPOR-<no> (no NIK, not checked at Dukcapil)
+    id_type: c.id_jenis ?? 'ktp',
+    id_number: (c.id_jenis ?? 'ktp') === 'ktp' ? c.nik : String(c.nik).replace(/^(SIM|PASPOR)-/, ''),
+    nationality: c.kewarganegaraan ?? 'INDONESIA',
     name: c.nama,
     birth_date: isoDate(c.tgl_lahir),
     phone: c.hp || null,
@@ -501,7 +509,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const limit = parseLimit(qs.limit);
     const since = parseTime(qs.updated_since, 'updated_since');
     const cur = decCursor(qs.cursor);
-    const nik = qs.nik ? qs.nik.replace(/\D/g, '') : null;
+    const nik = qs.nik ? (/^(SIM|PASPOR)-[A-Z0-9]{6,16}$/i.test(qs.nik) ? qs.nik.toUpperCase() : qs.nik.replace(/\D/g, '')) : null;
     const phone = qs.phone ? waNumber(qs.phone) : null;
     if (qs.phone && !phone) throw new ApiError(400, 'invalid_parameter', 'phone tidak valid, mis. 081234567890 atau +6281234567890');
     const rows = await q(
@@ -534,7 +542,8 @@ export async function crmRoutes(app: FastifyInstance) {
 
   app.get('/customers/:nik', async (req, reply) => {
     const k = keyFor(req);
-    const nik = String((req.params as any).nik).replace(/\D/g, '');
+    const rawNik = String((req.params as any).nik).toUpperCase();
+    const nik = /^(SIM|PASPOR)-[A-Z0-9]{6,16}$/.test(rawNik) ? rawNik : rawNik.replace(/\D/g, '');
     const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
     const vs = c ? ((await visitsByNik([nik], k.branch_id)).get(nik) ?? []) : [];
     if (!c || (k.branch_id && !vs.length)) throw new ApiError(404, 'not_found', 'Pelanggan tidak ditemukan');

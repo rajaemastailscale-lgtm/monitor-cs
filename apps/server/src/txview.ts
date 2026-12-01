@@ -146,7 +146,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
 
 /** What the customer tablet receives: same data, NIK masked. */
 export function forDisplay(tx: Transaction): Transaction {
-  return { ...tx, customer: { ...tx.customer, nik: maskNik(tx.customer.nik) } };
+  return { ...tx, customer: { ...tx.customer, nik: maskNik(tx.customer.nik), idNomor: tx.customer.idNomor && maskNik(tx.customer.idNomor) } };
 }
 
 /**

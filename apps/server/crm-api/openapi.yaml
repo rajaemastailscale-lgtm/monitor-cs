@@ -261,7 +261,10 @@ components:
     Customer:
       type: object
       properties:
-        nik: { type: string, description: NIK KTP 16 digit — kunci unik pelanggan, example: '3171012345678901' }
+        nik: { type: string, description: "Kunci unik pelanggan: NIK KTP 16 digit, atau SIM-<nomor> / PASPOR-<nomor> untuk pelanggan dengan SIM atau paspor (tanpa NIK, tidak diverifikasi Dukcapil)", example: '3171012345678901' }
+        id_type: { type: string, enum: [ktp, sim, paspor], description: Dokumen identitas pelanggan }
+        id_number: { type: string, description: Nomor dokumen (NIK, nomor SIM, atau nomor paspor), example: '3171012345678901' }
+        nationality: { type: string, description: Kewarganegaraan (INDONESIA untuk KTP/SIM), example: INDONESIA }
         name: { type: string, description: Nama sesuai KTP (huruf besar). Bila identitas terverifikasi, nama dari Dukcapil. }
         birth_date: { type: string, format: date, nullable: true, example: '1990-05-17' }
         phone: { type: string, nullable: true, description: Nomor HP seperti diisi petugas, example: '081234567890' }
@@ -374,11 +377,14 @@ components:
       properties:
         id: { type: string, format: uuid }
         number: { type: string, example: RE/2026/00012, description: Nomor nota/transaksi }
-        customer_nik: { type: string }
+        customer_nik: { type: string, description: Kunci pelanggan (NIK, atau SIM-<nomor> / PASPOR-<nomor>) }
         customer_snapshot:
           type: object
           description: Data pelanggan seperti dicatat saat kunjungan ini
           properties:
+            id_type: { type: string, enum: [ktp, sim, paspor] }
+            id_number: { type: string, nullable: true }
+            nationality: { type: string }
             name: { type: string }
             phone: { type: string, nullable: true }
             phone_e164: { type: string, nullable: true }

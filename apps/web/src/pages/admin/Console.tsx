@@ -28,6 +28,10 @@ import {
   type StepKey,
   type Transaction,
   type TxJenis,
+  ID_JENIS_LABEL,
+  idKey,
+  identitas,
+  type IdJenis,
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
@@ -410,7 +414,11 @@ function NewTx({
 }) {
   // Demo account: no KTP photo and no Dukcapil check.
   const idvEnabled = idvOn && !demo;
-  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '' }); // tglLahir: YYYY-MM-DD (date input)
+  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '', idNomor: '', kewarganegaraan: '' }); // tglLahir: YYYY-MM-DD (date input)
+  // Identity document: KTP (NIK + Dukcapil) or SIM / passport (number only, no Dukcapil)
+  const [idJenis, setIdJenis] = useState<IdJenis>('ktp');
+  const isKtp = idJenis === 'ktp';
+  const docLabel = ID_JENIS_LABEL[idJenis];
   const [jenis, setJenis] = useState<TxJenis>('jual');
   const [ktp, setKtp] = useState<{ ref: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -426,15 +434,17 @@ function NewTx({
   const [override, setOverride] = useState('');
 
   const dataKey = `${c.nik}|${c.nama.trim().toUpperCase()}|${c.tglLahir}|${ktp?.ref ?? ''}`;
+  const idNomorOk = idJenis === 'sim' ? /^\d{10,16}$/.test(c.idNomor) : idJenis === 'paspor' ? /^[A-Z0-9]{6,12}$/.test(c.idNomor) : true;
+  const custKey = isKtp ? c.nik : idNomorOk ? idKey(idJenis, c.idNomor) : '';
   const idvValid = idv && idv.key === dataKey ? idv : null;
 
   // Customer lookup as soon as the NIK is complete (from KTP OCR or typed).
   const [known, setKnown] = useState<KnownCustomer | null>(null);
   useEffect(() => {
     setKnown(null);
-    if (c.nik.length !== 16) return;
+    if (isKtp ? c.nik.length !== 16 : !custKey) return;
     let cancelled = false;
-    api<KnownCustomer>(`/api/customers/${c.nik}`)
+    api<KnownCustomer>(`/api/customers/${encodeURIComponent(custKey)}`)
       .then((k) => {
         if (cancelled || !k.found) return;
         setKnown(k);
@@ -450,7 +460,7 @@ function NewTx({
     return () => {
       cancelled = true;
     };
-  }, [c.nik]);
+  }, [custKey]);
   const knownVerified =
     !!known?.verified && known.nama === c.nama.trim().toUpperCase() && dmyToIso(known.tglLahir) === c.tglLahir;
 
@@ -475,20 +485,30 @@ function NewTx({
     setIdv(null);
     setIdvError(null);
     try {
-      const r = await api<{ ref: string; preview: string; nik: string | null; nama: string | null; tglLahir: string | null; source: string | null; note?: string }>(
-        `/api/counters/${counterId}/ktp`,
-        { body },
-      );
+      const r = await api<{
+        ref: string;
+        preview: string;
+        nik?: string | null;
+        nomor?: string | null;
+        kewarganegaraan?: string | null;
+        nama: string | null;
+        tglLahir: string | null;
+        source: string | null;
+        note?: string;
+      }>(`/api/counters/${counterId}/ktp`, { body: { ...body, jenis: idJenis } });
       setKtp({ ref: r.ref, preview: r.preview });
       setC((prev) => ({
         ...prev,
-        nik: r.nik ?? prev.nik,
+        nik: isKtp ? (r.nik ?? prev.nik) : prev.nik,
+        idNomor: !isKtp ? (r.nomor ?? prev.idNomor) : prev.idNomor,
+        kewarganegaraan: idJenis === 'paspor' ? (r.kewarganegaraan ?? prev.kewarganegaraan) : prev.kewarganegaraan,
         nama: r.nama ?? prev.nama,
         tglLahir: dmyToIso(r.tglLahir) || prev.tglLahir,
       }));
+      const got = isKtp ? r.nik : r.nomor;
       setNote(
-        r.nik
-          ? `✓ Terisi otomatis dari KTP${r.source === 'api.co.id' ? ' (OCR KTP)' : ' (AI)'} — cocokkan dengan kartu aslinya.`
+        got
+          ? `✓ Terisi otomatis dari ${docLabel}${r.source === 'api.co.id' ? ` (OCR ${docLabel})` : ' (AI)'} — cocokkan dengan dokumen aslinya.`
           : `${r.note ? r.note + '. ' : ''}Isi data manual.`,
       );
     } catch (e: any) {
@@ -517,17 +537,47 @@ function NewTx({
     }
   }
 
-  const filled = (!!ktp || demo) && !!c.nama.trim() && c.nik.length === 16 && (!idvEnabled || !!c.tglLahir);
+  const filled =
+    (!!ktp || demo) &&
+    !!c.nama.trim() &&
+    (isKtp
+      ? c.nik.length === 16 && (!idvEnabled || !!c.tglLahir)
+      : idNomorOk && !!c.tglLahir && (idJenis !== 'paspor' || !!c.kewarganegaraan.trim()));
+  // SIM / passport: no Dukcapil (no NIK on those documents) — the document itself is the identity
   const canStart =
-    filled && (!idvEnabled || knownVerified || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
+    filled &&
+    (!isKtp || !idvEnabled || knownVerified || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
+  const chooseDoc = (j: IdJenis) => {
+    if (j === idJenis) return;
+    setIdJenis(j);
+    setKtp(null);
+    setNote('');
+    setIdv(null);
+    setIdvError(null);
+  };
 
   return (
     <div className="row" style={{ alignItems: 'stretch' }}>
       <div className="card" style={{ flex: 1, minWidth: 300 }}>
         <header>
-          1 · Foto KTP <small>{demo ? 'opsional (akun demo)' : 'wajib, data terisi otomatis'}</small>
+          1 · Foto {docLabel} <small>{demo ? 'opsional (akun demo)' : 'wajib, data terisi otomatis'}</small>
         </header>
         <div className="body">
+          <label className="f" style={{ marginTop: 0 }}>
+            Dokumen identitas
+          </label>
+          <div className="chips" style={{ marginBottom: 10 }}>
+            {(['ktp', 'sim', 'paspor'] as const).map((j) => (
+              <button key={j} type="button" className={`chip ${idJenis === j ? 'on' : ''}`} style={{ minWidth: 0, padding: '8px 14px' }} onClick={() => chooseDoc(j)}>
+                {ID_JENIS_LABEL[j]}
+              </button>
+            ))}
+          </div>
+          {!isKtp && (
+            <div className="muted" style={{ fontSize: 12, margin: '-4px 0 10px' }}>
+              {docLabel} tidak memuat NIK, jadi tidak diverifikasi ke Dukcapil. Tercatat di transaksi sebagai identitas {docLabel}.
+            </div>
+          )}
           <div className="chips" style={{ marginBottom: 10 }}>
             {(
               [
@@ -542,7 +592,7 @@ function NewTx({
             ))}
           </div>
 
-          {ktp && <img src={ktp.preview} alt="Foto KTP" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 12, background: '#17110f', marginBottom: 8 }} />}
+          {ktp && <img src={ktp.preview} alt={`Foto ${docLabel}`} style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 12, background: '#17110f', marginBottom: 8 }} />}
 
           {source === 'baki' && (
             <>
@@ -586,7 +636,7 @@ function NewTx({
                       if (img) readKtp({ image: img });
                     }}
                   >
-                    📷 {ktp ? 'Foto ulang' : 'Ambil foto KTP'}
+                    📷 {ktp ? 'Foto ulang' : `Ambil foto ${docLabel}`}
                   </button>
                 </>
               )}
@@ -595,7 +645,7 @@ function NewTx({
 
           {source === 'file' && (
             <button className="btn sm" disabled={busy} onClick={() => fileRef.current?.click()}>
-              Pilih foto KTP (JPG/PNG)
+              Pilih foto {docLabel} (JPG/PNG)
             </button>
           )}
           <input
@@ -610,7 +660,7 @@ function NewTx({
             }}
           />
           <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
-            {busy ? 'Membaca KTP…' : note || 'Pastikan seluruh kartu terlihat jelas dan tidak silau.'}
+            {busy ? `Membaca ${docLabel}…` : note || (idJenis === 'paspor' ? 'Foto halaman data paspor (dengan foto & baris MRZ), jelas dan tidak silau.' : 'Pastikan seluruh kartu terlihat jelas dan tidak silau.')}
           </div>
         </div>
       </div>
@@ -625,10 +675,12 @@ function NewTx({
               () =>
                 api(`/api/counters/${counterId}/transactions`, {
                   body: {
-                    customer: { ...c, tglLahir: isoToDmy(c.tglLahir) },
+                    customer: isKtp
+                      ? { nama: c.nama, nik: c.nik, hp: c.hp, tglLahir: isoToDmy(c.tglLahir) }
+                      : { nama: c.nama, nik: '', hp: c.hp, tglLahir: isoToDmy(c.tglLahir), idJenis, idNomor: c.idNomor, kewarganegaraan: c.kewarganegaraan },
                     ktpRef: ktp?.ref,
-                    idvRef: idvValid?.ref ?? undefined,
-                    idvOverride: !idvValid && idvError?.providerDown ? override : undefined,
+                    idvRef: isKtp ? (idvValid?.ref ?? undefined) : undefined,
+                    idvOverride: isKtp && !idvValid && idvError?.providerDown ? override : undefined,
                     jenis,
                   },
                 }),
@@ -644,16 +696,32 @@ function NewTx({
               </button>
             ))}
           </div>
-          <label className="f">Nama sesuai KTP</label>
+          <label className="f">Nama sesuai {docLabel}</label>
           <input className="in" value={c.nama} onChange={(e) => setC({ ...c, nama: e.target.value })} />
-          <label className="f">NIK (16 digit)</label>
-          <input className="in" inputMode="numeric" value={c.nik} onChange={(e) => setC({ ...c, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
-          <label className="f">Tanggal lahir{idvEnabled ? ' (wajib untuk verifikasi)' : ''}</label>
+          {isKtp ? (
+            <>
+              <label className="f">NIK (16 digit)</label>
+              <input className="in" inputMode="numeric" value={c.nik} onChange={(e) => setC({ ...c, nik: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
+            </>
+          ) : idJenis === 'sim' ? (
+            <>
+              <label className="f">Nomor SIM</label>
+              <input className="in" inputMode="numeric" value={c.idNomor} onChange={(e) => setC({ ...c, idNomor: e.target.value.replace(/\D/g, '').slice(0, 16) })} />
+            </>
+          ) : (
+            <>
+              <label className="f">Nomor paspor</label>
+              <input className="in" value={c.idNomor} onChange={(e) => setC({ ...c, idNomor: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) })} />
+              <label className="f">Kewarganegaraan</label>
+              <input className="in" value={c.kewarganegaraan} placeholder="mis. INDONESIA, MALAYSIA" onChange={(e) => setC({ ...c, kewarganegaraan: e.target.value.toUpperCase().slice(0, 60) })} />
+            </>
+          )}
+          <label className="f">Tanggal lahir{idvEnabled || !isKtp ? ' (wajib)' : ''}</label>
           <input className="in" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
           <label className="f">No. HP / WhatsApp (untuk kirim nota & laporan)</label>
           <input className="in" inputMode="tel" value={c.hp} onChange={(e) => setC({ ...c, hp: e.target.value })} />
 
-          {idvEnabled && (
+          {idvEnabled && isKtp && (
             <div style={{ marginTop: 14, padding: 12, borderRadius: 12, background: '#faf6ee', border: '1px solid var(--line)' }}>
               <div style={{ fontWeight: 700, marginBottom: 6 }}>3 · Verifikasi ke data kependudukan (Dukcapil)</div>
               {knownVerified && (
@@ -725,7 +793,7 @@ const fileToDataUrl = (f: File) =>
 /** Opens the private KTP photo (needs the staff token, so it is fetched as a blob). */
 async function openKtp(txId: string) {
   const res = await fetch(`/api/tx/${txId}/ktp`, { headers: { authorization: `Bearer ${getToken()}` } });
-  if (!res.ok) return alert('Foto KTP tidak bisa dibuka');
+  if (!res.ok) return alert('Foto identitas tidak bisa dibuka');
   window.open(URL.createObjectURL(await res.blob()), '_blank');
 }
 
@@ -765,20 +833,21 @@ function ActiveTx({
             <div className="eyebrow">{tx.no}</div>
             <h2 style={{ margin: 0 }}>{tx.customer.nama}</h2>
             <div className="muted" style={{ fontSize: 13 }}>
-              NIK {tx.customer.nik} · {tx.customer.hp || 'tanpa HP'}
+              {identitas(tx.customer).label} {identitas(tx.customer).nomor}
+              {tx.customer.idJenis === 'paspor' && tx.customer.kewarganegaraan ? ` (${tx.customer.kewarganegaraan})` : ''} · {tx.customer.hp || 'tanpa HP'}
               {tx.hasKtp && (
                 <>
                   {' '}
                   ·{' '}
                   <a href="#" onClick={(e) => (e.preventDefault(), openKtp(tx.id))}>
-                    lihat KTP
+                    lihat {identitas(tx.customer).dokumen}
                   </a>
                 </>
               )}
               {tx.idv?.result === 'verified' && <span className="pill ok" style={{ marginLeft: 6 }}>✓ Dukcapil</span>}
               {tx.idv?.result === 'override' && (
                 <span className="pill bad" style={{ marginLeft: 6 }} title={tx.idv.alasan}>
-                  Tanpa verifikasi
+                  {tx.customer.idJenis ? `Identitas ${identitas(tx.customer).dokumen} · tanpa Dukcapil` : 'Tanpa verifikasi'}
                 </span>
               )}
               {tx.survey && (

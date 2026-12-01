@@ -2,7 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { env } from './env.ts';
 
 /**
- * Reads NIK, name and date of birth from a KTP photo so CS does not have to type them.
+ * Reads NIK, name and date of birth from a KTP photo so CS does not have to type them
+ * (and number, name, date of birth from a SIM or passport: readIdDoc).
  *  1. api.co.id KTP OCR (POST {base}/ocr/ktp-extract, multipart "file", Rp 150 per successful scan)
  *  2. fallback: Claude vision (when OCR is not configured or could not read the card)
  * Only a suggestion: CS checks the values against the card before starting the transaction.
@@ -97,6 +98,128 @@ async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> 
     else console.warn('[ktp] gagal membaca KTP dengan AI', err);
     return null;
   }
+}
+
+// ---------- SIM & passport (identity without Dukcapil) ----------
+
+export interface IdDocData {
+  nomor: string | null;
+  nama: string | null;
+  tglLahir: string | null; // DD-MM-YYYY
+  kewarganegaraan: string | null;
+  berlakuHingga: string | null; // DD-MM-YYYY
+  source: 'api.co.id' | 'ai' | null;
+  note?: string;
+}
+
+const pick = (d: any, keys: string[]) => {
+  for (const k of keys) if (d?.[k] != null && String(d[k]).trim()) return String(d[k]).trim();
+  return null;
+};
+const cleanNomor = (v: unknown, re: RegExp) => {
+  const s = String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return re.test(s) ? s : null;
+};
+/** SIM: 12 digits (14 on older cards); passport: a letter or two + digits (Indonesia: A1234567 / X1234567). */
+const NOMOR_RE = { sim: /^\d{10,16}$/, paspor: /^[A-Z0-9]{6,12}$/ };
+
+/**
+ * api.co.id OCR (same key and header as the KTP OCR).
+ *  SIM: POST {base}/ocr/sim-extract, multipart "file" (JPG/PNG ≤ 5 MB) → data.nomor_sim, nama,
+ *       tanggal_lahir, tanggal_berlaku, … (documented in the api.co.id "SIM Extractor API" collection).
+ *  Passport: POST {base}{PASSPORT_OCR_PATH} (default /ocr/passport-extract). Its response fields are not
+ *       published; the usual names are tried, and the AI reads the photo when nothing comes back.
+ */
+async function ocrIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: string): Promise<IdDocData | { error: string }> {
+  const path = jenis === 'sim' ? '/ocr/sim-extract' : process.env.PASSPORT_OCR_PATH || '/ocr/passport-extract';
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array(image)], { type: mime }), mime === 'image/png' ? `${jenis}.png` : `${jenis}.jpg`);
+  try {
+    const res = await fetch(`${env.idvBaseUrl}${path}`, { method: 'POST', headers: { 'x-api-co-id': env.idvApiKey }, body: form, signal: AbortSignal.timeout(30_000) });
+    const body = (await res.json().catch(() => ({}))) as any;
+    if (!res.ok || body?.is_success === false) {
+      const raw = String(body?.message ?? '');
+      return { error: res.status === 402 ? 'saldo points api.co.id habis' : res.status === 404 ? 'layanan OCR paspor tidak ditemukan' : raw || `HTTP ${res.status}` };
+    }
+    const d = body?.data ?? {};
+    const doc = jenis === 'sim' ? 'SIM' : 'paspor';
+    const nama =
+      pick(d, ['nama', 'name', 'full_name', 'nama_lengkap']) ??
+      ([pick(d, ['given_names', 'given_name', 'nama_depan']), pick(d, ['surname', 'nama_belakang'])].filter(Boolean).join(' ') || null);
+    return {
+      nomor: cleanNomor(pick(d, jenis === 'sim' ? ['nomor_sim', 'no_sim', 'sim_number'] : ['nomor_paspor', 'no_paspor', 'passport_number', 'passport_no', 'document_number', 'nomor']), NOMOR_RE[jenis]),
+      nama: cleanName(nama),
+      tglLahir: cleanDob(pick(d, ['tanggal_lahir', 'date_of_birth', 'dob', 'birth_date'])),
+      kewarganegaraan: jenis === 'sim' ? 'INDONESIA' : cleanName(pick(d, ['kewarganegaraan', 'nationality', 'country'])),
+      berlakuHingga: cleanDob(pick(d, ['tanggal_berlaku', 'berlaku_hingga', 'date_of_expiry', 'expiry_date', 'expiration_date'])),
+      source: 'api.co.id',
+      ...(!d || !Object.keys(d).length ? { note: `OCR ${doc} tidak mengembalikan data` } : {}),
+    };
+  } catch (e: any) {
+    return { error: `layanan OCR tidak terjangkau (${e.message})` };
+  }
+}
+
+const ID_PROMPT = {
+  sim: `Foto ini seharusnya SIM (Surat Izin Mengemudi) Indonesia.
+Baca nomor SIM, nama, tanggal lahir, dan tanggal berlaku sesuai kartu.
+Balas HANYA JSON: {"nomor":"123456789012","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","berlaku_hingga":"DD-MM-YYYY"}
+Jika bukan SIM atau tidak terbaca, isi nilainya null.`,
+  paspor: `Foto ini seharusnya halaman data paspor (Indonesia atau negara lain).
+Baca nomor paspor, nama lengkap (nama depan + nama keluarga), tanggal lahir, kewarganegaraan, dan tanggal habis berlaku. Gunakan juga baris MRZ di bawah bila terlihat.
+Balas HANYA JSON: {"nomor":"A1234567","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","kewarganegaraan":"INDONESIA","berlaku_hingga":"DD-MM-YYYY"}
+Kewarganegaraan ditulis nama negara dalam bahasa Indonesia, huruf besar. Jika bukan paspor atau tidak terbaca, isi nilainya null.`,
+};
+
+async function readIdDocWithAi(jenis: 'sim' | 'paspor', image: Buffer, mime: string): Promise<IdDocData | null> {
+  if (!ai) return null;
+  try {
+    const res = await ai.beta.messages.create({
+      model: env.aiModelKtp,
+      max_tokens: 2000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low' },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: mime as 'image/jpeg' | 'image/png', data: image.toString('base64') } },
+            { type: 'text', text: ID_PROMPT[jenis] },
+          ],
+        },
+      ],
+    });
+    if (res.stop_reason === 'refusal') return null;
+    const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    const p = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>;
+    return {
+      nomor: cleanNomor(p.nomor, NOMOR_RE[jenis]),
+      nama: cleanName(p.nama),
+      tglLahir: cleanDob(p.tanggal_lahir),
+      kewarganegaraan: jenis === 'sim' ? 'INDONESIA' : cleanName(p.kewarganegaraan),
+      berlakuHingga: cleanDob(p.berlaku_hingga),
+      source: 'ai',
+    };
+  } catch (err) {
+    if (err instanceof Anthropic.APIError) console.warn(`[${jenis}] AI error ${err.status}: ${err.message}`);
+    else console.warn(`[${jenis}] gagal membaca dengan AI`, err);
+    return null;
+  }
+}
+
+/** SIM / passport photo → number, name, date of birth (api.co.id OCR, AI as fallback). A suggestion for CS. */
+export async function readIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: string): Promise<IdDocData> {
+  let note: string | undefined;
+  const doc = jenis === 'sim' ? 'SIM' : 'paspor';
+  if (env.idvApiKey) {
+    const r = await ocrIdDoc(jenis, image, mime);
+    if (!('error' in r) && r.nomor) return r;
+    note = 'error' in r ? `OCR ${doc}: ${r.error}` : r.note ?? `OCR ${doc} tidak menemukan nomor`;
+  }
+  const viaAi = await readIdDocWithAi(jenis, image, mime);
+  if (viaAi && (viaAi.nomor || viaAi.nama)) return { ...viaAi, note };
+  return { nomor: null, nama: null, tglLahir: null, kewarganegaraan: null, berlakuHingga: null, source: null, note };
 }
 
 export async function readKtp(image: Buffer, mime: string): Promise<KtpData> {

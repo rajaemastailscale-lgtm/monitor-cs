@@ -264,7 +264,11 @@ export interface Transaction {
   branch: { id: string; nama: string; alamat: string; googleReviewUrl?: string | null };
   counter: { id: string; nama: string };
   staff: { id: string; nama: string };
-  customer: { nama: string; nik: string; hp: string; tglLahir?: string };
+  /**
+   * nik: the customer key — the 16-digit NIK for a KTP, else "SIM-<number>" / "PASPOR-<number>"
+   * (no NIK on those documents; they are not checked against Dukcapil). Use identitas() to show it.
+   */
+  customer: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string };
   /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
   idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string; source?: 'pelanggan_terdaftar' } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;
@@ -518,6 +522,20 @@ export function umur(tglLahir: string | null | undefined, at: Date = new Date())
 }
 
 export const maskNik = (nik: string) => (nik.length > 8 ? nik.slice(0, 4) + '••••••••' + nik.slice(-4) : nik);
+
+// ---- Identity documents ----
+/** KTP (NIK, checked against Dukcapil) or, without Dukcapil, a driving licence (SIM) or a passport. */
+export type IdJenis = 'ktp' | 'sim' | 'paspor';
+export const ID_JENIS_LABEL: Record<IdJenis, string> = { ktp: 'KTP', sim: 'SIM', paspor: 'Paspor' };
+export const ID_NOMOR_LABEL: Record<IdJenis, string> = { ktp: 'NIK', sim: 'No. SIM', paspor: 'No. Paspor' };
+/** Customer key for a SIM / passport (customers.nik and transaction customer.nik). */
+export const idKey = (jenis: IdJenis, nomor: string) => (jenis === 'ktp' ? nomor : `${jenis === 'sim' ? 'SIM' : 'PASPOR'}-${nomor}`);
+/** Document of a transaction's customer, for screens and letters: { jenis, label 'NIK' | 'No. SIM' | 'No. Paspor', nomor }. */
+export function identitas(c: { nik: string; idJenis?: IdJenis; idNomor?: string }): { jenis: IdJenis; dokumen: string; label: string; nomor: string } {
+  const jenis: IdJenis = c.idJenis ?? (/^SIM-/.test(c.nik) ? 'sim' : /^PASPOR-/.test(c.nik) ? 'paspor' : 'ktp');
+  const nomor = jenis === 'ktp' ? c.nik : (c.idNomor ?? c.nik.replace(/^(SIM|PASPOR)-/, ''));
+  return { jenis, dokumen: ID_JENIS_LABEL[jenis], label: ID_NOMOR_LABEL[jenis], nomor };
+}
 /** 08xx / +628xx / 628xx → 628xx (for WhatsApp). */
 export function waNumber(hp: string): string | null {
   const d = hp.replace(/\D/g, '');

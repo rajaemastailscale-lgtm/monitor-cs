@@ -1,7 +1,7 @@
 // Customer tablet for a purchase (jenis 'beli'): the customer watches the bars and serial numbers being
 // recorded, picks how to pay and signs the purchase agreement, then signs the handover after paying.
 import { useState, type ReactNode } from 'react';
-import { DOC_TITLE, METODE_BAYAR_LABEL, gram, pernyataanPembelian, rupiah, terbilang, totalTx, type MetodeBayar, type Transaction } from '@rajaemas/shared';
+import { DOC_TITLE, METODE_BAYAR_LABEL, gram, pernyataanPembelian, rupiah, terbilang, totalTx, type MetodeBayar, type Transaction, identitas } from '@rajaemas/shared';
 import { Timeline } from '../../components/customer';
 
 type Post = (p: string, b: unknown) => Promise<unknown> | void;
@@ -90,8 +90,8 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
             <dd>{tx.no}</dd>
             <dt>Pembeli</dt>
             <dd>{tx.customer.nama}</dd>
-            <dt>NIK</dt>
-            <dd>{tx.customer.nik}</dd>
+            <dt>{identitas(tx.customer).label}</dt>
+            <dd>{identitas(tx.customer).nomor}</dd>
             <dt>Gerai</dt>
             <dd>{tx.branch.nama}</dd>
           </dl>
