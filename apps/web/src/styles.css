@@ -1431,7 +1431,7 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .xrf-reveal.air-reveal > .panel.air-display > .empty { padding-bottom: 60px; }
 
 /* Uji XRF: start/stop bar (console) */
-.xrf-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--s3, 12px); }
+.xrf-run { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: var(--s3, 12px); }
 .xrf-run > .btn.gold { width: 100%; }
 .xrf-run.on { padding: 8px 8px 8px 14px; border-radius: 12px; background: #fff4dc; border: 1px solid var(--gold, #c9a24a); }
 .xrf-run-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: #8b6508; }

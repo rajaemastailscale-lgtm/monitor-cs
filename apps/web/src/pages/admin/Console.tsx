@@ -531,8 +531,8 @@ function NewTx({
           <div className="chips" style={{ marginBottom: 10 }}>
             {(
               [
-                ['baki', 'Kamera baki'],
-                ['device', 'Kamera perangkat'],
+                ['baki', 'Baki'],
+                ['device', 'Perangkat'],
                 ['file', 'Unggah file'],
               ] as const
             ).map(([k, label]) => (
@@ -999,8 +999,8 @@ function GoldPhoto({
       <div className="chips photo-src" style={{ marginTop: 12 }}>
         {(
           [
-            ['baki', 'Kamera baki'],
-            ['device', 'Kamera perangkat'],
+            ['baki', 'Baki'],
+            ['device', 'Perangkat'],
             ['file', 'Unggah'],
           ] as const
         ).map(([k, label]) => (
@@ -1205,7 +1205,7 @@ function WeighControls({
       <div className="row" style={{ alignItems: 'center' }}>
         {!live.weighing ? (
           <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: true } }))}>
-            ⚖ Mulai menimbang
+            ⚖ Mulai
           </button>
         ) : (
           <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: false } }))}>
@@ -1224,7 +1224,7 @@ function WeighControls({
             }, 'Berat ditetapkan — foto timbangan disimpan')
           }
         >
-          Tetapkan berat
+          Tetapkan
         </button>
       </div>
       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
@@ -1458,6 +1458,16 @@ function XrfUpload({
 
   return (
     <div>
+      <DeviceXrfPanel
+        readings={devReadings}
+        itemNo={item.no}
+        onAttach={(rid) =>
+          run(
+            () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [rid] } }),
+            'Hasil XRF alat ditautkan',
+          )
+        }
+      />
       <div className={`xrf-run ${running ? 'on' : ''}`}>
         {running ? (
           <>
@@ -1474,16 +1484,6 @@ function XrfUpload({
           </button>
         )}
       </div>
-      <DeviceXrfPanel
-        readings={devReadings}
-        itemNo={item.no}
-        onAttach={(rid) =>
-          run(
-            () => api(`/api/items/${item.id}/xrf-device/attach`, { body: { phase, readingIds: [rid] } }),
-            'Hasil XRF alat ditautkan',
-          )
-        }
-      />
       {/* PDF PEDX: optional fallback when the analyzer is not connected */}
       <div className="xrf-pdf-opt">
         <button type="button" className="btn ghost sm" disabled={busy} onClick={() => ref.current?.click()}>
