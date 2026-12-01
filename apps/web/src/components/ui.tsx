@@ -287,7 +287,8 @@ export function ItemTable({
 export function CamPanel({ src, empty, children }: { src?: string; empty: string; children?: ReactNode }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
-    <div className="panel">
+    // has-overlay: plain class, not :has() — the Huawei / older Android WebViews do not support :has()
+    <div className={children ? 'panel has-overlay' : 'panel'}>
       {src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : <div className="empty">{empty}</div>}
       {children && <div className="overlay">{children}</div>}
     </div>

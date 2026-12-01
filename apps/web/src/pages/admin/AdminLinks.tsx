@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { setToken } from '../../api';
@@ -22,6 +23,17 @@ const ITEMS = [
  */
 export default function AdminLinks({ role }: { role?: string }) {
   const nav = useNavigate();
+  // Page layout for screens with this menu hangs on html/body.has-appnav. A class, not
+  // body:has(.appnav): the WebView on Huawei tablets (no Google services) and older Android does not
+  // support :has(), and every rule using it would be dropped there.
+  useEffect(() => {
+    document.documentElement.classList.add('has-appnav');
+    document.body.classList.add('has-appnav');
+    return () => {
+      document.documentElement.classList.remove('has-appnav');
+      document.body.classList.remove('has-appnav');
+    };
+  }, []);
   return (
     <>
       <button

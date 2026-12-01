@@ -196,7 +196,7 @@ export function AirReveal({ item, phase, live }: { item: Item | null; phase: Pha
   return (
     <div className="xrf-reveal air-reveal">
       {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
-      <div className="panel air-display">
+      <div className="panel air-display has-overlay">
         <div className="empty">
           {fresh ? (
             <>

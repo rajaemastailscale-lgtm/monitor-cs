@@ -22,7 +22,7 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
   return (
     <div className="air-panel">
       {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
-      <div className="panel air-display">
+      <div className="panel air-display has-overlay">
         <div className="empty">
           {d ? (
             <>
