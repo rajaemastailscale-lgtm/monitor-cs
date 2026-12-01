@@ -14,8 +14,10 @@ Versi Linux dari tablet edge Android. Satu edge per counter:
   `POST /api/agent/xrf-readings`. Server hanya menerima data alat dari edge.
 - **Aplikasi Raja Emas Edge** (seperti aplikasi edge Android): jendela aplikasi di desktop Orange Pi
   dengan pratinjau kamera langsung, status server / standby / melayani, alat XRF, **Uji kamera**, dan
-  **Pengaturan** (pasang dengan link, server, token, sumber tiap kamera, alat XRF). Terbuka otomatis
-  layar penuh setelah login desktop.
+  **Pengaturan** (masuk dengan akun petugas, atau pasang dengan link / token; sumber tiap kamera, alat XRF).
+  Terbuka otomatis sebagai jendela biasa setelah login desktop.
+- **Masuk dengan akun** (1.3+): edge mengikuti counter tablet pelanggan milik akun yang sama
+  (README utama 8, *Edge Linux*).
 - **Halaman status** untuk komputer lain di jaringan: `http://<ip-orange-pi>:8090` (status saja: tanpa
   pratinjau, tanpa pengaturan, tanpa token).
 
@@ -61,8 +63,8 @@ Bila Orange Pi memakai desktop, installer memasang aplikasi **Raja Emas Edge**:
 
 - **Menu aplikasi → Raja Emas Edge**, atau dari terminal: `rajaemas-edge gui`
   (`rajaemas-edge gui --kiosk` = layar penuh).
-- **Terbuka otomatis layar penuh** setelah login desktop. Supaya hanya di menu:
-  `RAJAEMAS_EDGE_AUTOSTART=0 sudo -E bash apps/agent/linux/install.sh`. Tutup jendela layar penuh: Alt+F4.
+- **Terbuka otomatis (jendela biasa)** setelah login desktop. Supaya hanya di menu:
+  `RAJAEMAS_EDGE_AUTOSTART=0 sudo -E bash apps/agent/linux/install.sh`. Layar penuh: `rajaemas-edge gui --kiosk` (tutup: Alt+F4).
 - Jendela aplikasi memakai Chromium (dipasang installer bila belum ada); aplikasinya sendiri tetap
   layanan `rajaemas-edge`, jadi kamera & XRF jalan terus walau jendela ditutup.
 

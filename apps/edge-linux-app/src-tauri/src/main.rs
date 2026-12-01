@@ -5,7 +5,8 @@
 // around those screens: no browser needed. It shows a start screen until the service answers.
 //
 //   rajaemas-edge-app            window
-//   rajaemas-edge-app --kiosk    full screen (used at login); close with Alt+F4
+//   rajaemas-edge-app --kiosk    full screen (only when asked: rajaemas-edge gui --kiosk); close with Alt+F4
+// At login the app opens as a normal window (not full screen).
 use tauri::Manager;
 
 fn main() {

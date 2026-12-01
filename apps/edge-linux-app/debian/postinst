@@ -26,7 +26,7 @@ gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 cat <<MSG
 
 Raja Emas Edge terpasang.
-  Aplikasi   : menu "Raja Emas Edge" (terbuka layar penuh saat login; matikan: sudo rajaemas-edge autostart off)
+  Aplikasi   : menu "Raja Emas Edge" (terbuka sebagai jendela biasa saat login; layar penuh: rajaemas-edge gui --kiosk; matikan: sudo rajaemas-edge autostart off)
   Pasangkan  : di aplikasi, Pengaturan -> tempel link dari https://<domain>/edge -> Pasang edge
   Status     : rajaemas-edge status   |   Log: rajaemas-edge logs
 MSG

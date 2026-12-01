@@ -96,10 +96,29 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
         <div class="actions" style="justify-content:flex-end;flex:1"><button class="ghost" id="backBtn">← Kembali</button></div>
       </div>
       <div class="msg err" id="setErr" hidden></div>
-      <div class="msg ok" id="unpairedNote" hidden>Edge ini belum dipasangkan ke counter. Cara tercepat: tempel link pemasangan di bawah.</div>
+      <div class="msg ok" id="unpairedNote" hidden>Edge ini belum tersambung. Masuk dengan akun petugas di bawah — edge langsung bekerja di counter tablet pelanggan akun itu.</div>
+
+      <div class="panel" id="accountPanel">
+        <h3>Masuk dengan akun petugas</h3>
+        <div id="accountOn" hidden>
+          <div class="msg ok" id="accountText" style="margin:8px 0"></div>
+          <div class="muted">Edge mengikuti counter tablet pelanggan milik akun ini. Saat tablet akun dipindah ke counter lain (pindai QR / login di tablet), edge ikut pindah otomatis.</div>
+          <div class="actions" style="margin-top:12px"><button class="danger" id="logoutBtn">Keluar dari akun</button></div>
+        </div>
+        <div id="accountOff">
+          <div class="muted">Pakai akun yang sama dengan aplikasi Raja Emas CS dan tablet pelanggan. Edge otomatis tersambung ke counter tablet pelanggan akun itu — tidak perlu link atau token counter.</div>
+          <label for="lgServer">Alamat server</label>
+          <input id="lgServer" placeholder="https://monitor-cs.rajaemas.cloud" inputmode="url" autocomplete="off">
+          <label for="lgUser">Username atau email</label>
+          <input id="lgUser" autocomplete="username" autocapitalize="off">
+          <label for="lgPin">PIN / password</label>
+          <input id="lgPin" type="password" autocomplete="current-password">
+          <div class="actions" style="margin-top:12px"><button class="gold-btn" id="loginBtn">Masuk</button></div>
+        </div>
+      </div>
 
       <div class="panel">
-        <h3>Pasang cepat dengan link</h3>
+        <h3>Cara lain: pasang ke satu counter dengan link</h3>
         <div class="muted">Di website: buka <b>/edge</b> (mis. monitor-cs.rajaemas.cloud/edge) → kartu counter → <b>Pasang edge</b> → <b>Salin link</b>, lalu tempel di sini (<code>rajaemas-edge://setup?…</code>). Kamera &amp; alat XRF bisa diatur dari panel itu setelah edge online.</div>
         <label for="link">Link pemasangan</label>
         <textarea id="link" placeholder="rajaemas-edge://setup?server=https://monitor-cs.rajaemas.cloud&token=…"></textarea>
@@ -188,9 +207,13 @@ function show(v) {
 function render() {
   const s = S;
   let h = '';
-  if (!s.paired) h += chip('Belum dipasangkan ke counter', 'bad');
+  if (!s.paired) h += chip('Belum masuk / belum dipasangkan', 'bad');
   else {
     h += chip(s.connected ? 'Server terhubung' : 'Server terputus', s.connected ? 'ok' : 'bad');
+    if (s.authError) h += chip(s.authError, 'bad');
+    if (s.account) h += chip('Akun: ' + s.account.nama, '');
+    if (s.assign && s.assign.counter) h += chip(s.assign.counter.nama + ' · ' + s.assign.counter.branch.replace(/^RAJA EMAS\s*-\s*/i, ''), 'ok');
+    else if (s.connected && s.assign && s.assign.reason) h += chip('Menunggu: akun belum memasang tablet pelanggan', 'bad');
     h += chip(s.active ? 'Melayani pelanggan' : s.testing ? 'Uji kamera · ' + mmss(s.testLeftSec) : 'Standby', s.active || s.testing ? 'gold' : '');
     if (s.xrf.mode !== 'off') h += chip(s.xrf.ok ? 'Alat XRF terhubung' + (s.xrf.lastReading != null ? ' · #' + s.xrf.lastReading : '') : 'Alat XRF: ' + s.xrf.state, s.xrf.ok ? 'ok' : 'bad');
   }
@@ -291,6 +314,12 @@ function camSelect(role, value, devices) {
 function fillForm() {
   if (!S || !S.settings) return;
   const c = S.settings;
+  const acc = S.settings && S.settings.account;
+  $('accountOn').hidden = !acc;
+  $('accountOff').hidden = !!acc;
+  if (acc) $('accountText').textContent = 'Masuk sebagai ' + acc.nama + ' (' + acc.username + ')' + (S.assign && S.assign.counter ? ' · ' + S.assign.counter.nama : '');
+  if (!$('lgServer').value) $('lgServer').value = (S.settings && S.settings.serverUrl) || 'https://monitor-cs.rajaemas.cloud';
+
   formLoaded = true;
   $('unpairedNote').hidden = S.paired;
   $('serverUrl').value = c.serverUrl;
@@ -364,6 +393,8 @@ async function submit(path, body, label) {
 $('linkBtn').onclick = () => submit('/api/setup-link', { link: $('link').value.replace(/^.*?(rajaemas-edge:\/\/[^'"\s]+).*$/s, '$1') }, 'Memasang & menjalankan ulang…');
 $('saveBtn').onclick = () => submit('/api/config', formBody(), 'Menyimpan & menjalankan ulang…');
 $('restartBtn').onclick = () => submit('/api/restart', {}, 'Menjalankan ulang…');
+$('loginBtn').onclick = () => submit('/api/login-account', { serverUrl: $('lgServer').value, username: $('lgUser').value, pin: $('lgPin').value }, 'Masuk & menjalankan ulang…');
+$('logoutBtn').onclick = () => confirm('Keluar dari akun? Edge berhenti mengirim kamera & data alat sampai masuk lagi.') && submit('/api/logout-account', {}, 'Keluar & menjalankan ulang…');
 $('settingsBtn').onclick = () => show('settings');
 $('backBtn').onclick = () => show('home');
 $('testBtn').onclick = async () => {

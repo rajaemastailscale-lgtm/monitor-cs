@@ -18,7 +18,7 @@ import { XrfPuller, DEFAULT_XRF_PATH } from './xrf.js';
 import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
@@ -103,7 +103,8 @@ function configFromForm(b, old) {
   const serverUrl = cleanUrl(b.serverUrl);
   if (!serverUrl) throw new Error('Alamat server wajib, mis. https://monitor-cs.rajaemas.cloud');
   const agentToken = String(b.agentToken ?? '').trim() || old.agentToken;
-  if (!agentToken) throw new Error('Token counter wajib (dari Pengaturan admin → Pasang tablet edge)');
+  if (!agentToken) throw new Error('Masuk dengan akun petugas, atau isi token counter (dari panel /edge → Pasang edge)');
+  const account = agentToken === old.agentToken ? (old.account ?? null) : null;
   const cameras = {};
   for (const r of ROLES) {
     const v = String(b.cameras?.[r] ?? '').trim();
@@ -123,6 +124,45 @@ function configFromForm(b, old) {
     scale: b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE),
     airScale: b.airScale ? cleanAirScale(b.airScale, old.airScale) : (old.airScale ?? DEFAULT_AIR_SCALE),
     statusPort: old.statusPort ?? 8090,
+    account,
+  };
+}
+
+/**
+ * Sign in with a staff account (username + PIN): the server gives this edge its own token (edl_…) and from
+ * then on routes it to the counter of the customer tablet paired to the same account.
+ */
+async function loginAccount(b, old) {
+  const serverUrl = cleanUrl(b.serverUrl) || old.serverUrl || 'https://monitor-cs.rajaemas.cloud';
+  if (!serverUrl) throw new Error('Alamat server tidak valid');
+  const username = String(b.username ?? '').trim();
+  const pin = String(b.pin ?? '');
+  if (!username || !pin) throw new Error('Isi username dan PIN akun petugas');
+  let r;
+  try {
+    r = await fetch(serverUrl + '/api/edge/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username, pin, host: os.hostname() }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) {
+    throw new Error(`Server tidak terjangkau (${serverUrl}): ${e.message}`);
+  }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Login gagal (HTTP ${r.status})`);
+  return {
+    cameras: { baki: '', timbangan: '', xrf: '' },
+    fps: 1,
+    width: 960,
+    xrf: { mode: 'off', host: '', path: DEFAULT_XRF_PATH },
+    scale: DEFAULT_SCALE,
+    airScale: DEFAULT_AIR_SCALE,
+    statusPort: 8090,
+    ...old,
+    serverUrl,
+    agentToken: data.token,
+    account: { nama: data.staff.nama, username: data.staff.username },
   };
 }
 
@@ -145,12 +185,15 @@ const log = {
 };
 
 // Not paired yet (fresh install): only the app window runs, showing the setup screen.
-const paired = fs.existsSync(configPath);
+const paired = fs.existsSync(configPath) && !!readConfig().agentToken;
 const cfg = paired ? readConfig() : { statusPort: 8090, cameras: {}, xrf: { mode: 'off' } };
-if (!paired) log.warn(`Edge belum dipasangkan ke counter (config tidak ada: ${configPath}). Buka aplikasi Raja Emas Edge atau jalankan: sudo rajaemas-edge setup '<link>'`);
+if (!paired) log.warn(`Edge belum masuk / belum dipasangkan (${configPath}). Buka aplikasi Raja Emas Edge → Pengaturan → Masuk dengan akun petugas, atau: sudo rajaemas-edge setup '<link>'`);
 
 let ws = null;
 let connected = false;
+// Signed-in edge: which account and counter the server routed us to (or why we are waiting).
+let assign = null;
+let authError = null;
 let active = false;
 let testUntil = 0;
 let previewUntil = 0;
@@ -221,7 +264,11 @@ function connect() {
     } catch {
       return;
     }
-    if (msg.type === 'active') setActive(!!msg.on);
+    if (msg.type === 'edge_assign') {
+      assign = { account: msg.account ?? null, counter: msg.counter ?? null, reason: msg.reason ?? null };
+      authError = null;
+      log.info(assign.counter ? `Counter: ${assign.counter.nama} · ${assign.counter.branch}${assign.account ? ` (akun ${assign.account.nama})` : ''}` : `Menunggu: ${assign.reason}`);
+    } else if (msg.type === 'active') setActive(!!msg.on);
     // Commands from the website panel /edge (admin only, checked by the server).
     else if (msg.type === 'edge_test') (msg.on ? (!active && startTest()) : stopTest(), reportStatus());
     else if (msg.type === 'edge_restart') restartSoon();
@@ -244,7 +291,9 @@ function connect() {
   });
   ws.on('close', (code) => {
     connected = false;
-    log.warn(`Koneksi server terputus (${code}), sambung ulang 3 detik`);
+    if (code === 4001) authError = cfg.account ? 'Login akun tidak berlaku lagi (akun nonaktif atau keluar dari perangkat lain). Masuk ulang di Pengaturan.' : 'Token counter tidak dikenali server.';
+    if (code === 4005) log.info('Tablet akun pindah counter — menyambung ulang ke counter baru');
+    else log.warn(`Koneksi server terputus (${code}), sambung ulang 3 detik`);
     setActive(false);
     setTimeout(connect, 3000);
   });
@@ -301,6 +350,9 @@ function statusJson() {
     server: cfg.serverUrl ?? null,
     paired,
     connected,
+    account: cfg.account ?? null,
+    assign,
+    authError,
     active,
     testing: testing(),
     testLeftSec: testing() ? Math.round((testUntil - Date.now()) / 1000) : 0,
@@ -331,6 +383,7 @@ function settingsJson() {
   return {
     serverUrl: c.serverUrl ?? 'https://monitor-cs.rajaemas.cloud',
     hasToken: !!c.agentToken,
+    account: c.account ?? null,
     tokenHint: c.agentToken ? `…${String(c.agentToken).slice(-4)}` : '',
     cameras: { baki: '', timbangan: '', xrf: '', ...(c.cameras ?? {}) },
     fps: c.fps ?? 1,
@@ -430,6 +483,20 @@ if (statusPort) {
           if (url.pathname === '/api/config') {
             const c = configFromForm(body, readConfig());
             writeConfig(c);
+            json(res, 200, { ok: true });
+            return restartSoon();
+          }
+          if (url.pathname === '/api/login-account') {
+            const c = await loginAccount(body, readConfig());
+            writeConfig(c);
+            json(res, 200, { ok: true, account: c.account });
+            return restartSoon();
+          }
+          if (url.pathname === '/api/logout-account') {
+            const old = readConfig();
+            if (old.agentToken && old.serverUrl)
+              await fetch(old.serverUrl + '/api/edge/logout', { method: 'POST', headers: { 'x-agent-token': old.agentToken }, signal: AbortSignal.timeout(8000) }).catch(() => {});
+            writeConfig({ ...old, agentToken: '', account: null });
             json(res, 200, { ok: true });
             return restartSoon();
           }

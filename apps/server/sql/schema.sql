@@ -417,3 +417,15 @@ CREATE TABLE IF NOT EXISTS tablet_pair_codes (
   expires_at timestamptz NOT NULL,
   used_at timestamptz
 );
+
+-- v20: edge dengan model login. Edge masuk sekali dengan akun petugas (username + PIN) dan mendapat
+-- token sendiri (awalan edl_). Setiap tersambung, server mengarahkan edge ke counter tablet pelanggan
+-- milik akun yang sama; saat tablet akun itu pindah counter, edge ikut pindah.
+CREATE TABLE IF NOT EXISTS edge_logins (
+  token text PRIMARY KEY,
+  staff_id uuid NOT NULL REFERENCES staff(id) ON DELETE CASCADE,
+  host text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS edge_logins_staff_idx ON edge_logins (staff_id);

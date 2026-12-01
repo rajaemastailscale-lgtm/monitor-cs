@@ -8,7 +8,7 @@ Paket **`.deb`** untuk Orange Pi (arm64) dan mini PC/laptop (amd64). Satu paket 
 | **Layanan edge** | `/opt/rajaemas-edge` + systemd `rajaemas-edge` | Kamera counter (Tapo RTSP / webcam USB) & alat XRF TrueX → server; kode yang sama dengan `apps/agent` |
 | **Node.js 22** | `/opt/rajaemas-edge/bin/node` | Runtime bawaan paket, jadi tidak bergantung pada versi nodejs distro |
 | Perintah | `/usr/bin/rajaemas-edge` | `status`, `logs`, `setup '<link>'`, `gui`, `restart`, `autostart on\|off`, `version` |
-| Lain-lain | udev, autostart | Akses USB alat XRF (ADB) tanpa root; aplikasi terbuka **layar penuh saat login** |
+| Lain-lain | udev, autostart | Akses USB alat XRF (ADB) tanpa root; aplikasi terbuka saat login sebagai **jendela biasa** |
 
 Dependensi paket: `ffmpeg`, `adb`, `curl`, dan pustaka WebKitGTK 4.1 (otomatis lewat `apt`).
 OS: Ubuntu 22.04+, Debian 12+, Armbian (bookworm / jammy) — arm64 atau amd64.
@@ -21,10 +21,20 @@ wget https://github.com/syuhadahanif13/monitor-cs/releases/latest/download/rajae
 
 Mini PC / laptop x86-64: ganti `arm64` dengan `amd64`.
 
-Setelah terpasang, buka **Raja Emas Edge** dari menu (atau login ulang: aplikasi terbuka layar
-penuh). Edge yang belum dipasangkan langsung menampilkan **Pengaturan**: tempel link dari
-**https://monitor-cs.rajaemas.cloud/edge → kartu counter → Pasang edge**, lalu **Pasang dari link**.
-Setelah online, kamera & alat XRF bisa diatur dari panel `/edge` di website.
+Setelah terpasang, buka **Raja Emas Edge** dari menu (atau login ulang: aplikasi terbuka sebagai
+**jendela biasa**, tidak layar penuh; layar penuh hanya bila diminta: `rajaemas-edge gui --kiosk`).
+Edge yang belum tersambung langsung menampilkan **Pengaturan**.
+
+**Masuk dengan akun (cara utama, edge 1.3+).** Di aplikasi Raja Emas Edge → **Pengaturan → Masuk dengan
+akun petugas**: alamat server, username, PIN — akun yang sama dengan aplikasi **Raja Emas CS** dan **tablet
+pelanggan**. Edge lalu otomatis bekerja di **counter tablet pelanggan milik akun itu**. Saat tablet akun
+dipindah (pindai QR / login di tablet), edge ikut pindah dalam ±3 detik tanpa diatur ulang. Selama akun belum
+memasang tablet, edge menunggu (chip *Menunggu: akun belum memasang tablet pelanggan*). **Keluar dari akun**
+menghentikan edge. Cara lama (link / token per counter) tetap bisa dipakai.
+
+Cara lain: tempel link dari **https://monitor-cs.rajaemas.cloud/edge → kartu counter → Pasang edge**, lalu
+**Pasang dari link** (edge terikat ke satu counter). Setelah online, kamera & alat XRF bisa diatur dari panel
+`/edge` di website.
 
 **Update:** pasang `.deb` versi baru dengan perintah yang sama. Pengaturan (`/etc/rajaemas-edge`)
 tetap. **Hapus:** `sudo apt remove raja-emas-edge` (pengaturan disimpan) atau `sudo apt purge

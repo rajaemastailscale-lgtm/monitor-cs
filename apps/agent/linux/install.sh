@@ -150,9 +150,9 @@ if [ "$has_desktop" = 1 ]; then
   fi
   if [ "${RAJAEMAS_EDGE_AUTOSTART:-1}" != 0 ]; then
     install -d /etc/xdg/autostart
-    sed -e 's#^Exec=.*#Exec=/usr/local/bin/rajaemas-edge-gui --kiosk#' -e 's#^Name=.*#Name=Raja Emas Edge (layar penuh)#' \
+    sed -e 's#^Exec=.*#Exec=/usr/local/bin/rajaemas-edge-gui#' \
       /usr/share/applications/rajaemas-edge.desktop > /etc/xdg/autostart/rajaemas-edge.desktop
-    echo "    aplikasi terbuka otomatis (layar penuh) setelah login desktop"
+    echo "    aplikasi terbuka otomatis (jendela biasa) setelah login desktop"
   else
     rm -f /etc/xdg/autostart/rajaemas-edge.desktop
   fi

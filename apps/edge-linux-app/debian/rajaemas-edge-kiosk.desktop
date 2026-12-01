@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Raja Emas Edge (layar penuh)
-Comment=Membuka aplikasi Raja Emas Edge layar penuh setelah login. Matikan: sudo rajaemas-edge autostart off
-Exec=/usr/bin/rajaemas-edge-app --kiosk
+Name=Raja Emas Edge
+Comment=Membuka aplikasi Raja Emas Edge (jendela biasa) setelah login. Matikan: sudo rajaemas-edge autostart off. Layar penuh: rajaemas-edge gui --kiosk
+Exec=/usr/bin/rajaemas-edge-app
 Icon=rajaemas-edge-app
 Terminal=false
 Hidden=false

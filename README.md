@@ -606,6 +606,18 @@ penting — harus tajam, tidak silau), **XRF** ke mesin/jendela sampel (`stream2
 
 ### Edge Linux (Orange Pi / mini PC / laptop)
 
+**Masuk dengan akun (cara utama, edge 1.3+).** Di aplikasi Raja Emas Edge → **Pengaturan → Masuk dengan
+akun petugas**: alamat server, username, PIN — akun yang sama dengan aplikasi **Raja Emas CS** dan **tablet
+pelanggan**. Edge lalu otomatis bekerja di **counter tablet pelanggan milik akun itu**. Saat tablet akun
+dipindah (pindai QR / login di tablet), edge ikut pindah dalam ±3 detik tanpa diatur ulang. Selama akun belum
+memasang tablet, edge menunggu (chip *Menunggu: akun belum memasang tablet pelanggan*). **Keluar dari akun**
+menghentikan edge. Cara lama (link / token per counter) tetap bisa dipakai.
+
+Server: `POST /api/edge/login {username, pin, host}` → token `edl_…` (tabel `edge_logins`); `POST /api/edge/logout`.
+Di WebSocket `/ws/agent` server mengirim `edge_assign {account, counter, reason}`; saat tablet akun dipasang ulang,
+koneksi edge akun itu ditutup (kode 4005) dan tersambung lagi ke counter baru. Aplikasi Linux terbuka sebagai
+jendela biasa saat login (sejak 1.3.0).
+
 Versi Linux dari tablet edge (`apps/agent`), fungsinya sama: kamera counter ke server saat ada
 transaksi (atau "Uji kamera"), **tarik hasil alat XRF TrueX lewat ADB** dan kirim ke server, plus
 halaman status di jaringan lokal. Panduan lengkap: [apps/agent/README.md](apps/agent/README.md).
