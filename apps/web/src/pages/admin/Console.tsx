@@ -35,7 +35,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
+import { CamPanel, CheckSlider, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { AcuanPicker, AirScalePanel } from './AirScale';
@@ -951,7 +951,7 @@ function ActiveTx({
         </div>
       )}
       {measuring && item && p && (
-        <div className="grid3 grid4">
+        <CheckSlider pageKey={`${item.id}:${phase}`} weighed={p?.berat != null && !live.weighing}>
           <div className="card">
             <header>
               Foto emas <small>Item {item.no}</small>
@@ -995,7 +995,7 @@ function ActiveTx({
               <XrfUpload item={item} phase={phase} run={run} live={live} />
             </div>
           </div>
-        </div>
+        </CheckSlider>
       )}
       {measuring && item && p && (
         <div style={{ marginTop: 16 }}>

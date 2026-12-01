@@ -431,3 +431,56 @@ export function RekeningBadge({ v }: { v?: BankValidasi | null }) {
     </span>
   );
 }
+
+/**
+ * The four check cards as one swipeable row, two cards per view: photo + scale first, then water
+ * scale + XRF. Once the weight is set the row slides to cards 3–4 by itself (and back to 1–2 for the
+ * next item); the customer / CS can always swipe or tap the dots. Used on the customer tablet and
+ * the CS console, so both show the same two cards at a time.
+ */
+export function CheckSlider({ pageKey, weighed, children }: { pageKey: string; weighed: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
+  const pages = 2;
+  // page i starts at card i*2 (cards 1–2, cards 3–4), measured from the layout so 1-card phones work too
+  const cardLeft = (el: HTMLDivElement, idx: number) => {
+    const c = el.children[idx] as HTMLElement | undefined;
+    const first = el.children[0] as HTMLElement | undefined;
+    return c && first ? c.offsetLeft - first.offsetLeft : 0;
+  };
+  const goTo = (i: number, smooth = true) => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTo({ left: cardLeft(el, i * 2), behavior: smooth ? 'smooth' : 'auto' });
+  };
+  // auto-slide only when the step changes (new item, or weight just set) — never fights a manual swipe
+  const target = weighed ? 1 : 0;
+  const last = useRef<{ key: string; target: number } | null>(null);
+  useEffect(() => {
+    const prev = last.current;
+    last.current = { key: pageKey, target };
+    if (prev && prev.key === pageKey && prev.target === target) return;
+    goTo(target, !!prev);
+  }, [pageKey, target]);
+  return (
+    <div className="check-slider-wrap">
+      <div
+        ref={ref}
+        className="grid3 grid4 check-slider"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          setPage(el.scrollLeft >= cardLeft(el, 2) - el.clientWidth / 2 ? 1 : 0);
+        }}
+      >
+        {children}
+      </div>
+      <div className="check-dots" role="tablist" aria-label="Kartu pemeriksaan">
+        {Array.from({ length: pages }).map((_, i) => (
+          <button key={i} type="button" role="tab" aria-selected={page === i} className={page === i ? 'on' : ''} onClick={() => goTo(i)}>
+            {i === 0 ? 'Foto & timbangan' : 'Timbangan air & XRF'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
