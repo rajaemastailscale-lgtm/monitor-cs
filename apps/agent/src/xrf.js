@@ -5,6 +5,7 @@
 //
 // Needs the `adb` program (Debian/Ubuntu/Armbian: apt install adb).
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +15,18 @@ import Database from 'better-sqlite3-multiple-ciphers';
 const run = promisify(execFile);
 const KEY = 'lanscientific_info_truex'; // from the TrueX app (libtruex-jni.so)
 export const DEFAULT_XRF_PATH = '/mnt/media_rw/extsd/TrueX';
+// Other places the TrueX folder can be, depending on the analyzer's Android version and SD card mount
+const XRF_PATH_GUESSES = [
+  '/mnt/media_rw/extsd/TrueX',
+  '/storage/extsd/TrueX',
+  '/mnt/extsd/TrueX',
+  '/storage/sdcard1/TrueX',
+  '/mnt/external_sd/TrueX',
+  '/storage/external_sd/TrueX',
+  '/sdcard/TrueX',
+  '/storage/emulated/0/TrueX',
+  '/mnt/sdcard/TrueX',
+];
 
 async function adb(args, timeout = 30_000) {
   const { stdout } = await run(process.env.ADB || 'adb', args, { timeout, maxBuffer: 64 * 1024 * 1024 });
@@ -194,18 +207,62 @@ export class XrfPuller {
     fs.writeFileSync(this.statePath, JSON.stringify(s, null, 2));
   }
 
+  /** Where the TrueX folder is on this analyzer (configured path first, then the usual SD/storage mounts). */
+  async resolveBase(serial) {
+    if (this.base) return this.base;
+    const first = this.xrf.path.replace(/\/$/, '');
+    const roots = [first, ...XRF_PATH_GUESSES.filter((p) => p !== first)];
+    const errors = [];
+    for (const base of roots) {
+      const out = await adb(['-s', serial, 'shell', `ls '${base}/basedata/sample.dat' 2>&1`]).catch((e) => String(e.stderr || e.message));
+      const line = out.trim().split('\n')[0] ?? '';
+      if (line && !/no such file|not found|permission denied|cannot|error/i.test(line)) {
+        if (base !== first) this.log.info(`[xrf] folder TrueX ditemukan di ${base}`);
+        return (this.base = base);
+      }
+      if (base === first) errors.push(line);
+    }
+    // ls may itself be blocked; the pull below then decides
+    this.lsError = errors[0] || null;
+    return first;
+  }
+
+  /** Size + time of the results DB on the analyzer, or null when this Android cannot tell (old toolbox). */
+  async remoteSig(serial, dbPath) {
+    const out = (await adb(['-s', serial, 'shell', `stat -c '%s %Y' '${dbPath}' 2>/dev/null`]).catch(() => '')).trim();
+    if (/^\d+ \d+$/.test(out)) return out;
+    const ls = (await adb(['-s', serial, 'shell', `ls -l '${dbPath}' 2>/dev/null`]).catch(() => '')).trim();
+    // toolbox/toybox "ls -l": perms owner group size date time name — size + date + time is enough
+    const m = /\s(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)/.exec(ls);
+    return m ? `${m[1]} ${m[2]} ${m[3]}` : null;
+  }
+
   async cycle() {
     const serial = await findDevice(this.xrf);
-    const base = this.xrf.path.replace(/\/$/, '');
+    const base = await this.resolveBase(serial);
     const dbPath = `${base}/basedata/sample.dat`;
-    const stat = (await adb(['-s', serial, 'shell', `stat -c '%s %Y' '${dbPath}' 2>/dev/null || echo missing`])).trim();
-    if (stat === 'missing' || !stat) throw new Error(`file hasil ukur tidak ditemukan di alat (${dbPath})`);
-    if (stat === this.lastStat) {
+    const sig = await this.remoteSig(serial, dbPath);
+    if (sig && sig === this.lastStat) {
       this.status = { ...this.status, ok: true, state: 'Terhubung' };
       return;
     }
     const local = path.join(this.tmp, 'sample.dat');
-    await adb(['-s', serial, 'pull', dbPath, local]);
+    try {
+      fs.rmSync(local, { force: true });
+      await adb(['-s', serial, 'pull', dbPath, local], 60_000);
+    } catch (e) {
+      this.base = null; // look again next time (SD card re-mounted, other analyzer)
+      const why = String(e.stderr || e.stdout || e.message || e).split('\n').map((l) => l.trim()).filter(Boolean).pop() ?? '';
+      if (/permission denied/i.test(why + (this.lsError ?? '')))
+        throw new Error(`alat XRF menolak akses ke file hasil ukur (${dbPath}) — izin baca kartu SD alat`);
+      throw new Error(`file hasil ukur tidak ditemukan di alat (${dbPath})${why ? ` — adb: ${why.slice(0, 120)}` : ''}`);
+    }
+    // this Android cannot report size/time: detect a new reading from the file content instead
+    const stat = sig ?? crypto.createHash('sha1').update(fs.readFileSync(local)).digest('hex');
+    if (stat === this.lastStat) {
+      this.status = { ...this.status, ok: true, state: 'Terhubung' };
+      return;
+    }
 
     const all = readDb(local, 0);
     const sn = all.at(-1)?.serialNumber ?? 'unknown';

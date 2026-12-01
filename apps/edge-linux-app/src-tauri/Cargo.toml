@@ -1,6 +1,6 @@
 [package]
 name = "rajaemas-edge-app"
-version = "1.5.0"
+version = "1.5.1"
 description = "Raja Emas Edge: kamera counter & alat XRF"
 edition = "2021"
 publish = false
