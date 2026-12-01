@@ -79,6 +79,13 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
       <div class="muted" id="scaleNote"></div>
       <details><summary class="muted" style="cursor:pointer">Uji timbangan: data mentah dari kabel</summary><div class="raw" id="scaleRaw">(belum ada data)</div></details>
     </div>
+    <div class="panel" id="airPanel" hidden>
+      <h3>Timbangan air (RS232)</h3>
+      <div class="muted" id="airState"></div>
+      <div class="weight" id="airValue">–</div>
+      <div class="muted" id="airNote"></div>
+      <details><summary class="muted" style="cursor:pointer">Uji timbangan air: data mentah dari kabel</summary><div class="raw" id="airRaw">(belum ada data)</div></details>
+    </div>
     <div class="panel" id="lcdPanel" hidden>
       <h3>Timbangan (layar dibaca kamera)</h3>
       <div class="muted" id="lcdState"></div>
@@ -160,6 +167,21 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
           <div><label for="scalePoll">Perintah minta berat (opsional)</label><input id="scalePoll" placeholder="kosong = timbangan kirim otomatis"></div>
         </div>
         <div class="muted" id="scaleHint" style="margin-top:6px">Samakan kecepatan & paritas dengan menu komunikasi di timbangan (umumnya 9600, 8N1). Data mentah tampil di layar utama → Uji timbangan.</div>
+
+        <label for="airMode">Timbangan air (density / uji kadar)</label>
+        <div class="row">
+          <select id="airMode">
+            <option value="off">Tidak dipakai (CS isi manual di konsol)</option>
+            <option value="rs232">Kabel data RS232 (USB-serial)</option>
+          </select>
+          <select id="airPort"></select>
+        </div>
+        <div class="row" id="airOpts">
+          <div><label for="airAlat">Alat</label><select id="airAlat"><option value="auto">Deteksi otomatis</option><option value="alfa-mirage">Alfa Mirage</option><option value="tws-153">Matsuhaku TWS-153</option></select></div>
+          <div><label for="airBaud">Kecepatan (baud)</label><select id="airBaud"></select></div>
+          <div><label for="airParity">Paritas</label><select id="airParity"><option value="none">Tidak ada (8N1)</option><option value="even">Genap (even)</option><option value="odd">Ganjil (odd)</option></select></div>
+        </div>
+        <div class="muted" id="airHint" style="margin-top:6px">Pakai adaptor USB-serial kedua (terpisah dari timbangan digital). Port otomatis = adaptor kedua yang terdeteksi. Hasil tiap pengukuran dikirim ke konsol; data mentah tampil di layar utama → Uji timbangan air.</div>
 
         <label for="xrfMode">Alat XRF TrueX</label>
         <div class="row">
@@ -264,6 +286,21 @@ function render() {
     $('scaleNote').textContent = !fresh ? 'Belum ada data dari timbangan' : sc.note || (sc.stable ? '● Stabil' : '● Bergerak…');
     $('scaleRaw').textContent = (sc.lines || []).join('\n') || '(belum ada data)';
   }
+  const ai = s.airScale || { mode: 'off' };
+  $('airPanel').hidden = !s.paired || ai.mode !== 'rs232';
+  if (ai.mode === 'rs232') {
+    $('airState').textContent = (ai.ok ? 'Terhubung' : ai.state) + (ai.port ? ' · ' + ai.port : '');
+    const L = ai.last;
+    $('airValue').textContent = !L ? '–' : L.kadar != null ? L.kadar.toLocaleString('id-ID') + ' %' : L.densitas != null ? L.densitas.toLocaleString('id-ID') + ' g/cm³' : '–';
+    $('airNote').textContent = !L
+      ? 'Belum ada hasil dari timbangan air — ukur di alat'
+      : 'Hasil terakhir ' + new Date(L.at).toLocaleTimeString('id-ID') +
+        (L.densitas != null ? ' · densitas ' + L.densitas.toLocaleString('id-ID') : '') +
+        (L.karat != null ? ' · ' + L.karat + 'K' : '') +
+        (L.beratUdara != null ? ' · udara ' + L.beratUdara + ' g' : '') +
+        (L.beratAir != null ? ' · air ' + L.beratAir + ' g' : '');
+    $('airRaw').textContent = (ai.lines || []).join('\n') || '(belum ada data)';
+  }
   const lc = s.lcd;
   $('lcdPanel').hidden = !s.paired || !lc;
   if (lc) {
@@ -360,6 +397,17 @@ function fillForm() {
   const scaleVis = () => { const on = $('scaleMode').value === 'rs232'; $('scalePort').hidden = !on; $('scaleOpts').hidden = !on; $('scaleHint').hidden = !on; };
   $('scaleMode').onchange = scaleVis;
   scaleVis();
+  const air = c.airScale || { mode: 'off', port: 'auto', baud: 9600, parity: 'none', alat: 'auto' };
+  const ports = c.serialPorts || [];
+  $('airMode').value = air.mode;
+  $('airPort').innerHTML = ['auto'].concat(ports).concat(air.port !== 'auto' && !ports.includes(air.port) ? [air.port] : [])
+    .map((p) => `<option value="${esc(p)}" ${p === air.port ? 'selected' : ''}>${p === 'auto' ? 'Port otomatis' + (ports[1] ? ' (' + ports[1] + ')' : ' (adaptor kedua belum ada)') : esc(p)}</option>`).join('');
+  $('airAlat').value = air.alat || 'auto';
+  $('airBaud').innerHTML = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => `<option value="${b}" ${b === Number(air.baud) ? 'selected' : ''}>${b}</option>`).join('');
+  $('airParity').value = air.parity || 'none';
+  const airVis = () => { const on = $('airMode').value === 'rs232'; $('airPort').hidden = !on; $('airOpts').hidden = !on; $('airHint').hidden = !on; };
+  $('airMode').onchange = airVis;
+  airVis();
   $('xrfMode').value = c.xrf.mode;
   $('xrfHost').value = c.xrf.host || '';
   $('xrfHost').hidden = c.xrf.mode !== 'wifi';
@@ -381,6 +429,7 @@ function formBody() {
     width: Number($('width').value),
     xrf: { mode: $('xrfMode').value, host: $('xrfHost').value.trim(), path: S.settings.xrf.path },
     scale: { mode: $('scaleMode').value, port: $('scalePort').value || 'auto', baud: Number($('scaleBaud').value), parity: $('scaleParity').value, poll: $('scalePoll').value.trim() },
+    airScale: { mode: $('airMode').value, port: $('airPort').value || 'auto', baud: Number($('airBaud').value), parity: $('airParity').value, alat: $('airAlat').value },
   };
 }
 

@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
@@ -117,6 +117,10 @@ function configFromForm(b, old) {
   const mode = ['usb', 'wifi', 'off'].includes(b.xrf?.mode) ? b.xrf.mode : 'off';
   const host = String(b.xrf?.host ?? '').trim();
   if (mode === 'wifi' && !host) throw new Error('Isi alamat IP alat XRF untuk mode Wi-Fi, mis. 192.168.1.50:5555');
+  const scale = b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE);
+  const airScale = b.airScale ? cleanAirScale(b.airScale, old.airScale) : (old.airScale ?? DEFAULT_AIR_SCALE);
+  if (scale.mode === 'rs232' && airScale.mode === 'rs232' && scale.port !== 'auto' && scale.port === airScale.port)
+    throw new Error(`Timbangan digital dan timbangan air tidak bisa memakai port yang sama (${scale.port}) — pakai dua adaptor USB-serial`);
   return {
     serverUrl,
     agentToken,
@@ -124,8 +128,8 @@ function configFromForm(b, old) {
     fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
     width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
     xrf: { mode, host, path: String(b.xrf?.path ?? '').trim() || old.xrf?.path || DEFAULT_XRF_PATH },
-    scale: b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE),
-    airScale: b.airScale ? cleanAirScale(b.airScale, old.airScale) : (old.airScale ?? DEFAULT_AIR_SCALE),
+    scale,
+    airScale,
     ...(old.scaleDecimals != null ? { scaleDecimals: old.scaleDecimals } : {}),
     statusPort: old.statusPort ?? 8090,
     account,
