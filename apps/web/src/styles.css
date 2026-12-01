@@ -1410,3 +1410,13 @@ body:has(.appnav) .grid3.grid4 { grid-auto-rows: 1fr; }
 body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: var(--s4); }
 @media (max-width: 1100px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 @media (max-width: 640px) { body:has(.appnav) .grid3.grid4 { grid-template-columns: 1fr !important; } }
+
+/* camera with a weight badge (scale card): the badge is a strip under the picture, never on top of
+   it, and the scale camera is shown whole (contain) so the LCD digits stay visible */
+.panel:has(> .overlay) { display: flex; flex-direction: column; align-items: stretch; place-items: stretch; }
+.panel:has(> .overlay) > img { position: relative; inset: auto; flex: 1 1 0; min-height: 0; height: auto; width: 100%; object-fit: contain; background: #000; }
+.panel:has(> .overlay) > .empty { flex: 1 1 0; display: grid; place-items: center; min-height: 0; padding: 8px; }
+.panel:has(> .overlay) > .overlay { position: static; inset: auto; flex: none; padding: 8px; display: flex; justify-content: center; }
+.panel:has(> .overlay) .badge { width: 100%; padding: 6px 12px; text-align: center; }
+.panel:has(> .overlay) .badge b { font-size: 24px; line-height: 30px; }
+.panel:has(> .overlay) .badge small { line-height: 14px; }
