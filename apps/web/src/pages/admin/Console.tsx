@@ -158,8 +158,7 @@ export default function Console() {
         }
         right={
           <>
-            <b>{me.staff.nama}</b>
-            <span className={`pill ${live.agentOnline ? 'ok' : 'bad'}`}>Kamera {live.agentOnline ? 'online' : 'offline'}</span>{' '}
+            <b>{me.staff.nama}</b>{' '}
             <AdminLinks role={me.staff.role} />
           </>
         }

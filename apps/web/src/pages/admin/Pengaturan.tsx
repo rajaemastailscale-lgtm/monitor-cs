@@ -79,6 +79,7 @@ const EDGE_CAMS = [
   { key: 'baki', label: 'Baki' },
   { key: 'timbangan', label: 'Timbangan' },
   { key: 'xrf', label: 'XRF' },
+  { key: 'air', label: 'Timbangan air' },
 ] as const;
 type EdgeCams = Record<(typeof EDGE_CAMS)[number]['key'], string>;
 
@@ -103,7 +104,7 @@ export default function Pengaturan() {
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
-  const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '' });
+  const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '', air: '' });
   const [edgeXrf, setEdgeXrf] = useState('usb');
   const [keys, setKeys] = useState<ApiKeyRow[]>([]);
   const [keyName, setKeyName] = useState('');

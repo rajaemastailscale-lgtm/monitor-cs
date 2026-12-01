@@ -1481,3 +1481,6 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .check-dots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
 .check-dots button { border: 1px solid var(--c-border, #dfe5ee); background: #fff; color: var(--c-text-2, #5e6b82); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
 .check-dots button.on { background: var(--c-primary, #78439d); border-color: var(--c-primary, #78439d); color: #fff; font-weight: 700; }
+
+/* water-scale camera picture: the device text sits under the picture (Console + tablet) */
+.air-caption { margin-top: 8px; font-size: 13px; color: var(--c-text-2, #5e6b82); line-height: 1.4; }

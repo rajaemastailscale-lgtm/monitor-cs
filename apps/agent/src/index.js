@@ -21,8 +21,9 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.3';
-const ROLES = ['baki', 'timbangan', 'xrf'];
+const VERSION = '1.5.4';
+// cameras: tray, scale, XRF device, water scale (density meter)
+const ROLES = ['baki', 'timbangan', 'xrf', 'air'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
 const statePath = process.env.RAJAEMAS_EDGE_STATE || path.join(path.dirname(configPath), 'state.json');
@@ -70,7 +71,7 @@ function configFromLink(link, old) {
   return {
     serverUrl: server,
     agentToken: q('token'),
-    cameras: { baki: cam('baki'), timbangan: cam('timbangan'), xrf: cam('xrf') },
+    cameras: { baki: cam('baki'), timbangan: cam('timbangan'), xrf: cam('xrf'), air: cam('air') },
     fps: Number(q('fps')) || old.fps || 1,
     width: Number(q('width')) || old.width || 960,
     xrf: xd
@@ -160,7 +161,7 @@ async function loginAccount(b, old) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `Login gagal (HTTP ${r.status})`);
   return {
-    cameras: { baki: '', timbangan: '', xrf: '' },
+    cameras: { baki: '', timbangan: '', xrf: '', air: '' },
     fps: 1,
     width: 960,
     xrf: { mode: 'off', host: '', path: DEFAULT_XRF_PATH },
@@ -432,7 +433,7 @@ function settingsJson() {
     hasToken: !!c.agentToken,
     account: c.account ?? null,
     tokenHint: c.agentToken ? `…${String(c.agentToken).slice(-4)}` : '',
-    cameras: { baki: '', timbangan: '', xrf: '', ...(c.cameras ?? {}) },
+    cameras: { baki: '', timbangan: '', xrf: '', air: '', ...(c.cameras ?? {}) },
     fps: c.fps ?? 1,
     width: c.width ?? 960,
     xrf: { mode: 'off', host: '', path: DEFAULT_XRF_PATH, ...(c.xrf ?? {}) },

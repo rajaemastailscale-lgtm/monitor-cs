@@ -299,7 +299,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'massa jenis'}</small>
             </header>
             <div className="body">
-              <AirReveal item={item} phase={phase} live={live.airLive} />
+              <AirReveal item={item} phase={phase} live={live.airLive} frame={live.frames.air} />
             </div>
           </div>
           <div className="card">

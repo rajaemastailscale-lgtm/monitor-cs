@@ -1301,6 +1301,9 @@ export async function routes(app: FastifyInstance) {
     const kadarAlat = src.kadar ?? null;
     const kadarVal = kadarAlat ?? kadarDariDensitas(densitas);
     if (kadarVal == null) throw bad('Isi berat di udara & di air, densitas, atau kadar Au %');
+    // Proof photo: the water-scale camera (edge camera "air") at this moment, when one is set up
+    const airFrame = latestFrame(it.counter_id, 'air', 15_000);
+    const foto = airFrame ? await saveFile('air', airFrame) : null;
     const air: AirReading & { deviceAt?: string } = {
       id: crypto.randomUUID(),
       beratUdara: src.beratUdara ?? null,
@@ -1313,6 +1316,7 @@ export async function routes(app: FastifyInstance) {
       alat: src.alat ?? null,
       at: new Date().toISOString(),
       ...(src.deviceAt ? { deviceAt: src.deviceAt } : {}),
+      ...(foto ? { foto } : {}),
     };
     await q(`UPDATE items SET ${col}_air = $1 WHERE id = $2`, [JSON.stringify([...list, air]), id]);
     await audit(it.tx_id, s.nama, 'item.air', { itemId: id, phase, no: list.length + 1, densitas: air.densitas, kadar: air.kadar, sumber: air.sumber, alat: air.alat });
@@ -1758,7 +1762,7 @@ export async function routes(app: FastifyInstance) {
     };
     const mode = ['usb', 'wifi', 'off'].includes(b.xrf?.mode) ? b.xrf.mode : 'off';
     const config = {
-      cameras: { baki: cam(b.cameras?.baki), timbangan: cam(b.cameras?.timbangan), xrf: cam(b.cameras?.xrf) },
+      cameras: { baki: cam(b.cameras?.baki), timbangan: cam(b.cameras?.timbangan), xrf: cam(b.cameras?.xrf), air: cam(b.cameras?.air) },
       fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
       width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
       xrf: { mode, host: String(b.xrf?.host ?? '').trim().slice(0, 100) },

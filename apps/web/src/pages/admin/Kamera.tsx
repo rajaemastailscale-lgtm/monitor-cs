@@ -9,6 +9,7 @@ const ROLES = [
   { key: 'baki', label: 'Baki (foto emas)' },
   { key: 'timbangan', label: 'Timbangan' },
   { key: 'xrf', label: 'Mesin XRF' },
+  { key: 'air', label: 'Timbangan air' },
 ] as const;
 type Role = (typeof ROLES)[number]['key'];
 type Mapping = Record<Role, string>; // deviceId or ''
@@ -28,11 +29,11 @@ export default function Kamera() {
   const [me, setMe] = useState<Me | null>(null);
   const [counterId, setCounterId] = useState(localStorage.getItem('re_counter') ?? '');
   const { devices, error } = useVideoDevices(true);
-  const [map, setMap] = useState<Mapping>({ baki: '', timbangan: '', xrf: '' });
+  const [map, setMap] = useState<Mapping>({ baki: '', timbangan: '', xrf: '', air: '' });
   const [connected, setConnected] = useState(false);
   const [active, setActive] = useState(false);
   const [sent, setSent] = useState<Record<string, number>>({});
-  const videos = useRef<Record<Role, HTMLVideoElement | null>>({ baki: null, timbangan: null, xrf: null });
+  const videos = useRef<Record<Role, HTMLVideoElement | null>>({ baki: null, timbangan: null, xrf: null, air: null });
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export default function Kamera() {
   useEffect(() => {
     if (!counterId) return;
     const saved = localStorage.getItem(`re_devcam_${counterId}`);
-    setMap(saved ? JSON.parse(saved) : { baki: '', timbangan: '', xrf: '' });
+    setMap({ baki: '', timbangan: '', xrf: '', air: '', ...(saved ? JSON.parse(saved) : {}) });
   }, [counterId]);
   const updateMap = (role: Role, deviceId: string) => {
     const next = { ...map, [role]: deviceId };

@@ -14,7 +14,7 @@ function phase(row: any, prefix: 'awal' | 'val', xrf: XrfPoint[]): PhaseData {
     foto: fileUrl(row[`${prefix}_foto`]),
     xrf,
     // water-scale readings: an array (older rows may hold a single object)
-    airs: ((v) => (Array.isArray(v) ? v : v ? [{ id: 'lama', ...v }] : []))(row[`${prefix}_air`]),
+    airs: ((v) => (Array.isArray(v) ? v : v ? [{ id: 'lama', ...v }] : []))(row[`${prefix}_air`]).map((a: any) => (a.foto ? { ...a, foto: fileUrl(a.foto) } : a)),
     acuan: row[`${prefix}_acuan`] ?? null,
   };
 }

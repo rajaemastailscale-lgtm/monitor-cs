@@ -119,6 +119,8 @@ export interface AirReading {
   at: string;
   /** RS232 only: when the device sent it (one device result is recorded once). */
   deviceAt?: string;
+  /** Proof photo from the water-scale camera at the moment CS recorded it (URL), if that camera is set. */
+  foto?: string | null;
 }
 /**
  * Which single measurement CS chose as the kadar for the price of one item in one phase:

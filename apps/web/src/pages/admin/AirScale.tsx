@@ -23,7 +23,11 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
     <div className="air-panel">
       {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
       <div className="panel air-display has-overlay">
-        <div className="empty">
+        {/* with a water-scale camera (edge camera "air"): its live picture; the device text goes under it */}
+        {live.frames.air ? (
+          <img src={live.frames.air} alt="Kamera timbangan air" />
+        ) : (
+          <div className="empty">
           {d ? (
             <>
               <span className="air-display-dev">
@@ -43,6 +47,7 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
             'Belum ada data dari timbangan air. Ukur di alat — hasilnya tampil di sini, atau isi manual.'
           )}
         </div>
+        )}
         <div className="overlay">
           <div className="badge">
             <small>{d ? (d.kadar != null ? '● KADAR ALAT' : '● DENSITAS') : 'TIMBANGAN AIR'}</small>
@@ -50,6 +55,14 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
           </div>
         </div>
       </div>
+      {live.frames.air && d && (
+        <div className="air-caption">
+          ● {ALAT[d.alat ?? 'auto'] ?? d.alat} · {fmtTime(d.at)}
+          {d.densitas != null && ` · densitas ${d.densitas.toLocaleString('id-ID')} g/cm³`}
+          {d.beratUdara != null && ` · udara ${gram(d.beratUdara)}`}
+          {d.beratAir != null && ` · air ${gram(d.beratAir)}`}
+        </div>
+      )}
       {d && airs.some((x) => x.deviceAt === d.at) && (
         <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>
           ✓ Hasil alat ini sudah dicatat sebagai #{airs.findIndex((x) => x.deviceAt === d.at) + 1}. Ukur ulang di alat untuk pengukuran berikutnya.

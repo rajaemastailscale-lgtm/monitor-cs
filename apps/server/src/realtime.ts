@@ -62,7 +62,7 @@ export function startXrfWatch() {
   xrfTimer.unref?.();
 }
 
-export type CamRole = 'baki' | 'timbangan' | 'xrf';
+export type CamRole = 'baki' | 'timbangan' | 'xrf' | 'air';
 type Kind = 'staff' | 'display';
 
 interface Room {
@@ -317,7 +317,7 @@ export function sendToAgent(counterId: string, msg: unknown): boolean {
 function onFrameMessage(counterId: string, raw: unknown) {
   const msg = parse(raw);
   if (!msg) return;
-  if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf'].includes(msg.cam) && typeof msg.data === 'string') {
+  if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf', 'air'].includes(msg.cam) && typeof msg.data === 'string') {
     const r = room(counterId);
     r.frames.set(msg.cam, { buf: Buffer.from(msg.data, 'base64'), at: Date.now() });
     broadcast(counterId, { type: 'frame', cam: msg.cam, data: msg.data, at: Date.now() });

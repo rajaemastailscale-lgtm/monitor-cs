@@ -9,6 +9,7 @@ const ROLES = [
   { key: 'baki', label: 'Baki' },
   { key: 'timbangan', label: 'Timbangan' },
   { key: 'xrf', label: 'XRF' },
+  { key: 'air', label: 'Timbangan air' },
 ] as const;
 type Role = (typeof ROLES)[number]['key'];
 
@@ -378,11 +379,13 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
     baki: kind(e.config.cameras.baki ?? ''),
     timbangan: kind(e.config.cameras.timbangan ?? ''),
     xrf: kind(e.config.cameras.xrf ?? ''),
+    air: kind(e.config.cameras.air ?? ''),
   });
   const [rtsp, setRtsp] = useState<Record<Role, string>>({
     baki: /^rtsp:/i.test(e.config.cameras.baki ?? '') ? e.config.cameras.baki : '',
     timbangan: /^rtsp:/i.test(e.config.cameras.timbangan ?? '') ? e.config.cameras.timbangan : '',
     xrf: /^rtsp:/i.test(e.config.cameras.xrf ?? '') ? e.config.cameras.xrf : '',
+    air: /^rtsp:/i.test(e.config.cameras.air ?? '') ? e.config.cameras.air : '',
   });
   const [fps, setFps] = useState(e.config.fps);
   const [width, setWidth] = useState(e.config.width);
