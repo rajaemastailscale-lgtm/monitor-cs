@@ -2,6 +2,7 @@ import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import './styles.css';
+import { startAutoUpdate } from './autoUpdate';
 
 // Installable on Android ("Instal aplikasi"): staff app starts at /admin, a customer tablet at its own link.
 {
@@ -11,6 +12,9 @@ import './styles.css';
   link.href = `/api/manifest.webmanifest?start=${encodeURIComponent(start)}`;
   document.head.appendChild(link);
 }
+
+// Reload by itself when a new version is deployed (apps stay open for days)
+startAutoUpdate();
 
 // Two sides, loaded separately so the customer tablet never downloads staff code.
 // Admin / petugas
