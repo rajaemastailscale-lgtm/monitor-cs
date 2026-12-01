@@ -1470,3 +1470,14 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .bank-check.bad { background: #fde8e7; color: #9b2c22; border: 1px solid #f2b8b2; }
 .bank-check.warn { background: #fff4dc; color: #8b6508; border: 1px solid #ecd08a; }
 .rek-badge { display: inline-block; font-size: 12px; white-space: normal; }
+
+/* Tablet pelanggan: check cards as one swipeable row, 2 cards per view */
+.display .grid3.grid4.check-slider { display: flex; gap: var(--s4, 16px); overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+.display .check-slider::-webkit-scrollbar { display: none; }
+.display .check-slider > .card { flex: 0 0 calc((100% - var(--s4, 16px)) / 2); min-width: 0; scroll-snap-align: start; }
+/* snap per pair (cards 1 and 3), so a swipe moves two cards */
+.display .check-slider > .card:nth-child(even) { scroll-snap-align: none; }
+@media (max-width: 640px) { .display .check-slider > .card { flex-basis: 100%; scroll-snap-align: start !important; } }
+.check-dots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.check-dots button { border: 1px solid var(--c-border, #dfe5ee); background: #fff; color: var(--c-text-2, #5e6b82); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.check-dots button.on { background: var(--c-primary, #78439d); border-color: var(--c-primary, #78439d); color: #fff; font-weight: 700; }
