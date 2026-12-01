@@ -66,7 +66,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | **Finance pusat** (`/finance`) | Pembayaran ke penjual semua cabang: daftar, unggah bukti transfer, batalkan status dibayar, rekap per petugas finance | Vite + React |
 | **Checker emas** (`/checker`) | Emas yang dibeli cabang per item + cetak label termal 58 mm | Vite + React |
 | **Laporan XRF & nota** (`/laporan/…`, `/nota/…`, `/dokumen/…`) | Dokumen publik yang dibuka dari QR atau tombol *Lihat* di tablet; tombol cetak/PDF (`?print=1` langsung membuka dialog cetak) | Vite + React |
-| **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan (AI) | Node.js, Fastify, PostgreSQL |
+| **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan cadangan (AI) | Node.js, Fastify, PostgreSQL |
 | **Edge** (per counter) | Mengambil gambar dari kamera dan mengirim ke server | Node.js + ffmpeg **atau** aplikasi Android (Kotlin) |
 
 ## 2. Peran & akses
@@ -147,7 +147,7 @@ flowchart LR
     AI["AI (Claude, lewat<br/>router kompatibel Anthropic)"]
     S --- DB
     S --- FS
-    S -. "baca layar timbangan<br/>& PDF tak dikenal" .-> AI
+    S -. "cadangan: layar timbangan<br/>& PDF tak dikenal" .-> AI
   end
   P["HP pelanggan"] -- "QR → /laporan, /nota" --> S
 ```
@@ -298,37 +298,55 @@ saat stabil, jadi CS bisa langsung **Tetapkan berat**. Setelah berat ditetapkan,
 itu tetap terlihat ("Timbangan sekarang: … · RS232") bila berbeda dari yang ditetapkan.
 
 **Tanpa data dari kabel** (kabel dicabut, timbangan tidak dalam mode kirim terus): angka RS232 hilang
-dari layar setelah ±3,5 detik, dan saat CS **Mulai menimbang** server membaca layar timbangan lewat
-kamera + AI (5.4). Foto bukti selalu gambar kamera timbangan, dan sumber berat dicatat `rs232`
+dari layar setelah ±3,5 detik, dan layar timbangan dibaca dari kamera oleh edge (atau AI sebagai
+cadangan, 5.4). Foto bukti selalu gambar kamera timbangan, dan sumber berat dicatat `rs232`
 (diperiksa terhadap angka yang benar-benar dikirim kabel), `kamera`, atau `manual`.
 
 **Mode kirim terus:** angka hanya bergerak real-time bila timbangan mengirim data terus-menerus. Di menu
 komunikasi timbangan (sering *COM*/*Prt*/*rS232*) pilih mode *CONT*/*Continuous*, bukan *KEY*/*Print*
 atau *Stb*. Bila tidak ada mode kontinu, isi **Perintah minta berat** di pengaturan edge.
 
-### 5.4 Timbangan (tanpa port data → kamera)
+### 5.4 Timbangan (tanpa port data → kamera, dibaca di edge)
 
 Dirancang untuk timbangan emas analitik (resolusi **0,001 g**, LCD 7-segmen, kotak kaca pelindung
-angin) dengan kamera **di samping** timbangan, sehingga layar terlihat miring.
+angin) dengan kamera **di samping** timbangan, sehingga layar terlihat miring. Sejak edge **1.4.0**
+layar dibaca **di edge Linux dengan pengolahan citra khusus** (`apps/agent/src/lcdreader.js`, tanpa AI):
+±30 ms per gambar di laptop (perkiraan 150–200 ms di Orange Pi), 4 gambar/detik, jadi angka di konsol
+dan tablet ikut berubah hampir seketika (uji: angka baru tampil ±0,1–0,5 detik setelah layar berubah,
+"● Stabil" ±0,5 detik kemudian). Sebelumnya server meminta AI membaca setiap gambar (beberapa detik per
+gambar).
 
-0. Sekali per counter: di konsol, kartu Timbangan → **▣ Atur area layar timbangan**, seret kotak di
-   sekeliling angka LCD. Server mengirim frame utuh **dan** potongan layar yang diperbesar (≤ 2,5×)
-   ke AI. Bila kamera atau timbangan digeser, atur ulang. Tanpa area, frame utuh yang dibaca.
-1. CS menekan **Mulai menimbang**. Jika `AI_API_KEY` diisi, server mengambil gambar terbaru dari
-   kamera timbangan setiap ±1,2 detik dan meminta AI membaca angka di layar sebagai JSON
-   (angka, satuan, tanda minus). Satuan selain gram (ct, oz, pcs) atau angka minus **tidak
-   dipakai**, dan konsol menampilkan alasannya. Layar selalu menampilkan `SCALE_DECIMALS` (default 3)
-   angka di belakang titik; titik desimal yang terlewat dikembalikan ke tempatnya.
-2. Angka dianggap **stabil** jika 3 bacaan berturut-turut berselisih ≤ 0,002 g (digit terakhir
-   timbangan 0,001 g wajar bergetar). Konsol dan tablet menampilkan "● Menimbang…" lalu "● Stabil".
-3. CS menekan **Tetapkan berat** (angka bisa dikoreksi manual). Server **menyimpan frame yang
-   menghasilkan angka itu** sebagai foto bukti (angka di foto = angka tercatat), mencatat sumber
-   (`kamera` atau `manual`), dan menulis ke `audit_log`. Tanpa API key, CS mengetik angka dan foto
-   terbaru tetap disimpan.
+0. Sekali per counter: di konsol, kartu Timbangan → **▣ Atur area layar timbangan**, seret kotak **pas**
+   di sekeliling semua angka LCD (sisakan sedikit ruang, jangan sampai angka terpotong). Server langsung
+   mengirim area ini ke edge (`scale_roi`), juga setiap kali edge tersambung. Bila kamera atau timbangan
+   digeser, atur ulang. Tanpa area, edge tidak membaca layar dan AI di server yang membaca (bila ada).
+1. Edge (kamera timbangan menyala saat ada transaksi / pratinjau / uji kamera) memotong area itu, lalu:
+   ambang adaptif (tahan silau dari kotak kaca; angka gelap di LCD maupun angka terang di layar LED),
+   membuang bingkai/bayangan, **meluruskan kemiringan** baris dan kemiringan angka akibat kamera di
+   samping, mencari baris angka terbesar, lalu membaca 7 segmen tiap angka, titik desimal dan tanda minus.
+   Angka minus dan angka yang tidak yakin **tidak dipakai** (konsol menampilkan alasannya). Layar selalu
+   menampilkan `scaleDecimals` (default 3) angka di belakang titik.
+2. Pengaman: angka hilang (jarak antar-digit tidak teratur, tinta digit yang menempel ke bingkai), angka
+   terlalu kecil di kamera (lebar digit < 11 px — dekatkan/luruskan kamera), atau keyakinan rendah →
+   "tidak terbaca", **bukan** angka yang salah. Uji 216 gambar sintetis (2 sudut × 12 angka × 9 gangguan:
+   blur, JPEG kualitas 25, resolusi 640/480, gelap, silau, noise, layar LED): 0 salah baca di kondisi
+   normal; yang gagal berstatus "tidak terbaca". Satu kasus ekstrem (blur berat + sudut sangat miring +
+   angka menempel bingkai) masih salah → diperiksa AI (poin 4).
+3. Angka dianggap **stabil** jika 3 bacaan berturut-turut berselisih ≤ 0,002 g. Edge mengirimnya sebagai
+   `scale_device` dengan `source: 'kamera'`; konsol & tablet menampilkan "● Berubah… · kamera" lalu
+   "● Stabil · kamera", juga di luar mode menimbang.
+4. **AI hanya cadangan** (bila `AI_API_KEY` diisi): (a) edge belum mengirim angka atau tidak bisa membaca
+   layar → server membaca gambar dengan AI seperti dulu (±1,2 detik sekali); (b) saat angka kamera stabil,
+   AI membaca gambar yang sama **sekali** di latar belakang. Angka tetap tampil seketika; hanya bila AI
+   jelas membaca angka lain, status stabil ditahan dengan catatan "Periksa layar: kamera membaca …, AI
+   membaca …".
+5. CS menekan **Tetapkan berat** (angka bisa dikoreksi manual). Server **menyimpan gambar kamera
+   timbangan saat angka itu** sebagai foto bukti, mencatat sumber (`kamera`, `rs232` atau `manual`),
+   dan menulis ke `audit_log`. Mode menimbang berhenti otomatis setelah 5 menit.
 
-Uji (Opus 5.5, 12 foto sintetis LCD 0,001 g dari samping, sudut sedang & tajam): pembaca lama 0/12
-(dibulatkan 2 desimal, titik desimal terlewat), pembaca baru 12/12 dua kali berturut-turut.
-4. Mode menimbang berhenti otomatis setelah 5 menit.
+Status pembaca tampil di aplikasi edge (panel **Timbangan (layar dibaca kamera)**) dan di `/edge`
+(**Layar timbangan (dibaca di edge)**: angka terakhir, ms per gambar, atau "area belum diatur").
+Edge lama (< 1.4) tetap jalan: server memakai AI seperti sebelumnya.
 
 ### 5.4b Timbangan air (Alfa Mirage / Matsuhaku TWS-153)
 

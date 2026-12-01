@@ -163,23 +163,58 @@ export function frameForReading(counterId: string, value: number): Buffer | null
   return f && f.value === value ? f.buf : null;
 }
 
-// ---------- Timbangan RS232 (edge Linux) ----------
-// A weight from the scale's data cable is exact: while weighing it replaces the camera reading.
-// No RS232 weight for DEVICE_FRESH_MS → the camera (AI) reading takes over again.
+// ---------- Weight from the edge (Linux edge) ----------
+// RS232: the scale's data cable, exact. "kamera": the edge reads the LCD in the scale camera itself
+// (7-segment image processing, no AI, a few frames per second), so the screens follow the display
+// in real time. Either one replaces the AI camera reading here while it keeps coming.
+// The AI (when configured) is only the fallback: no edge weight for DEVICE_FRESH_MS, or the edge
+// cannot read the display (value null) → the AI tick below reads the frames again.
 const DEVICE_FRESH_MS = 3000;
 const deviceFresh = (counterId: string) => {
   const d = room(counterId).deviceScale;
-  return !!d && Date.now() - d.at < DEVICE_FRESH_MS;
+  return !!d && Date.now() - d.at < DEVICE_FRESH_MS && (d.source === 'rs232' || d.value != null);
 };
+
+/**
+ * Safety check of the edge's camera reading: once per stable value, the AI reads the same frame in the
+ * background. The weight is already on the screens; only when the AI clearly reads another number is
+ * it held back (not stable) with a note, so CS looks at the display before setting the weight.
+ */
+const aiCheck = new Map<string, { value: number; ai: number | null | 'pending' }>();
+async function checkWithAi(counterId: string, value: number, frame: Buffer) {
+  aiCheck.set(counterId, { value, ai: 'pending' });
+  const roi = (await one<{ scale_roi: ScaleRoi | null }>('SELECT scale_roi FROM counters WHERE id = $1', [counterId]).catch(() => null))?.scale_roi ?? null;
+  const read = await readScaleFrame(frame, env.aiModelScale, roi);
+  const cur = aiCheck.get(counterId);
+  if (!cur || cur.value !== value) return;
+  cur.ai = read.value;
+  if (read.value != null && Math.abs(read.value - value) > STABLE_TOLERANCE + 1e-9) {
+    console.warn(`[scale] kamera edge membaca ${value}, AI membaca ${read.value} — ditahan`);
+    applyDeviceScale(counterId);
+  }
+}
 
 function applyDeviceScale(counterId: string) {
   const r = room(counterId);
   const d = r.deviceScale;
   if (!r.weighing || !d) return;
+  // The edge could not read the display: the AI reading (if any) carries on, unless the AI is off.
+  if (d.source === 'kamera' && d.value == null && client) return;
   // Proof photo = the scale camera at the moment of this reading (the display shows the same weight).
   const frame = latestFrame(counterId, 'timbangan', 5000);
   if (d.value != null && frame) readingFrames.set(counterId, { value: d.value, buf: frame });
-  setScale(counterId, { value: d.value, stable: d.stable && d.value != null && d.value > 0, at: new Date(d.at).toISOString(), note: d.value == null ? d.note : null, source: 'rs232' });
+  let stable = d.stable && d.value != null && d.value > 0;
+  let note = d.value == null ? d.note : null;
+  if (d.source === 'kamera' && stable && d.value != null && client) {
+    const c = aiCheck.get(counterId);
+    if (!c || c.value !== d.value) {
+      if (frame) void checkWithAi(counterId, d.value, frame);
+    } else if (typeof c.ai === 'number' && Math.abs(c.ai - d.value) > STABLE_TOLERANCE + 1e-9) {
+      stable = false;
+      note = `Periksa layar: kamera membaca ${d.value}, AI membaca ${c.ai}`;
+    }
+  }
+  setScale(counterId, { value: d.value, stable, at: new Date(d.at).toISOString(), note, source: d.source });
 }
 onDeviceScale(applyDeviceScale);
 
@@ -189,7 +224,7 @@ export function startWeighing(counterId: string) {
   r.weighing = true;
   setScale(counterId, { value: null, stable: false, at: new Date().toISOString() });
   if (deviceFresh(counterId)) applyDeviceScale(counterId);
-  if (!client) return; // manual mode: UI shows live camera + input box (RS232 weights still arrive)
+  if (!client) return; // no AI: edge weights (RS232 / edge LCD reading) still arrive, else CS types the weight
 
   const recent: (number | null)[] = [];
   let lastFrameAt = 0;
@@ -204,7 +239,7 @@ export function startWeighing(counterId: string) {
   const tick = async () => {
     if (busy) return;
     if (Date.now() - startedAt > 5 * 60_000) return stopWeighing(counterId);
-    if (deviceFresh(counterId)) return; // RS232 weights are coming in: no camera reading needed
+    if (deviceFresh(counterId)) return; // the edge sends weights (RS232 or its own LCD reading): no AI needed
     const f = r.frames.get('timbangan');
     if (!f || f.at === lastFrameAt) return;
     busy = true;
@@ -255,7 +290,7 @@ export function startWeighing(counterId: string) {
         } else verified = value; // agrees, or verifier unavailable -> keep the reading, check once only
       }
       if (value != null) readingFrames.set(counterId, { value, buf: frame });
-      if (deviceFresh(counterId)) return; // an RS232 weight arrived while the camera was being read
+      if (deviceFresh(counterId)) return; // an edge weight arrived while the AI was reading
       setScale(counterId, { value, stable, at: new Date().toISOString(), note: value == null ? (read.note ?? null) : null, source: 'kamera' });
     } finally {
       busy = false;

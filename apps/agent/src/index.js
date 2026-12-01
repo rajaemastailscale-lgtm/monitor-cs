@@ -2,6 +2,8 @@
 //  - streams the counter cameras (Tapo RTSP, USB webcam) to the server while a transaction is
 //    active, or during "Uji kamera";
 //  - pulls the TrueX XRF analyzer results over ADB and sends them to the server;
+//  - reads the gold scale: RS232 cable, or the scale LCD in the "timbangan" camera (7-segment image
+//    processing here on the edge, no AI — the weight reaches the screens in real time);
 //  - serves the app's own window (GUI, http://localhost:8090): camera preview, status, settings —
 //    opened as the "Raja Emas Edge" desktop app (`rajaemas-edge gui`). Other computers on the
 //    network only see the status (no previews, no settings, no token).
@@ -17,8 +19,9 @@ import { Camera, ffmpegPath } from './camera.js';
 import { XrfPuller, DEFAULT_XRF_PATH } from './xrf.js';
 import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
+import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const ROLES = ['baki', 'timbangan', 'xrf'];
 const argi = process.argv.indexOf('--config');
 const configPath = path.resolve(argi > 0 ? process.argv[argi + 1] : process.env.RAJAEMAS_EDGE_CONFIG || 'config.json');
@@ -123,6 +126,7 @@ function configFromForm(b, old) {
     xrf: { mode, host, path: String(b.xrf?.path ?? '').trim() || old.xrf?.path || DEFAULT_XRF_PATH },
     scale: b.scale ? cleanScale(b.scale, old.scale) : (old.scale ?? DEFAULT_SCALE),
     airScale: b.airScale ? cleanAirScale(b.airScale, old.airScale) : (old.airScale ?? DEFAULT_AIR_SCALE),
+    ...(old.scaleDecimals != null ? { scaleDecimals: old.scaleDecimals } : {}),
     statusPort: old.statusPort ?? 8090,
     account,
   };
@@ -200,10 +204,18 @@ let previewUntil = 0;
 const lastSent = {};
 const latest = {}; // role → { buf, at } — the newest frame, for the app's preview
 
+// Scale camera without RS232: the edge reads the LCD itself (lcdreader.js), so that camera runs at
+// LCD_FPS; the frames still go to the server at the configured rate (bandwidth stays the same).
+const LCD_FPS = 4;
+const readLcdOnEdge = paired && !!cfg.cameras?.timbangan && cfg.scale?.mode !== 'rs232';
+const sendEveryMs = 1000 / Math.min(5, Math.max(0.2, Number(cfg.fps) || 1)) - 40;
+
 function onFrame(role, buf) {
   latest[role] = { buf, at: Date.now() };
   // Only to the server while serving a customer or testing; a local preview never leaves this box.
   if (!(active || testing())) return;
+  if (role === 'timbangan' && readLcdOnEdge) setImmediate(() => lcd.frame(buf));
+  if (lastSent[role] && Date.now() - lastSent[role] < sendEveryMs) return;
   // Drop frames instead of queueing when the branch uplink is slow.
   if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2_000_000) {
     ws.send(JSON.stringify({ type: 'frame', cam: role, data: buf.toString('base64') }));
@@ -214,7 +226,15 @@ function onFrame(role, buf) {
 const cameras = paired
   ? Object.entries(cfg.cameras ?? {})
       .filter(([, url]) => url)
-      .map(([role, url]) => new Camera(role, url, { fps: cfg.fps ?? 1, width: cfg.width ?? 960, log, onFrame: (b) => onFrame(role, b) }))
+      .map(
+        ([role, url]) =>
+          new Camera(role, url, {
+            fps: role === 'timbangan' && cfg.scale?.mode !== 'rs232' ? Math.max(cfg.fps ?? 1, LCD_FPS) : (cfg.fps ?? 1),
+            width: cfg.width ?? 960,
+            log,
+            onFrame: (b) => onFrame(role, b),
+          }),
+      )
   : [];
 
 const testing = () => testUntil > Date.now();
@@ -269,6 +289,11 @@ function connect() {
       authError = null;
       log.info(assign.counter ? `Counter: ${assign.counter.nama} · ${assign.counter.branch}${assign.account ? ` (akun ${assign.account.nama})` : ''}` : `Menunggu: ${assign.reason}`);
     } else if (msg.type === 'active') setActive(!!msg.on);
+    // LCD area of the scale camera, set in the console (sent on connect and whenever it changes)
+    else if (msg.type === 'scale_roi') {
+      lcd.setRoi(msg.roi);
+      if (readLcdOnEdge) log.info(msg.roi ? 'Area layar timbangan diterima — layar dibaca di edge' : 'Area layar timbangan belum diatur di Console');
+    }
     // Commands from the website panel /edge (admin only, checked by the server).
     else if (msg.type === 'edge_test') (msg.on ? (!active && startTest()) : stopTest(), reportStatus());
     else if (msg.type === 'edge_restart') restartSoon();
@@ -302,19 +327,20 @@ function connect() {
 
 const xrf = new XrfPuller(cfg, { log, statePath });
 
-// Timbangan RS232: every weight goes to the server (it prefers these over the camera reading).
+// Scale weights go to the server, which prefers them over its AI camera reading.
 let lastScaleSent = { key: '', at: 0 };
-const scale = new ScaleReader(cfg.scale, {
-  log,
-  onReading: (r) => {
-    const key = `${r.value}|${r.stable}|${r.note}`;
-    const now = Date.now();
-    if (key === lastScaleSent.key && now - lastScaleSent.at < 1000) return; // unchanged: at most 1/s
-    if (now - lastScaleSent.at < 200) return; // fast scales (10+ lines/s): at most 5/s
-    lastScaleSent = { key, at: now };
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'scale_device', reading: r }));
-  },
-});
+function sendScale(r) {
+  const key = `${r.value}|${r.stable}|${r.note}`;
+  const now = Date.now();
+  if (key === lastScaleSent.key && now - lastScaleSent.at < 1000) return; // unchanged: at most 1/s
+  if (now - lastScaleSent.at < 200) return; // fast scales (10+ lines/s): at most 5/s
+  lastScaleSent = { key, at: now };
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'scale_device', reading: r }));
+}
+// Timbangan RS232 (exact)
+const scale = new ScaleReader(cfg.scale, { log, onReading: (r) => sendScale({ ...r, source: 'rs232' }) });
+// …or the scale LCD read from the camera on this edge
+const lcd = new LcdReader({ decimals: Number(cfg.scaleDecimals ?? 3), log, onReading: (r) => sendScale(r) });
 
 // Timbangan air (Alfa Mirage / Matsuhaku TWS-153): each finished measurement goes to the server.
 const airScale = new AirScaleReader(cfg.airScale, {
@@ -363,6 +389,17 @@ function statusJson() {
     })),
     xrf: { mode: xrf.xrf.mode, ...xrf.status },
     scale: scale.status,
+    lcd: readLcdOnEdge
+      ? {
+          roi: !!lcd.roi,
+          value: lcd.last?.value ?? null,
+          text: lcd.last?.text ?? null,
+          stable: !!lcd.last?.stable,
+          note: lcd.last?.value == null ? (lcd.last?.note ?? null) : null,
+          ms: lcd.ms || null,
+          secAgo: lcd.last ? Math.round((Date.now() - lcd.last.at) / 1000) : null,
+        }
+      : null,
     airScale: airScale.status,
     host: os.hostname(),
     version: VERSION,
@@ -516,7 +553,7 @@ if (statusPort) {
 
 if (paired) {
   log.info(`Raja Emas Edge ${VERSION} · kamera: ${cameras.map((c) => c.role).join(', ') || '(tidak ada)'} · ffmpeg: ${ffmpegPath}`);
-  log.info(`Alat XRF: ${xrf.xrf.mode} · timbangan: ${scale.cfg.mode === 'rs232' ? `RS232 ${scale.cfg.port} ${scale.cfg.baud} bps` : 'kamera'}`);
+  log.info(`Alat XRF: ${xrf.xrf.mode} · timbangan: ${scale.cfg.mode === 'rs232' ? `RS232 ${scale.cfg.port} ${scale.cfg.baud} bps` : readLcdOnEdge ? `layar dibaca di edge (${LCD_FPS} fps)` : 'kamera (server)'}`);
   connect();
   xrf.start();
   scale.start();

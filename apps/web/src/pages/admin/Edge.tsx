@@ -27,6 +27,8 @@ interface EdgeStatus {
   videoDevices: string[];
   serialPorts?: string[];
   scale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; stable: boolean; note: string | null; at: string | null; lines: string[] };
+  /** Edge ≥ 1.4: the scale LCD read from the camera on the edge (no AI). */
+  lcd?: { roi: boolean; value: number | null; text: string | null; stable: boolean; note: string | null; ms: number | null; secAgo: number | null } | null;
   airScale?: { mode: string; ok: boolean; state: string; port: string | null; value: number | null; at: string | null; lines: string[] };
   /** Tablet edge Android: sumber "tablet" = kamera belakang tablet. */
   tabletCamera?: boolean;
@@ -212,6 +214,23 @@ function EdgeCard({ c, run }: { c: EdgeCounter; run: (fn: () => Promise<unknown>
                 </span>
               )}
             </div>
+            {e.lcd && (
+              <div className="edge-xrf">
+                <b>Layar timbangan (dibaca di edge)</b>{' '}
+                {!e.lcd.roi ? (
+                  <span className="bad">area layar belum diatur — atur di Console</span>
+                ) : (
+                  <span className={e.lcd.value != null ? 'ok' : 'muted'}>
+                    {e.lcd.secAgo == null || e.lcd.secAgo > 5
+                      ? 'menunggu kamera timbangan (menyala saat transaksi / uji kamera)'
+                      : e.lcd.value != null
+                        ? `${e.lcd.text ?? e.lcd.value} g${e.lcd.stable ? ' (stabil)' : ''}`
+                        : (e.lcd.note ?? 'tidak terbaca')}
+                    {e.lcd.ms ? ` · ${e.lcd.ms} ms/gambar` : ''}
+                  </span>
+                )}
+              </div>
+            )}
             {e.scale && e.scale.mode === 'rs232' && (
               <div className="edge-xrf">
                 <b>Timbangan RS232</b>{' '}
@@ -437,7 +456,7 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
           <label className="grow">
             <span className="f">Timbangan</span>
             <select className="in" value={scale.mode} onChange={(ev) => setScale({ ...scale, mode: ev.target.value })}>
-              <option value="off">Dibaca dari kamera</option>
+              <option value="off">Layar dibaca kamera (di edge)</option>
               <option value="rs232">Kabel data RS232</option>
             </select>
           </label>

@@ -895,14 +895,14 @@ function ActiveTx({
           <div className="card">
             <header>
               Timbangan digital{' '}
-              <small>{live.scaleLive ? 'kabel data RS232 · kamera cadangan' : scaleOcr ? 'dibaca dari kamera' : 'input manual + foto bukti'}</small>
+              <small>{live.scaleLive ? (live.scaleLive.source === 'kamera' ? 'layar dibaca langsung di edge' : 'kabel data RS232 · kamera cadangan') : scaleOcr ? 'dibaca dari kamera' : 'input manual + foto bukti'}</small>
             </header>
             <div className="body">
               <CamPanel src={live.frames.timbangan} empty="Kamera timbangan belum mengirim gambar">
                 <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} />
               </CamPanel>
               <WeighControls item={item} phase={phase} counterId={counterId} live={live} run={run} />
-              {scaleOcr && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
+              {(scaleOcr || !!live.frames.timbangan) && <ScaleRoiEditor counterId={counterId} frame={live.frames.timbangan} initial={scaleRoi} />}
             </div>
           </div>
 
@@ -1843,8 +1843,8 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
           ) : (
             <>
               <p className="muted" style={{ fontSize: 13, margin: '0 0 6px' }}>
-                Seret kotak mengelilingi <b>angka di layar LCD</b> (sisakan sedikit ruang). Kamera boleh di samping; area ini dipotong dan
-                diperbesar sebelum dibaca.
+                Seret kotak mengelilingi <b>semua angka di layar LCD</b> — pas di layar, sisakan sedikit ruang dan jangan sampai angka
+                terpotong. Kamera boleh di samping; edge membaca area ini beberapa kali per detik.
               </p>
               <div
                 ref={box}

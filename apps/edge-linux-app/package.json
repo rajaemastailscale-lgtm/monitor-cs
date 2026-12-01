@@ -1,6 +1,6 @@
 {
   "name": "@rajaemas/edge-linux-app",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Raja Emas Edge untuk Linux/Orange Pi: jendela aplikasi native (Tauri) + layanan kamera & alat XRF, dipaketkan sebagai .deb",
   "scripts": {

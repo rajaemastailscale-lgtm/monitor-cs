@@ -49,7 +49,7 @@ import {
 import { loadTx, loadTxMany } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview } from './realtime.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
@@ -570,6 +570,7 @@ export async function routes(app: FastifyInstance) {
     }
     await q('UPDATE counters SET scale_roi = $1 WHERE id = $2', [roi && JSON.stringify(roi), cid]);
     await audit(null, s.nama, 'counter.scale_roi', { counterId: cid, roi });
+    void sendScaleRoi(cid).catch(() => {}); // the edge reads the LCD itself: new area applies at once
     return { ok: true, roi };
   });
 

@@ -78,8 +78,9 @@ interface Room {
   /** Last status reported by the edge app (Linux edge ≥ 1.1), for the /edge panel. */
   edgeStatus: Record<string, unknown> | null;
   edgeAt: number;
-  /** Last weight from the scale's RS232 cable (edge Linux), preferred over the camera reading. */
-  deviceScale: { value: number | null; stable: boolean; note: string | null; at: number } | null;
+  /** Last weight from the edge (Linux edge): the scale's RS232 cable, or the edge's own reading of the
+   *  scale LCD in the camera (no AI). Preferred over the server's AI camera reading. */
+  deviceScale: { value: number | null; stable: boolean; note: string | null; at: number; source: 'rs232' | 'kamera' } | null;
   /** Last measurement from the water scale (density meter) on the edge. */
   deviceAir: DeviceAir | null;
 }
@@ -142,12 +143,21 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
 }
 
+/** The scale LCD area (counter scale_roi) to the edge, which reads the display itself. */
+export async function sendScaleRoi(counterId: string) {
+  const r = room(counterId);
+  if (!r.agent) return;
+  const c = await one<{ scale_roi: unknown }>('SELECT scale_roi FROM counters WHERE id = $1', [counterId]);
+  if (r.agent) send(r.agent, { type: 'scale_roi', roi: c?.scale_roi ?? null });
+}
+
 export function joinAgent(counterId: string, ws: WebSocket) {
   const r = room(counterId);
   r.agent?.close(4000, 'replaced');
   r.agent = ws;
   broadcast(counterId, { type: 'agent', online: true });
   void publishTx(counterId);
+  void sendScaleRoi(counterId).catch(() => {});
 
   r.edgeStatus = null;
   ws.on('message', (raw) => {
@@ -183,6 +193,7 @@ export function joinAgent(counterId: string, ws: WebSocket) {
         stable: !!msg.reading.stable,
         note: typeof msg.reading.note === 'string' ? msg.reading.note.slice(0, 120) : null,
         at: Date.now(),
+        source: msg.reading.source === 'kamera' ? 'kamera' : 'rs232',
       };
       deviceScaleHook?.(counterId);
       // Live weight on the scale camera frame (console + customer tablet), weighing or not.
@@ -222,11 +233,11 @@ function parse(raw: unknown): any {
   }
 }
 
-/** The RS232 weight as a ScaleReading for the screens (null = no fresh weight from the cable). */
+/** The edge weight as a ScaleReading for the screens (null = no fresh weight from the edge). */
 function deviceScaleReading(r: Room): ScaleReading | null {
   const d = r.deviceScale;
   if (!d || Date.now() - d.at > 3000) return null;
-  return { value: d.value, stable: d.stable && d.value != null && d.value > 0, at: new Date(d.at).toISOString(), note: d.value == null ? d.note : null, source: 'rs232' };
+  return { value: d.value, stable: d.stable && d.value != null && d.value > 0, at: new Date(d.at).toISOString(), note: d.value == null ? d.note : null, source: d.source };
 }
 
 let deviceScaleHook: ((counterId: string) => void) | null = null;

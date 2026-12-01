@@ -298,6 +298,9 @@ export function CamPanel({ src, empty, children }: { src?: string; empty: string
  * cable, or the camera read by AI when the cable sends nothing); otherwise the live RS232 weight
  * whenever the cable sends one. The source is always labelled.
  */
+/** Where a weight comes from, for the badge: the scale's data cable or the camera on the scale's display. */
+const srcLabel = (r: ScaleReading) => (r.source === 'kamera' ? 'kamera' : 'RS232');
+
 export function ScaleBadge({
   p,
   scale,
@@ -307,7 +310,7 @@ export function ScaleBadge({
   p: Item['awal'] | null;
   scale: ScaleReading | null;
   weighing: boolean;
-  /** Live RS232 weight (CounterLive.scaleLive). */
+  /** Live weight from the edge: RS232 cable or the edge's own LCD reading (CounterLive.scaleLive). */
   live?: ScaleReading | null;
 }) {
   if (p?.berat != null && !weighing)
@@ -315,13 +318,13 @@ export function ScaleBadge({
       <div className="badge">
         <small>✓ BERAT DITETAPKAN</small>
         <b>{gram(p.berat)}</b>
-        {live?.value != null && live.value !== p.berat && <small style={{ display: 'block', opacity: 0.8 }}>Timbangan sekarang: {gram(live.value)} · RS232</small>}
+        {live?.value != null && live.value !== p.berat && <small style={{ display: 'block', opacity: 0.8 }}>Timbangan sekarang: {gram(live.value)} · {srcLabel(live)}</small>}
       </div>
     );
   if (!weighing && live)
     return (
       <div className="badge">
-        <small>{live.value == null ? '● TIMBANGAN' : live.stable ? '● STABIL' : '● BERUBAH…'} · RS232</small>
+        <small>{live.value == null ? '● TIMBANGAN' : live.stable ? '● STABIL' : '● BERUBAH…'} · {srcLabel(live)}</small>
         <b>{live.value != null ? gram(live.value) : '–'}</b>
         {live.value == null && live.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{live.note}</small>}
       </div>
@@ -331,10 +334,10 @@ export function ScaleBadge({
       <div className="badge">
         <small>
           {scale?.stable ? '● STABIL' : '● MENIMBANG…'}
-          {scale?.source === 'rs232' ? ' · RS232' : scale?.source === 'kamera' ? ' · kamera' : ''}
+          {scale?.source ? ` · ${srcLabel(scale)}` : ''}
         </small>
         <b>{scale?.value != null ? gram(scale.value) : '–'}</b>
-        {scale?.value == null && scale?.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{scale.note}</small>}
+        {scale?.note && <small style={{ display: 'block', color: '#ffb4a8' }}>{scale.note}</small>}
       </div>
     );
   return (

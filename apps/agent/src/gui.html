@@ -79,6 +79,12 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
       <div class="muted" id="scaleNote"></div>
       <details><summary class="muted" style="cursor:pointer">Uji timbangan: data mentah dari kabel</summary><div class="raw" id="scaleRaw">(belum ada data)</div></details>
     </div>
+    <div class="panel" id="lcdPanel" hidden>
+      <h3>Timbangan (layar dibaca kamera)</h3>
+      <div class="muted" id="lcdState"></div>
+      <div class="weight" id="lcdValue">–</div>
+      <div class="muted" id="lcdNote"></div>
+    </div>
     <div class="panel" id="xrfPanel" hidden>
       <h3>Alat XRF TrueX</h3>
       <div class="muted" id="xrfText"></div>
@@ -143,7 +149,7 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
         <label for="scaleMode">Timbangan</label>
         <div class="row">
           <select id="scaleMode">
-            <option value="off">Dibaca dari kamera</option>
+            <option value="off">Layar dibaca kamera (di edge, tanpa AI)</option>
             <option value="rs232">Kabel data RS232 (USB-serial)</option>
           </select>
           <select id="scalePort"></select>
@@ -257,6 +263,16 @@ function render() {
     $('scaleValue').textContent = fresh && sc.value != null ? sc.value.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' g' : '–';
     $('scaleNote').textContent = !fresh ? 'Belum ada data dari timbangan' : sc.note || (sc.stable ? '● Stabil' : '● Bergerak…');
     $('scaleRaw').textContent = (sc.lines || []).join('\n') || '(belum ada data)';
+  }
+  const lc = s.lcd;
+  $('lcdPanel').hidden = !s.paired || !lc;
+  if (lc) {
+    $('lcdState').textContent = !lc.roi
+      ? 'Area layar belum diatur — atur di Console (Pengaturan counter → Area layar timbangan)'
+      : 'Dibaca di perangkat ini, tanpa AI' + (lc.ms ? ` · ${lc.ms} ms per gambar` : '');
+    const fresh = lc.secAgo != null && lc.secAgo < 5;
+    $('lcdValue').textContent = fresh && lc.value != null ? lc.value.toLocaleString('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' g' : '–';
+    $('lcdNote').textContent = !lc.roi ? '' : !fresh ? 'Kamera timbangan menyala saat ada transaksi / uji kamera' : lc.note || (lc.stable ? '● Stabil' : '● Bergerak…');
   }
   $('xrfPanel').hidden = !s.paired || s.xrf.mode === 'off';
   $('xrfText').textContent = s.xrf.mode === 'off' ? '' : (s.xrf.ok ? 'Terhubung' : s.xrf.state) + (s.xrf.lastReading != null ? ` · pembacaan terakhir #${s.xrf.lastReading}` : '') + (s.xrf.sent ? ` · ${s.xrf.sent} terkirim sejak aplikasi menyala` : '') + (s.xrf.mode === 'usb' ? ' (kabel USB)' : ` (Wi-Fi ${s.xrf.host || ''})`);
