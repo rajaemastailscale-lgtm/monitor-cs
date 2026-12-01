@@ -27,9 +27,12 @@ export const maskSecret = (t) => String(t).replace(/(rtsp:\/\/[^:/@\s]+):[^@\s]*
 const V4L2_STEPS = [
   ['-input_format', 'mjpeg', '-video_size', '1280x720'],
   ['-input_format', 'mjpeg', '-video_size', '640x480'],
+  ['-input_format', 'mjpeg', '-video_size', '320x240'],
   [],
 ];
-const V4L2_LABEL = ['MJPEG 1280x720', 'MJPEG 640x480', 'bawaan webcam'];
+const V4L2_LABEL = ['MJPEG 1280x720', 'MJPEG 640x480', 'MJPEG 320x240', 'bawaan webcam'];
+/** Last step that still uses MJPEG: a USB bandwidth error never goes below it to the uncompressed default. */
+const V4L2_LAST_MJPEG = 2;
 
 const SOI = Buffer.from([0xff, 0xd8]);
 const EOI = Buffer.from([0xff, 0xd9]);
@@ -74,7 +77,9 @@ export class Camera {
       : u.startsWith('v4l2:')
         ? // MJPEG keeps USB bandwidth and CPU low: 1280x720, then 640x480 (several webcams on one USB 2.0
           // bus run out of bandwidth), and only a webcam without MJPEG gets its own default format
-          ['-f', 'v4l2', ...V4L2_STEPS[Math.min(this.v4l2Step ?? 0, V4L2_STEPS.length - 1)], '-i', u.slice(5)]
+          // -framerate: a UVC webcam reserves USB bandwidth for its frame rate (30 fps by default) although
+          // the edge needs 1–4 pictures a second; asking for 5 lets several webcams share one USB 2.0 bus
+          ['-f', 'v4l2', '-framerate', String(Math.max(5, Math.ceil(this.fps))), ...V4L2_STEPS[Math.min(this.v4l2Step ?? 0, V4L2_STEPS.length - 1)], '-i', u.slice(5)]
         : u.startsWith('avf:')
           ? ['-f', 'avfoundation', '-framerate', '30', '-i', u.slice(4)]
           : ['-rtsp_transport', 'tcp', '-timeout', '5000000', '-i', u];
@@ -110,12 +115,12 @@ export class Camera {
     p.on('exit', (code) => {
       if (this.proc === p) this.proc = null;
       // No picture at all from this try, and not a missing / wrong / forbidden device: step down the format
-      // (1280x720 MJPEG → 640x480 MJPEG → the webcam's own format). USB bandwidth errors stop at 640x480
-      // MJPEG — the uncompressed default needs far more bandwidth.
+      // (MJPEG 1280x720 → 640x480 → 320x240 → the webcam's own format). USB bandwidth errors stop at the
+      // last MJPEG step — the uncompressed default needs far more bandwidth.
       const step = this.v4l2Step ?? 0;
       const deviceProblem = /Inappropriate ioctl|Permission denied|No such file|No such device/i.test(errText);
       const bandwidth = /No space left on device/i.test(errText);
-      if (u.startsWith('v4l2:') && this.lastFrameAt < (this.startedAt ?? 0) && !deviceProblem && step < (bandwidth ? 1 : V4L2_STEPS.length - 1)) {
+      if (u.startsWith('v4l2:') && this.lastFrameAt < (this.startedAt ?? 0) && !deviceProblem && step < (bandwidth ? V4L2_LAST_MJPEG : V4L2_STEPS.length - 1)) {
         this.v4l2Step = step + 1;
         this.log.warn(`[cam ${this.role}] webcam: format ${V4L2_LABEL[step]} gagal — dicoba ${V4L2_LABEL[step + 1]}`);
       }
