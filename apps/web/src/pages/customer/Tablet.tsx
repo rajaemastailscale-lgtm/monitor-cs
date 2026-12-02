@@ -481,7 +481,7 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
           </ol>
         </div>
       </div>
-      <div className="card grow">
+      <div className="card grow sign-sticky">
         <header>
           Lengkapi & tanda tangani <small>ketuk pilihan Anda</small>
         </header>

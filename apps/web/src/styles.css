@@ -1773,3 +1773,17 @@ body.has-appnav .hs-row.sel { background: var(--c-primary-container); box-shadow
 /* table cells sit in a card that clips: let the table scroll sideways instead of cutting columns */
 .fin-table-wrap { overflow-x: auto; }
 td .rek-badge { white-space: nowrap; }
+
+/* Long letters (many items): the panel with the choices and the signature stays in view while the
+   customer scrolls through the letter; it scrolls inside itself if it is taller than the screen. */
+@media (min-width: 901px) {
+  .display .sign-sticky {
+    position: sticky; top: calc(var(--topbar-h, 72px) + 28px);
+    max-height: calc(100dvh - var(--topbar-h, 72px) - 48px); overflow-y: auto; overscroll-behavior: contain;
+  }
+}
+
+/* Document tiles (Kartu QR): an even grid, also with 20+ XRF reports */
+.display .doc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--s4); }
+.display .doc-tile { width: auto; min-width: 0; }
+.display .doc-tile b { white-space: normal; text-align: center; }
