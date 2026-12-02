@@ -1704,7 +1704,10 @@ function DoneTx({
           {tx.status === 'menunggu_validasi' && (
             <p style={{ marginTop: 0 }}>
               <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-                <span className="dot" style={{ background: 'var(--gold)' }} /> Menunggu validasi <b>Head Store</b>.
+                <span className="dot" style={{ background: 'var(--gold)' }} />
+                <span>
+                  Menunggu validasi <b>Head Store</b>.
+                </span>
               </span>{' '}
               Pelanggan sudah menandatangani surat persetujuan. Setelah Head Store memvalidasi, transaksi {tx.bank ? <>naik ke <b>Finance</b> untuk ditransfer</> : <>kembali ke sini untuk penyerahan uang tunai</>}.
             </p>
@@ -1712,7 +1715,10 @@ function DoneTx({
           {tx.status === 'menunggu_pembayaran' && tx.bank && role === 'cs' && (
             <p style={{ marginTop: 0 }}>
               <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-                <span className="dot" style={{ background: 'var(--gold)' }} /> ✓ Divalidasi Head Store{tx.headStore?.by ? ` (${tx.headStore.by})` : ''} · diteruskan ke <b>Finance pusat</b>.
+                <span className="dot" style={{ background: 'var(--gold)' }} />
+                <span>
+                  ✓ Divalidasi Head Store{tx.headStore?.by ? ` (${tx.headStore.by})` : ''} · diteruskan ke <b>Finance pusat</b>.
+                </span>
               </span>{' '}
               Tablet pelanggan menampilkan bahwa dana sedang dikirim dan notifikasi menyusul lewat WhatsApp. Pelanggan boleh meninggalkan counter.
             </p>

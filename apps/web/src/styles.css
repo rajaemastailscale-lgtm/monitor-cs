@@ -1646,3 +1646,115 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .display .doc-tile { width: auto; min-width: 150px; border-color: var(--c-border); }
 .display .doc-tile b { white-space: nowrap; }
 .display .doc-tile .btn { margin-top: auto; }
+
+/* =====================================================================
+   Halaman petugas (Konsol, Riwayat, Kamera, Head Store, Finance, Checker,
+   Edge, Pengaturan, Login) memakai warna & bahasa desain tablet pelanggan
+   (revisi Figma Des 2026): latar polos #f6f4f8, app bar & menu bawah ungu
+   gelap solid, kartu putih datar, ungu #604587 tanpa gradasi, kartu total
+   putih berbingkai emas. Struktur & fitur tidak berubah.
+   ===================================================================== */
+html.has-appnav, body.has-appnav, .idle {
+  --maroon: #392c4b;
+  --c-page: #f6f4f8;
+  --c-surface: #ffffff;
+  --c-surface-low: #faf9fc;
+  --c-container: #f0edf4;
+  --c-border: #e3ddeb;
+  --c-border-strong: #a39aae;
+  --c-primary: #604587;
+  --c-primary-dark: #392c4b;
+  --c-primary-container: #eee8f4;
+  --c-text: #2d2635;
+  --c-text-2: #61596c;
+  --c-accent: #604587;
+  --c-gold-border: #a7882f;
+  --c-success: #16764c;
+  --c-success-soft: #e9f8f1;
+  --g-primary: #604587;
+  --c-surface-glass: #ffffff;
+  --shadow-glass: 0 12px 32px -4px rgba(57, 44, 75, .06);
+  --shadow-card: 0 12px 32px -4px rgba(57, 44, 75, .06);
+  --ink: var(--c-text); --muted: var(--c-text-2); --line: var(--c-border);
+  --md-on-surface: var(--c-text); --md-on-surface-variant: var(--c-text-2);
+  --md-secondary-container: var(--c-primary-container); --md-on-secondary-container: var(--c-accent);
+  --ios-tint: var(--c-primary);
+  background: var(--c-page);
+  color: var(--c-text);
+}
+
+/* app bar & floating menu: solid dark purple, no glass */
+body.has-appnav .topbar, nav.appnav.appnav {
+  background: var(--c-primary-dark); border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 6px 12px rgba(57, 44, 75, .06);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+body.has-appnav .topbar::before { display: none; }
+body.has-appnav .topbar .step-pill { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .16); box-shadow: none; }
+nav.appnav.appnav { box-shadow: 0 12px 32px -4px rgba(57, 44, 75, .3); }
+nav.appnav.appnav .appnav-item { color: rgba(255, 255, 255, .78); }
+nav.appnav.appnav .appnav-item.active { background: var(--c-primary); color: #fff; box-shadow: 0 6px 8px rgba(0, 0, 0, .12); }
+
+/* text */
+body.has-appnav h1, body.has-appnav h2 { color: var(--c-text); }
+body.has-appnav .muted { color: var(--c-text-2); }
+body.has-appnav .eyebrow { color: var(--c-accent); }
+body.has-appnav a { color: var(--c-accent); }
+
+/* cards, step bar, price bar, finance tiles: white, flat, soft shadow */
+body.has-appnav .card, body.has-appnav .stepbar, body.has-appnav .infobar, body.has-appnav .fin-stat {
+  background: var(--c-surface); border: 0; border-radius: var(--r-xl); box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+body.has-appnav .fin-stat.on { box-shadow: var(--shadow-card), 0 0 0 2px var(--c-primary); }
+body.has-appnav .card > header { color: var(--c-text); }
+body.has-appnav .stepbar span.now { background: var(--c-primary); color: #fff; }
+body.has-appnav .panel { background: var(--c-primary-dark); }
+
+/* buttons: flat purple pills; secondary = outline */
+body.has-appnav .btn:not(.ghost):not(.danger):not(:disabled),
+body.has-appnav .btn.gold:not(:disabled) { background: var(--c-primary); color: #fff; box-shadow: 0 6px 8px rgba(57, 44, 75, .06); filter: none; }
+body.has-appnav .btn:not(.ghost):not(.danger):not(:disabled):hover { background: #563d79; }
+body.has-appnav .btn.ghost { background: transparent; border: 1px solid var(--c-border-strong); color: var(--c-accent); }
+body.has-appnav .btn.danger { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-error, #be3550); }
+body.has-appnav .btn:disabled { background: var(--c-container); color: var(--c-border-strong); box-shadow: none; }
+body.has-appnav .chip { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text); }
+body.has-appnav .chip.on { background: var(--c-primary-container); border-color: var(--c-primary); color: var(--c-accent); }
+body.has-appnav input.in, body.has-appnav select.in, body.has-appnav textarea.in { background-color: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); }
+
+/* money card: white with a gold frame, amount in purple */
+body.has-appnav .total-card {
+  background: var(--c-surface); color: var(--c-text-2);
+  border: 1px solid var(--c-gold-border); border-radius: var(--r-xl);
+  box-shadow: 0 12px 16px rgba(57, 44, 75, .06);
+}
+body.has-appnav .total-card .eyebrow { color: var(--c-text-2); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 1.2px; }
+body.has-appnav .total-card .big { color: var(--c-accent); }
+body.has-appnav .total-card b, body.has-appnav .total-card strong { color: var(--c-text); }
+body.has-appnav .total-card > div:not(.eyebrow):not(.big) { color: var(--c-text-2); }
+
+/* tables, pills, price class */
+body.has-appnav table.items th { background: var(--c-container); color: var(--c-text-2); }
+body.has-appnav table.items td { border-bottom-color: var(--c-border); }
+body.has-appnav .karat { background: var(--c-primary); color: #fff; border-radius: var(--r-sm); }
+body.has-appnav .pill.ok { background: var(--c-success-soft); color: var(--c-success); }
+body.has-appnav .pill.wait { background: var(--c-container); color: var(--c-text-2); }
+body.has-appnav .check-dots button { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text); }
+body.has-appnav .check-dots button.on { background: var(--c-primary-container); border-color: var(--c-primary-container); color: var(--c-accent); font-weight: 600; }
+body.has-appnav .fin-person.on { border-color: var(--c-primary); background: var(--c-primary-container); }
+body.has-appnav .hs-row.sel { background: var(--c-primary-container); box-shadow: inset 3px 0 0 var(--c-primary); }
+
+/* login & waiting screens: the app-bar purple */
+.idle { background: #392c4b; color: #fff; }
+.idle .card { color: var(--c-text); border: 0; box-shadow: 0 12px 32px -4px rgba(0, 0, 0, .25); }
+.idle input.in { background-color: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.idle .btn:not(.ghost):not(.danger):not(:disabled) { background: var(--c-primary); color: #fff; }
+.idle .btn { border-radius: 999px; }
+.idle .card h1, .idle .card h2, .display .idle .card h2 { color: var(--c-text); }
+.idle .card .muted, .idle .card label.f { color: var(--c-text-2); }
+
+/* cards side by side in a grid / row always start on the same line: the "space between stacked
+   cards" margin applies to vertical stacks only */
+.stats > .card, .settings > .card, .grid3 > .card, .edge-grid > .card, .edge-cams > .card, .hs-grid > .card,
+.hs-grid > div > .card:first-child, .fin-stats > *, .row > .card, .row > .total-card, .finish-grid > .card, .welcome > .card { margin-top: 0 !important; }
+.stats, .settings, .edge-grid { align-items: stretch; }
