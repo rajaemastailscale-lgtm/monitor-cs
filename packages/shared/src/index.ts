@@ -185,6 +185,8 @@ export interface Item {
   validasi: PhaseData;
   reportCode: string;
   reportUrl: string | null;
+  /** Unique stock code for the checker label, e.g. PST-261201-0007 (null until the checker page assigned it). */
+  kodeBarang?: string | null;
 }
 
 /** One LM Raja Emas product from the sell-price sheet (SKU LMB-01 … LMB-1000). Harga = per keping. */

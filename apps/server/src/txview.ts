@@ -93,6 +93,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
       kondisi: r.kondisi,
       reportCode: r.report_code,
       reportUrl: `/laporan/${reportSlug(r.id)}`,
+      kodeBarang: r.kode_barang ?? null,
       awal: phase(r, 'awal', pts('awal')),
       validasi: phase(r, 'val', pts('validasi')),
     };

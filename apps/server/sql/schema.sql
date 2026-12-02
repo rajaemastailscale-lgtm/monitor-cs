@@ -434,3 +434,15 @@ CREATE INDEX IF NOT EXISTS edge_logins_staff_idx ON edge_logins (staff_id);
 -- the key SIM-<number> / PASPOR-<number>; id_jenis says which document it is.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS id_jenis text NOT NULL DEFAULT 'ktp';
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS kewarganegaraan text;
+
+-- v22: kode barang — kode unik per item emas yang dibeli cabang, untuk checker (label & stok), mis.
+-- PST-261201-0007 = cabang PST, transaksi 1 Des 2026, urutan ke-7 hari itu. Dibuat saat item pertama kali
+-- tampil di halaman Checker; nomor urut per cabang per hari transaksi (kode_barang_seq).
+ALTER TABLE items ADD COLUMN IF NOT EXISTS kode_barang text;
+CREATE UNIQUE INDEX IF NOT EXISTS items_kode_barang_uq ON items (kode_barang) WHERE kode_barang IS NOT NULL;
+CREATE TABLE IF NOT EXISTS kode_barang_seq (
+  branch_id uuid NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  hari text NOT NULL,                  -- YYMMDD, tanggal transaksi (WIB)
+  n int NOT NULL DEFAULT 0,
+  PRIMARY KEY (branch_id, hari)
+);

@@ -1484,3 +1484,9 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 
 /* water-scale camera picture: the device text sits under the picture (Console + tablet) */
 .air-caption { margin-top: 8px; font-size: 13px; color: var(--c-text-2, #5e6b82); line-height: 1.4; }
+
+/* checker: unique item code (kode barang) — table cell and the barcode block on the 58 mm label */
+.kode-barang { font-family: ui-monospace, Menlo, monospace; letter-spacing: .5px; white-space: nowrap; }
+.thermal-label .tl-kode { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 6px 0 2px; }
+.thermal-label .tl-kode svg { max-width: 100%; height: auto; }
+.thermal-label .tl-kode b { font-family: ui-monospace, Menlo, monospace; font-size: 13px; letter-spacing: 1px; }

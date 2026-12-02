@@ -105,6 +105,32 @@ function reconnectEdges(staffId: string | null | undefined, why: string) {
   for (const ws of edgeSockets.get(staffId) ?? []) ws.close(4005, why);
 }
 
+// ---------- Login brute-force guard ----------
+// A 6-digit PIN has a million values: without a limit it can be guessed. Per account (the server sits
+// behind the Dokploy proxy, so the client IP is not reliable): LOGIN_MAX wrong PINs within LOGIN_WINDOW_MS
+// lock that username for LOGIN_LOCK_MS, from any device. Unknown usernames count the same, so the
+// answer never tells which accounts exist. In memory: a restart clears it.
+const LOGIN_MAX = 8;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_LOCK_MS = 5 * 60_000;
+const loginFails = new Map<string, { n: number; first: number; lockedUntil: number }>();
+function loginCheck(login: string) {
+  const f = loginFails.get(login);
+  if (f && f.lockedUntil > Date.now()) {
+    const min = Math.ceil((f.lockedUntil - Date.now()) / 60_000);
+    throw new HttpError(429, `Terlalu banyak PIN salah — coba lagi dalam ${min} menit`);
+  }
+}
+function loginFailed(login: string) {
+  const now = Date.now();
+  let f = loginFails.get(login);
+  if (!f || now - f.first > LOGIN_WINDOW_MS) f = { n: 0, first: now, lockedUntil: 0 };
+  f.n++;
+  if (f.n >= LOGIN_MAX) (f.lockedUntil = now + LOGIN_LOCK_MS), (f.n = 0), (f.first = now);
+  loginFails.set(login, f);
+  if (loginFails.size > 10_000) for (const [k, v] of loginFails) if (now - v.first > LOGIN_WINDOW_MS && v.lockedUntil < now) loginFails.delete(k);
+}
+
 function staffOf(req: FastifyRequest): StaffSession {
   const h = req.headers.authorization;
   const s = readStaffToken(h?.startsWith('Bearer ') ? h.slice(7) : undefined);
@@ -301,9 +327,14 @@ export async function routes(app: FastifyInstance) {
     const { username, pin } = req.body as { username: string; pin: string };
     // CS from the CRM can also log in with their CRM email.
     const login = String(username ?? '').trim().toLowerCase();
+    loginCheck(login);
     const s = await one('SELECT * FROM staff WHERE username = $1 OR (email IS NOT NULL AND lower(email) = $1) ORDER BY username = $1 DESC LIMIT 1', [login]);
     if (s && s.active && !s.pin_hash) throw new HttpError(401, 'PIN belum diatur — minta admin cabang mengatur PIN Anda di Pengaturan');
-    if (!s || !s.pin_hash || !checkPin(String(pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
+    if (!s || !s.pin_hash || !checkPin(String(pin ?? ''), s.pin_hash)) {
+      loginFailed(login);
+      throw new HttpError(401, 'Username atau PIN/password salah');
+    }
+    loginFails.delete(login);
     if (!s.active) throw new HttpError(401, 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin');
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }), role: s.role };
   });
@@ -1022,16 +1053,44 @@ export async function routes(app: FastifyInstance) {
     return s;
   };
 
+  /**
+   * Kode barang for every item of these transactions that has none yet: <cabang>-<YYMMDD>-<NNNN>, the date
+   * being the transaction's (WIB) and NNNN the branch's running number for that day. Items in
+   * transaction order, then item order, so the numbers follow the counter's work. Unique in the DB.
+   */
+  async function assignKodeBarang(branchId: string, txIds: string[]) {
+    if (!txIds.length) return;
+    const todo = await q<{ id: string; hari: string; kode: string }>(
+      `SELECT i.id, to_char(COALESCE(t.completed_at, t.created_at) AT TIME ZONE 'Asia/Jakarta', 'YYMMDD') AS hari, b.kode
+         FROM items i JOIN transactions t ON t.id = i.tx_id JOIN branches b ON b.id = t.branch_id
+        WHERE t.id = ANY($1::uuid[]) AND t.branch_id = $2 AND i.kode_barang IS NULL
+        ORDER BY COALESCE(t.completed_at, t.created_at), t.no, i.no`,
+      [txIds, branchId],
+    );
+    for (const it of todo) {
+      const seq = await one<{ n: number }>(
+        `INSERT INTO kode_barang_seq (branch_id, hari, n) VALUES ($1, $2, 1)
+         ON CONFLICT (branch_id, hari) DO UPDATE SET n = kode_barang_seq.n + 1 RETURNING n`,
+        [branchId, it.hari],
+      );
+      const kode = `${String(it.kode).toUpperCase()}-${it.hari}-${String(seq!.n).padStart(4, '0')}`;
+      // guarded: a parallel request may have given this item its code already
+      await q('UPDATE items SET kode_barang = $1 WHERE id = $2 AND kode_barang IS NULL', [kode, it.id]);
+    }
+  }
+
   app.get('/api/checker/items', async (req) => {
     const s = checkerOf(req);
     const f = req.query as { q?: string; status?: string };
     const ids = await q(
       `SELECT t.id FROM transactions t
         WHERE t.branch_id = $1 AND t.jenis <> 'beli' AND t.status IN ('menunggu_pembayaran','dibayar','lunas')
-          AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%')
+          AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%'
+               OR EXISTS (SELECT 1 FROM items i WHERE i.tx_id = t.id AND i.kode_barang ILIKE '%' || $2 || '%'))
         ORDER BY COALESCE(t.completed_at, t.created_at) DESC LIMIT 60`,
       [s.branchId, f.q?.trim() || null],
     );
+    await assignKodeBarang(s.branchId, ids.map((r) => r.id));
     const txs = await loadTxMany(ids.map((r) => r.id));
     const printed = await q(
       `SELECT id, label_printed_at FROM items WHERE tx_id = ANY($1::uuid[])`,
@@ -2245,8 +2304,13 @@ export async function routes(app: FastifyInstance) {
   app.post('/api/edge/login', async (req) => {
     const b = (req.body ?? {}) as { username?: string; pin?: string; host?: string };
     const login = String(b.username ?? '').trim().toLowerCase();
+    loginCheck(login); // same lockout as the staff login (shared counter per account)
     const s = await one('SELECT * FROM staff WHERE username = $1 OR (email IS NOT NULL AND lower(email) = $1) ORDER BY username = $1 DESC LIMIT 1', [login]);
-    if (!s || !s.pin_hash || !checkPin(String(b.pin ?? ''), s.pin_hash)) throw new HttpError(401, 'Username atau PIN/password salah');
+    if (!s || !s.pin_hash || !checkPin(String(b.pin ?? ''), s.pin_hash)) {
+      loginFailed(login);
+      throw new HttpError(401, 'Username atau PIN/password salah');
+    }
+    loginFails.delete(login);
     if (!s.active) throw new HttpError(401, 'Akun nonaktif — hubungi admin');
     const token = 'edl_' + randomToken(24);
     const host = String(b.host ?? '').slice(0, 80) || null;

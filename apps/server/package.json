@@ -13,12 +13,12 @@
   "dependencies": {
     "@anthropic-ai/sdk": "latest",
     "@fastify/cors": "^10.0.0",
-    "@fastify/static": "^8.0.0",
+    "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.0.0",
     "@rajaemas/shared": "*",
     "fastify": "^5.0.0",
     "pg": "^8.13.0",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "tsx": "^4.19.0",
     "unpdf": "^2.2.2"
   },

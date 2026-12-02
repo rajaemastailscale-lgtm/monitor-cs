@@ -38,6 +38,16 @@ fs.mkdirSync(env.storageDir, { recursive: true });
 
 await app.register(cors, { origin: true });
 await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } });
+// Security headers on every response: HTTPS only (HSTS), no MIME sniffing, no framing by other sites,
+// referrer limited to the origin, camera only for this site (KTP / gold photos), no mic / location.
+app.addHook('onSend', async (_req, reply, payload) => {
+  reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('X-Frame-Options', 'SAMEORIGIN');
+  reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  return payload;
+});
 // KTP photos are private: only served through GET /api/tx/:id/ktp (staff login).
 app.addHook('onRequest', async (req, reply) => {
   let p = req.url.split('?')[0];

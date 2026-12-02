@@ -1,11 +1,12 @@
 // Checker emas: gold the branch bought, item by item, with a 58 mm thermal label per item
-// (jenis, gramasi, kadar, karat, no. transaksi + QR to the XRF report). Printed from the browser to the
+// (kode barang + Code 128 barcode, jenis, gramasi, kadar, karat, no. transaksi + QR to the XRF report). Printed from the browser to the
 // thermal printer installed on this PC; the page is sized 58 mm wide.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STATUS_LABEL, beratBersih, finalPhase, gram, hargaItem, kadar, kadarAcuan, karat, subNo, persen, type Item, type PriceTable, type TxStatus } from '@rajaemas/shared';
 import { api, fmtDate, getToken } from '../../api';
 import { Qr, TopBar, useToast } from '../../components/ui';
+import { Barcode } from '../../components/Barcode';
 import BranchSwitch from '../../components/BranchSwitch';
 import AdminLinks from './AdminLinks';
 
@@ -88,7 +89,7 @@ export default function Checker() {
           <h1>Checker emas</h1>
         </div>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 16 }}>
-          <input className="in" style={{ width: 280 }} placeholder="Cari no. transaksi / nama penjual" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="in" style={{ width: 280 }} placeholder="Cari kode barang / no. transaksi / penjual" value={query} onChange={(e) => setQuery(e.target.value)} />
           <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
             <input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> hanya yang belum dicetak
           </label>
@@ -118,6 +119,7 @@ export default function Checker() {
                       onChange={(e) => setPicked(e.target.checked ? new Set(shown.map((l) => l.it.id)) : new Set())}
                     />
                   </th>
+                  <th>Kode barang</th>
                   <th>Transaksi</th>
                   <th>Item</th>
                   <th className="num">Berat bersih</th>
@@ -135,6 +137,9 @@ export default function Checker() {
                     <tr key={it.id} className={picked.has(it.id) ? 'sel' : ''}>
                       <td>
                         <input type="checkbox" checked={picked.has(it.id)} onChange={() => toggle(it.id)} aria-label={`Pilih item ${it.no}`} />
+                      </td>
+                      <td data-label="Kode barang">
+                        <b className="kode-barang">{it.kodeBarang ?? '–'}</b>
                       </td>
                       <td data-label="Transaksi">
                         <b>{tx.no}</b>
@@ -198,6 +203,12 @@ function ThermalLabel({ tx, it }: Label) {
     <div className="thermal-label">
       <div className="tl-brand">RAJA EMAS INDONESIA</div>
       <div className="tl-sub">{tx.branch}</div>
+      {it.kodeBarang && (
+        <div className="tl-kode">
+          <Barcode value={it.kodeBarang} height={42} module={1.4} />
+          <b>{it.kodeBarang}</b>
+        </div>
+      )}
       <div className="tl-rule" />
       <div className="tl-row">
         <span>No. transaksi</span>
