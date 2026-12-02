@@ -372,7 +372,15 @@ export function karatRange(k: number): [number, number] {
   return [Math.round((k / 24) * 10000) / 100, Math.floor(((k + 1) / 24) * 10000) / 100];
 }
 
-/** Which phase is authoritative: validasi once it has weight + a kadar (XRF or water scale), else awal. */
+/** CS has begun re-measuring this phase (weight, XRF or water scale) — validasi is optional. */
+export function phaseStarted(p: PhaseData): boolean {
+  return p.berat != null || p.xrf.length > 0 || !!p.airs?.length;
+}
+
+/**
+ * Which phase is authoritative: validasi once it has weight + a kadar (XRF or water scale), else awal.
+ * Validasi (step 4) is CS confirming the first check; re-weighing / XRF there is optional.
+ */
 export function finalPhase(item: Item): PhaseData {
   const v = item.validasi;
   return v.berat != null && (v.xrf.length > 0 || !!v.airs?.length) ? v : item.awal;

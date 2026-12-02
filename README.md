@@ -459,8 +459,10 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 
 1. **Persetujuan**: tablet menampilkan estimasi per item dan total; pelanggan menekan
    *Setuju* atau *Tidak jadi* (transaksi batal).
-2. **Validasi**: emas ditimbang dan diuji ulang. Harga final dihitung dari hasil validasi.
-   Tabel menampilkan "awal → validasi" beserta selisihnya.
+2. **Validasi**: CS memeriksa hasil cek awal lalu menekan *Validasi sesuai · Lanjut: Tinjau*; harga final
+   memakai hasil cek awal. Timbang ulang / XRF / timbangan air di tahap ini **opsional** (*Ukur ulang*).
+   Bila diukur ulang, berat dan XRF/timbangan air tiap item yang diukur wajib lengkap, dan harga final
+   dihitung dari hasil validasi; tabel menampilkan "awal → validasi" beserta selisihnya.
 3. **Tinjau (BAST)**: pelanggan memilih **cara menerima pembayaran**:
    - **Transfer ke rekening** — pilih bank, ketik nomor rekening dengan keypad di layar. Rekening selalu
      **atas nama penjual sesuai KTP**.
@@ -560,7 +562,7 @@ dan QR ke laporan XRF. Item yang sudah dicetak ditandai (`items.label_printed_at
 | 1 Selamat datang | Tambah item | Sapaan + nama CS yang melayani + survei (kepemilikan, jumlah barang, sumber) + *Mulai pemeriksaan* |
 | 2 Cek emas | Per item: foto, timbang, XRF (3 titik), timbangan air (opsional), **pilih pengukuran untuk harga** | 4 kartu: foto, timbangan, timbangan air, XRF; tabel *Rincian pemeriksaan* |
 | 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* → surat kepemilikan (TTD) |
-| 4 Validasi emas | Timbang ulang + XRF / timbangan air validasi, pilih pengukuran | Perbandingan awal → validasi |
+| 4 Validasi emas | CS memvalidasi hasil cek awal; timbang ulang + XRF / timbangan air opsional | Hasil pemeriksaan (atau perbandingan awal → validasi bila diukur ulang) |
 | 5 Tinjau | Menunggu | BAST, **transfer (bank + rekening) atau tunai**, **TTD BAST** |
 | 6 Pembayaran | Transfer → **Finance pusat**; tunai → CS menyerahkan uang | Status pembayaran + **rating ★1–5** |
 | 7 Tanda terima | Menunggu | Lihat bukti, cek rekening / hitung uang, **TTD digital tanda terima dana (tahap akhir)** |

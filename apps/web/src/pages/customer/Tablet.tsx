@@ -24,6 +24,9 @@ import {
   type Phase,
   type Transaction,
   identitas,
+  finalPhase,
+  kadarAcuan,
+  phaseStarted,
 } from '@rajaemas/shared';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
@@ -138,6 +141,8 @@ export default function Tablet() {
           <BeliReceipt tx={tx} post={post} SignaturePad={SignaturePad} rating={<RatingCard tx={tx} post={post} compact />} />
         ) : tx.step === 'welcome' ? (
           <Welcome tx={tx} post={post} />
+        ) : tx.step === 'validasi' && !tx.items.some((it) => phaseStarted(it.validasi)) ? (
+          <Validating tx={tx} />
         ) : tx.step === 'cek' || tx.step === 'validasi' ? (
           <Checking tx={tx} live={live} phase={tx.step === 'cek' ? 'awal' : 'validasi'} />
         ) : tx.step === 'persetujuan' ? (
@@ -258,6 +263,26 @@ function currentItem(tx: Transaction, phase: Phase): Item | null {
   return tx.items.find((it) => it[phase].berat == null || it[phase].xrf.length < XRF_POINTS[phase]) ?? tx.items[tx.items.length - 1] ?? null;
 }
 
+/** Step 4 without re-measuring: CS reviews the first check, the customer sees its results. */
+function Validating({ tx }: { tx: Transaction }) {
+  return (
+    <>
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <h1 className="grow">Emas Anda sedang divalidasi</h1>
+        <span className="muted">{tx.items.length} item</span>
+      </div>
+      <p className="muted">Petugas memeriksa kembali hasil pemeriksaan emas Anda. Mohon tunggu sebentar.</p>
+      <h2 className="section-title">Hasil pemeriksaan</h2>
+      <div className="card">
+        <ItemTable tx={tx} phase="awal" />
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Timeline entries={tx.timeline} />
+      </div>
+    </>
+  );
+}
+
 function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeof useCounterLive>; phase: Phase }) {
   const proc = live.xrfProcessing;
   const item = (proc && tx.items.find((i) => i.id === proc.itemId)) || currentItem(tx, phase);
@@ -272,7 +297,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
         </span>
       </div>
       {phase === 'validasi' && (
-        <p className="muted">Petugas menimbang dan menguji kadar emas Anda sekali lagi. Harga final dihitung dari hasil validasi ini.</p>
+        <p className="muted">Petugas menimbang dan menguji ulang kadar emas Anda. Harga final dihitung dari hasil validasi ini.</p>
       )}
       {item && (
         <CheckSlider pageKey={`${item.id}:${phase}`} weighed={p?.berat != null && !live.weighing}>
@@ -642,8 +667,8 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
                   <td>
                     {it.jenis}, {it.nama}
                   </td>
-                  <td className="num">{gram(beratBersih(it.validasi))}</td>
-                  <td className="num">{persen(it.validasi.xrf.length ? it.validasi.xrf.reduce((a, x) => a + x.au, 0) / it.validasi.xrf.length : null)}</td>
+                  <td className="num">{gram(beratBersih(finalPhase(it)))}</td>
+                  <td className="num">{persen(kadarAcuan(finalPhase(it)))}</td>
                   <td className="num">{rupiah(totalTx({ ...tx, items: [it] }, 'final'))}</td>
                 </tr>
               ))}

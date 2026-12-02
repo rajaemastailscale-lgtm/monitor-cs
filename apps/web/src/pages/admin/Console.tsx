@@ -32,6 +32,7 @@ import {
   idKey,
   identitas,
   type IdJenis,
+  phaseStarted,
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
@@ -765,7 +766,7 @@ function NewTx({
               )}
               {!idvValid && !knownVerified && (
                 <button type="button" className="btn gold sm" style={{ marginTop: 8 }} disabled={!filled || idvBusy} onClick={verify}>
-                  {idvBusy ? 'Memverifikasi…' : 'Verifikasi identitas (Rp 4.000)'}
+                  {idvBusy ? 'Memverifikasi…' : 'Verifikasi identitas'}
                 </button>
               )}
               {!filled && <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>Lengkapi foto KTP, nama, NIK, dan tanggal lahir dulu.</div>}
@@ -822,7 +823,13 @@ function ActiveTx({
   const keys = STEPS.map((s) => s.key);
   const idx = keys.indexOf(tx.step);
   const goto = (step: StepKey) => run(() => api(`/api/tx/${tx.id}/step`, { body: { step } }));
-  const measuring = tx.step === 'cek' || tx.step === 'validasi' || tx.step === 'welcome';
+  // Validasi = CS confirms the first check; re-weighing / XRF is optional (opened on demand).
+  const started = tx.items.some((it) => phaseStarted(it.validasi));
+  const [ulang, setUlang] = useState(started);
+  useEffect(() => {
+    if (started) setUlang(true);
+  }, [started]);
+  const measuring = tx.step === 'cek' || tx.step === 'welcome' || (tx.step === 'validasi' && ulang);
 
   return (
     <>
@@ -873,7 +880,7 @@ function ActiveTx({
               ← Kembali
             </button>
           )}
-          {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && STEPS[idx + 1] && (
+          {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && tx.step !== 'validasi' && STEPS[idx + 1] && (
             <button className="btn gold" onClick={() => goto(keys[idx + 1])}>
               Lanjut: {STEPS[idx + 1].label} →
             </button>
@@ -927,6 +934,29 @@ function ActiveTx({
           </div>
         )}
       </div>
+
+      {tx.step === 'validasi' && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <header>
+            Validasi CS <small>tahap 4</small>
+          </header>
+          <div className="body row" style={{ alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div className="grow muted" style={{ fontSize: 14, minWidth: 240 }}>
+              {started
+                ? 'Pengukuran ulang dipakai sebagai hasil final. Lengkapi berat dan XRF / timbangan air tiap item yang diukur ulang.'
+                : 'Periksa hasil cek awal di tabel. Bila sesuai, lanjutkan — harga final memakai hasil cek awal. Timbang ulang / XRF hanya bila perlu.'}
+            </div>
+            {!started && (
+              <button className="btn ghost" onClick={() => setUlang((u) => !u)}>
+                {ulang ? 'Tutup pengukuran ulang' : 'Ukur ulang (opsional)'}
+              </button>
+            )}
+            <button className="btn gold" onClick={() => goto('tinjau')}>
+              ✓ Validasi sesuai · Lanjut: Tinjau →
+            </button>
+          </div>
+        </div>
+      )}
 
       {measuring && item && p && demo && tx.demo && (
         <div className="demo-bar">
@@ -1134,7 +1164,7 @@ function StepHint({ tx }: { tx: Transaction }) {
     welcome: 'Pelanggan mengisi survei di tablet. Tambahkan item emas.',
     cek: 'Timbang, foto, dan upload PDF XRF tiap item.',
     persetujuan: tx.approvedAt ? '✓ Pelanggan setuju estimasi & surat kepemilikan ditandatangani' : 'Menunggu pelanggan menyetujui estimasi & menandatangani surat kepemilikan di tablet…',
-    validasi: 'Timbang ulang dan upload PDF XRF validasi.',
+    validasi: 'Validasi hasil cek awal. Timbang ulang / XRF hanya bila perlu.',
     tinjau: 'Menunggu pelanggan mengisi rekening & menandatangani surat persetujuan transaksi di tablet…',
   };
   return <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>{hint[tx.step]}</div>;

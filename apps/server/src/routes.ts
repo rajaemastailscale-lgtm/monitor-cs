@@ -18,6 +18,7 @@ import {
   JENIS_TX_LABEL,
   type GoogleReview,
   finalPhase,
+  phaseStarted,
   hargaItem,
   totalTx,
   hasNota,
@@ -262,11 +263,17 @@ function stepGuard(tx: Transaction, to: StepKey) {
   }
   if (to === 'validasi') need(!!tx.approvedAt, 'Pelanggan belum menyetujui estimasi');
   if (to === 'tinjau') {
+    // Validasi = CS confirms the first check. Re-measuring is optional, but once started it must be complete,
+    // or the final price would silently fall back to the first check.
     for (const it of tx.items) {
-      need(it.validasi.berat != null, `Item ${it.no}: berat validasi belum ditetapkan`);
-      need(it.validasi.xrf.length > 0 || !!it.validasi.airs?.length, `Item ${it.no}: XRF / timbangan air validasi belum ada`);
-      need(kadarAcuan(it.validasi) != null, `Item ${it.no}: pilih pengukuran validasi yang dipakai untuk harga (${labelAcuan(it.validasi)})`);
-      const h = hargaItem(tx, it, it.validasi);
+      const v = it.validasi;
+      if (phaseStarted(v)) {
+        need(v.berat != null, `Item ${it.no}: berat validasi belum ditetapkan — lengkapi pengukuran ulang`);
+        need(v.xrf.length > 0 || !!v.airs?.length, `Item ${it.no}: XRF / timbangan air validasi belum ada — lengkapi pengukuran ulang`);
+      }
+      const p = finalPhase(it);
+      need(kadarAcuan(p) != null, `Item ${it.no}: pilih pengukuran yang dipakai untuk harga (${labelAcuan(p)})`);
+      const h = hargaItem(tx, it, p);
       need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
   }

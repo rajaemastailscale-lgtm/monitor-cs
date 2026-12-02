@@ -23,6 +23,7 @@ import {
   type StepKey,
   type Transaction,
   type TxJenis,
+  phaseStarted,
 } from '@rajaemas/shared';
 
 export function Brand() {
@@ -196,7 +197,9 @@ export function ItemTable({
       </thead>
       <tbody>
         {tx.items.map((it) => {
-          const p = it[phase];
+          // Validasi without re-measuring: the first check stands (CS only confirms it).
+          const pakaiAwal = phase === 'validasi' && !phaseStarted(it.validasi);
+          const p = pakaiAwal ? it.awal : it[phase];
           const k = kadarAcuan(p);
           return (
             <Fragment key={it.id}>
@@ -211,7 +214,7 @@ export function ItemTable({
               <td data-label="Item" className="m-title">
                 <b>{it.nama}</b>
               </td>
-              <td data-label="Status">{status(p, phase)}</td>
+              <td data-label="Status">{pakaiAwal ? <span className="pill ok">✓ Hasil cek awal</span> : status(p, phase)}</td>
               {phase === 'awal' ? (
                 <>
                   <td className="num" data-label="Berat">{gram(p.berat)}</td>
