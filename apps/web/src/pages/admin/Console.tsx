@@ -387,6 +387,7 @@ interface KnownCustomer {
   nama: string;
   tglLahir: string | null;
   hp: string | null;
+  alamat?: string | null;
   verified: boolean;
   verifiedAt: string | null;
   referenceNumber: string | null;
@@ -417,7 +418,7 @@ function NewTx({
 }) {
   // Demo account: no KTP photo and no Dukcapil check.
   const idvEnabled = idvOn && !demo;
-  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '', idNomor: '', kewarganegaraan: '' }); // tglLahir: YYYY-MM-DD (date input)
+  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '', alamat: '', idNomor: '', kewarganegaraan: '' }); // tglLahir: YYYY-MM-DD (date input)
   // Identity document: KTP (NIK + Dukcapil) or SIM / passport (number only, no Dukcapil)
   const [idJenis, setIdJenis] = useState<IdJenis>('ktp');
   const isKtp = idJenis === 'ktp';
@@ -457,6 +458,7 @@ function NewTx({
           nama: k.verified ? k.nama : prev.nama || k.nama,
           tglLahir: k.verified ? dmyToIso(k.tglLahir) || prev.tglLahir : prev.tglLahir || dmyToIso(k.tglLahir),
           hp: prev.hp || k.hp || '',
+          alamat: prev.alamat || k.alamat || '',
         }));
       })
       .catch(() => {});
@@ -496,6 +498,7 @@ function NewTx({
         kewarganegaraan?: string | null;
         nama: string | null;
         tglLahir: string | null;
+        alamat?: string | null;
         source: string | null;
         note?: string;
       }>(`/api/counters/${counterId}/ktp`, { body: { ...body, jenis: idJenis } });
@@ -507,6 +510,7 @@ function NewTx({
         kewarganegaraan: idJenis === 'paspor' ? (r.kewarganegaraan ?? prev.kewarganegaraan) : prev.kewarganegaraan,
         nama: r.nama ?? prev.nama,
         tglLahir: dmyToIso(r.tglLahir) || prev.tglLahir,
+        alamat: r.alamat || prev.alamat,
       }));
       const got = isKtp ? r.nik : r.nomor;
       setNote(
@@ -543,6 +547,7 @@ function NewTx({
   const filled =
     (!!ktp || demo) &&
     !!c.nama.trim() &&
+    (demo || c.alamat.trim().length >= 10) &&
     (isKtp
       ? c.nik.length === 16 && (!idvEnabled || !!c.tglLahir)
       : idNomorOk && !!c.tglLahir && (idJenis !== 'paspor' || !!c.kewarganegaraan.trim()));
@@ -679,8 +684,8 @@ function NewTx({
                 api(`/api/counters/${counterId}/transactions`, {
                   body: {
                     customer: isKtp
-                      ? { nama: c.nama, nik: c.nik, hp: c.hp, tglLahir: isoToDmy(c.tglLahir) }
-                      : { nama: c.nama, nik: '', hp: c.hp, tglLahir: isoToDmy(c.tglLahir), idJenis, idNomor: c.idNomor, kewarganegaraan: c.kewarganegaraan },
+                      ? { nama: c.nama, nik: c.nik, hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat }
+                      : { nama: c.nama, nik: '', hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat, idJenis, idNomor: c.idNomor, kewarganegaraan: c.kewarganegaraan },
                     ktpRef: ktp?.ref,
                     idvRef: isKtp ? (idvValid?.ref ?? undefined) : undefined,
                     idvOverride: isKtp && !idvValid && idvError?.providerDown ? override : undefined,
@@ -721,6 +726,18 @@ function NewTx({
           )}
           <label className="f">Tanggal lahir{idvEnabled || !isKtp ? ' (wajib)' : ''}</label>
           <input className="in" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
+          <label className="f">
+            Alamat {idJenis === 'paspor' ? 'tempat tinggal' : `sesuai ${docLabel}`}
+            {demo ? '' : ' (wajib)'}
+          </label>
+          <textarea
+            className="in"
+            rows={2}
+            value={c.alamat}
+            placeholder="Jalan, RT/RW, kelurahan/desa, kecamatan, kota/kabupaten, provinsi"
+            onChange={(e) => setC({ ...c, alamat: e.target.value.toUpperCase().slice(0, 300) })}
+            style={{ resize: 'vertical', width: '100%' }}
+          />
           <label className="f">No. HP / WhatsApp (untuk kirim nota & laporan)</label>
           <input className="in" inputMode="tel" value={c.hp} onChange={(e) => setC({ ...c, hp: e.target.value })} />
 

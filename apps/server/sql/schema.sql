@@ -458,3 +458,7 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_catatan text;
 UPDATE transactions SET status = 'lunas', step = 'selesai', completed_at = COALESCE(completed_at, paid_at, now())
  WHERE jenis <> 'beli' AND status = 'dibayar';
 UPDATE transactions SET step = 'selesai' WHERE jenis <> 'beli' AND status = 'lunas' AND step = 'tanda_terima';
+
+-- v24: alamat pelanggan (dari OCR KTP/SIM atau diketik CS), disimpan di transaksi (customer.alamat) dan
+-- sebagai alamat terakhir pelanggan untuk kunjungan berikutnya.
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS alamat text;

@@ -92,6 +92,12 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
             <dd>{tx.customer.nama}</dd>
             <dt>{identitas(tx.customer).label}</dt>
             <dd>{identitas(tx.customer).nomor}</dd>
+            {tx.customer.alamat && (
+              <>
+                <dt>Alamat</dt>
+                <dd>{tx.customer.alamat}</dd>
+              </>
+            )}
             <dt>Gerai</dt>
             <dd>{tx.branch.nama}</dd>
           </dl>

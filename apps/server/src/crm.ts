@@ -244,6 +244,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
       phone: tx.customer.hp || null,
       phone_e164: e164(tx.customer.hp),
       birth_date: isoDate(tx.customer.tglLahir),
+      address: tx.customer.alamat ?? null,
     },
     branch: { id: tx.branch.id, code: row.branch_kode, name: tx.branch.nama },
     counter: { id: tx.counter.id, name: tx.counter.nama },
@@ -364,6 +365,7 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
     nationality: c.kewarganegaraan ?? 'INDONESIA',
     name: c.nama,
     birth_date: isoDate(c.tgl_lahir),
+    address: c.alamat ?? null,
     phone: c.hp || null,
     phone_e164: e164(c.hp),
     identity: {

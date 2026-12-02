@@ -99,6 +99,7 @@ function parties(tx: Transaction) {
       kewarganegaraan: tx.customer.idJenis === 'paspor' ? (tx.customer.kewarganegaraan ?? null) : null,
       tgl_lahir: tx.customer.tglLahir ?? null,
       umur: umur(tx.customer.tglLahir),
+      alamat: tx.customer.alamat || null,
       hp: tx.customer.hp || null,
     },
   };

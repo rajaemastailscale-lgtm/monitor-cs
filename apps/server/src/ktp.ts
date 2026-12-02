@@ -13,17 +13,54 @@ export interface KtpData {
   nik: string | null;
   nama: string | null;
   tglLahir: string | null; // DD-MM-YYYY
+  /** Address as on the card: street, RT/RW, kelurahan, kecamatan, kota/kabupaten, provinsi. */
+  alamat: string | null;
   source: 'api.co.id' | 'ai' | null;
   note?: string;
 }
 
-const EMPTY: KtpData = { nik: null, nama: null, tglLahir: null, source: null };
+const EMPTY: KtpData = { nik: null, nama: null, tglLahir: null, alamat: null, source: null };
 
 const cleanNik = (v: unknown) => {
   const d = String(v ?? '').replace(/\D/g, '');
   return d.length === 16 ? d : null;
 };
 const cleanName = (v: unknown) => (v ? String(v).trim().toUpperCase() || null : null);
+const val = (v: unknown) => {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return t && !/^(-|null|undefined)$/i.test(t) ? t : null;
+};
+/**
+ * One address line from the card fields (api.co.id KTP / SIM OCR or AI): "JL. MAWAR NO. 5, RT 001/RW 002,
+ * KEL. SUKAMAJU, KEC. CIBEUNYING, KOTA BANDUNG, JAWA BARAT". Field names vary between services.
+ */
+export function cleanAlamat(d: any): string | null {
+  if (typeof d === 'string') return val(d)?.toUpperCase().slice(0, 300) ?? null;
+  if (!d || typeof d !== 'object') return null;
+  const get = (keys: string[]) => {
+    for (const k of keys) {
+      const v = val(d[k]);
+      if (v) return v;
+    }
+    return null;
+  };
+  const jalan = get(['alamat', 'address', 'alamat_lengkap', 'jalan', 'street']);
+  const rtrw = get(['rt_rw', 'rtrw', 'rt/rw']) ?? ([get(['rt']), get(['rw'])].every(Boolean) ? `${get(['rt'])}/${get(['rw'])}` : null);
+  const kel = get(['kel_desa', 'kelurahan_desa', 'kelurahan', 'desa', 'kel/desa', 'village']);
+  const kec = get(['kecamatan', 'district']);
+  const kota = get(['kabupaten_kota', 'kota_kabupaten', 'kota', 'kabupaten', 'city', 'regency']);
+  const prov = get(['provinsi', 'province']);
+  const has = (part: string | null) => !!part && !!jalan && jalan.toUpperCase().includes(part.toUpperCase());
+  const parts = [
+    jalan,
+    rtrw && !/RT/i.test(jalan ?? '') ? `RT/RW ${rtrw}` : null,
+    kel && !has(kel) ? `KEL. ${kel.replace(/^(KEL(URAHAN)?|DESA)\.?\s*/i, '')}` : null,
+    kec && !has(kec) ? `KEC. ${kec.replace(/^KEC(AMATAN)?\.?\s*/i, '')}` : null,
+    kota && !has(kota) ? kota : null,
+    prov && !has(prov) ? prov : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(', ').toUpperCase().slice(0, 300) : null;
+}
 /** "01-01-1990", "01/01/1990", "1990-01-01" → "01-01-1990" */
 export function cleanDob(v: unknown): string | null {
   const s = String(v ?? '').trim();
@@ -57,7 +94,7 @@ async function ocrApiCoId(image: Buffer, mime: string): Promise<KtpData | { erro
       return { error: msg };
     }
     const d = body?.data ?? {};
-    return { nik: cleanNik(d.nik), nama: cleanName(d.nama), tglLahir: cleanDob(d.tanggal_lahir), source: 'api.co.id' };
+    return { nik: cleanNik(d.nik), nama: cleanName(d.nama), tglLahir: cleanDob(d.tanggal_lahir), alamat: cleanAlamat(d), source: 'api.co.id' };
   } catch (e: any) {
     return { error: `layanan OCR tidak terjangkau (${e.message})` };
   }
@@ -66,8 +103,8 @@ async function ocrApiCoId(image: Buffer, mime: string): Promise<KtpData | { erro
 const ai = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl }) : null;
 
 const PROMPT = `Foto ini seharusnya KTP (Kartu Tanda Penduduk) Indonesia.
-Baca NIK (16 digit), nama, dan tanggal lahir sesuai KTP.
-Balas HANYA JSON: {"nik":"3201010101010001","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY"}
+Baca NIK (16 digit), nama, tanggal lahir, dan alamat sesuai KTP (alamat, RT/RW, kel/desa, kecamatan, kota/kabupaten, provinsi).
+Balas HANYA JSON: {"nik":"3201010101010001","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","alamat":"JL. ...","rt_rw":"001/002","kel_desa":"...","kecamatan":"...","kabupaten_kota":"...","provinsi":"..."}
 Jika bukan KTP atau tidak terbaca, isi nilainya null.`;
 
 async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> {
@@ -92,7 +129,7 @@ async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> 
     if (res.stop_reason === 'refusal') return null;
     const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const p = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>;
-    return { nik: cleanNik(p.nik), nama: cleanName(p.nama), tglLahir: cleanDob(p.tanggal_lahir), source: 'ai' };
+    return { nik: cleanNik(p.nik), nama: cleanName(p.nama), tglLahir: cleanDob(p.tanggal_lahir), alamat: cleanAlamat(p), source: 'ai' };
   } catch (err) {
     if (err instanceof Anthropic.APIError) console.warn(`[ktp] AI error ${err.status}: ${err.message}`);
     else console.warn('[ktp] gagal membaca KTP dengan AI', err);
@@ -108,6 +145,8 @@ export interface IdDocData {
   tglLahir: string | null; // DD-MM-YYYY
   kewarganegaraan: string | null;
   berlakuHingga: string | null; // DD-MM-YYYY
+  /** SIM only (a passport has no address). */
+  alamat: string | null;
   source: 'api.co.id' | 'ai' | null;
   note?: string;
 }
@@ -152,6 +191,7 @@ async function ocrIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: string): P
       tglLahir: cleanDob(pick(d, ['tanggal_lahir', 'date_of_birth', 'dob', 'birth_date'])),
       kewarganegaraan: jenis === 'sim' ? 'INDONESIA' : cleanName(pick(d, ['kewarganegaraan', 'nationality', 'country'])),
       berlakuHingga: cleanDob(pick(d, ['tanggal_berlaku', 'berlaku_hingga', 'date_of_expiry', 'expiry_date', 'expiration_date'])),
+      alamat: jenis === 'sim' ? cleanAlamat(d) : null,
       source: 'api.co.id',
       ...(!d || !Object.keys(d).length ? { note: `OCR ${doc} tidak mengembalikan data` } : {}),
     };
@@ -162,8 +202,8 @@ async function ocrIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: string): P
 
 const ID_PROMPT = {
   sim: `Foto ini seharusnya SIM (Surat Izin Mengemudi) Indonesia.
-Baca nomor SIM, nama, tanggal lahir, dan tanggal berlaku sesuai kartu.
-Balas HANYA JSON: {"nomor":"123456789012","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","berlaku_hingga":"DD-MM-YYYY"}
+Baca nomor SIM, nama, tanggal lahir, alamat, dan tanggal berlaku sesuai kartu.
+Balas HANYA JSON: {"nomor":"123456789012","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","alamat":"JL. ... KOTA ...","berlaku_hingga":"DD-MM-YYYY"}
 Jika bukan SIM atau tidak terbaca, isi nilainya null.`,
   paspor: `Foto ini seharusnya halaman data paspor (Indonesia atau negara lain).
 Baca nomor paspor, nama lengkap (nama depan + nama keluarga), tanggal lahir, kewarganegaraan, dan tanggal habis berlaku. Gunakan juga baris MRZ di bawah bila terlihat.
@@ -199,6 +239,7 @@ async function readIdDocWithAi(jenis: 'sim' | 'paspor', image: Buffer, mime: str
       tglLahir: cleanDob(p.tanggal_lahir),
       kewarganegaraan: jenis === 'sim' ? 'INDONESIA' : cleanName(p.kewarganegaraan),
       berlakuHingga: cleanDob(p.berlaku_hingga),
+      alamat: jenis === 'sim' ? cleanAlamat(p.alamat) : null,
       source: 'ai',
     };
   } catch (err) {
@@ -219,7 +260,7 @@ export async function readIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: st
   }
   const viaAi = await readIdDocWithAi(jenis, image, mime);
   if (viaAi && (viaAi.nomor || viaAi.nama)) return { ...viaAi, note };
-  return { nomor: null, nama: null, tglLahir: null, kewarganegaraan: null, berlakuHingga: null, source: null, note };
+  return { nomor: null, nama: null, tglLahir: null, kewarganegaraan: null, berlakuHingga: null, alamat: null, source: null, note };
 }
 
 export async function readKtp(image: Buffer, mime: string): Promise<KtpData> {

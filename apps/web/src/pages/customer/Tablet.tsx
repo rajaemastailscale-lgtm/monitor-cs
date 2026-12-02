@@ -442,6 +442,12 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
                 <dd>{umur(tx.customer.tglLahir)} tahun</dd>
               </>
             )}
+            {tx.customer.alamat && (
+              <>
+                <dt>Alamat</dt>
+                <dd>{tx.customer.alamat}</dd>
+              </>
+            )}
             <dt>No. HP</dt>
             <dd>{tx.customer.hp || '–'}</dd>
             <dt>No. transaksi</dt>
@@ -647,6 +653,12 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
             <dd>{tx.customer.nama}</dd>
             <dt>{identitas(tx.customer).label}</dt>
             <dd>{identitas(tx.customer).nomor}</dd>
+            {tx.customer.alamat && (
+              <>
+                <dt>Alamat</dt>
+                <dd>{tx.customer.alamat}</dd>
+              </>
+            )}
             <dt>Gerai</dt>
             <dd>{tx.branch.nama}</dd>
           </dl>

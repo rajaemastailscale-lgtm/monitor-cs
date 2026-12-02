@@ -267,6 +267,7 @@ components:
         nationality: { type: string, description: Kewarganegaraan (INDONESIA untuk KTP/SIM), example: INDONESIA }
         name: { type: string, description: Nama sesuai KTP (huruf besar). Bila identitas terverifikasi, nama dari Dukcapil. }
         birth_date: { type: string, format: date, nullable: true, example: '1990-05-17' }
+        address: { type: string, nullable: true, description: Alamat terakhir pelanggan (sesuai KTP/SIM atau diisi CS), example: 'JL. MAWAR NO. 5, RT/RW 001/002, KEL. SUKAMAJU, KEC. CIBEUNYING, KOTA BANDUNG, JAWA BARAT' }
         phone: { type: string, nullable: true, description: Nomor HP seperti diisi petugas, example: '081234567890' }
         phone_e164: { type: string, nullable: true, example: '+6281234567890' }
         identity:
@@ -389,6 +390,7 @@ components:
             phone: { type: string, nullable: true }
             phone_e164: { type: string, nullable: true }
             birth_date: { type: string, format: date, nullable: true }
+            address: { type: string, nullable: true, description: Alamat pelanggan saat transaksi }
         branch: { $ref: '#/components/schemas/BranchRef' }
         counter: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
         staff: { $ref: '#/components/schemas/StaffRef' }

@@ -277,7 +277,7 @@ export interface Transaction {
    * nik: the customer key — the 16-digit NIK for a KTP, else "SIM-<number>" / "PASPOR-<number>"
    * (no NIK on those documents; they are not checked against Dukcapil). Use identitas() to show it.
    */
-  customer: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string };
+  customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string };
   /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
   idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string; source?: 'pelanggan_terdaftar' } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;

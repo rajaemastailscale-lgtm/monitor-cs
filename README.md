@@ -542,6 +542,12 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
   dikenali dari nomornya. Nota, tablet, dan surat menampilkan "No. SIM" / "No. Paspor" (+ kewarganegaraan)
   menggantikan NIK. API CRM menambahkan `id_type`, `id_number`, `nationality`.
 
+
+**Alamat pelanggan.** Formulir data pelanggan punya kolom **Alamat** (wajib, kecuali akun demo). Saat KTP atau SIM
+dipindai, alamat diisi otomatis dari OCR (jalan, RT/RW, kelurahan/desa, kecamatan, kota/kabupaten, provinsi digabung
+dalam satu baris); paspor tidak memuat alamat, jadi CS mengetik alamat tempat tinggal. Pelanggan yang kembali
+mendapat alamat terakhirnya. Alamat disimpan di transaksi (`customer.alamat`) dan di `customers.alamat`, tampil di
+surat kepemilikan, surat persetujuan/pembelian, dan di API CRM (`address`).
 ### 5.9 Dokumen dan arsip
 
 1. Setelah selesai, tablet menampilkan kartu **Dokumen transaksi**: nota, surat-surat, dan laporan XRF

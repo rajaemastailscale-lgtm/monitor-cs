@@ -729,6 +729,7 @@ export async function routes(app: FastifyInstance) {
       nama: c.nama,
       tglLahir: c.tgl_lahir,
       hp: c.hp,
+      alamat: c.alamat ?? null,
       verified: !!c.verified_at,
       verifiedAt: c.verified_at,
       referenceNumber: c.idv_reference,
@@ -755,7 +756,7 @@ export async function routes(app: FastifyInstance) {
       if (cur?.status === 'aktif') throw bad('Masih ada transaksi aktif di counter ini');
     }
     const body = req.body as {
-      customer: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
+      customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
       ktpRef: string;
       idvRef?: string;
       idvOverride?: string;
@@ -775,8 +776,12 @@ export async function routes(app: FastifyInstance) {
     if (idJenis === 'paspor' && !/^[A-Z0-9]{6,12}$/.test(idNomor)) throw bad('Nomor paspor harus 6–12 huruf/angka');
     const kewarganegaraan = idJenis === 'ktp' || idJenis === 'sim' ? 'INDONESIA' : String(body.customer?.kewarganegaraan ?? '').trim().toUpperCase().slice(0, 60);
     if (idJenis === 'paspor' && !kewarganegaraan) throw bad('Kewarganegaraan pemegang paspor wajib diisi');
-    const cust: { nama: string; nik: string; hp: string; tglLahir?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string } = {
+    // Address as on the card (OCR) or as typed by CS — required, except for demo accounts.
+    const alamat = String(body.customer?.alamat ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 300);
+    if (!demo && alamat.length < 10) throw bad(`Alamat pelanggan wajib diisi (sesuai ${idJenis === 'paspor' ? 'tempat tinggal' : docLabel})`);
+    const cust: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string } = {
       nama: String(body.customer?.nama ?? '').trim().toUpperCase(),
+      ...(alamat ? { alamat } : {}),
       nik: idJenis === 'ktp' ? String(body.customer?.nik ?? '').replace(/\D/g, '') : idKey(idJenis, idNomor),
       hp: String(body.customer?.hp ?? '').replace(/[^\d+]/g, ''),
       ...(idJenis === 'ktp' ? {} : { idJenis, idNomor, kewarganegaraan }),
@@ -829,13 +834,14 @@ export async function routes(app: FastifyInstance) {
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
-      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan) VALUES ($1,$2,$3,$4,1,now(),$5,$6)
+      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan, alamat) VALUES ($1,$2,$3,$4,1,now(),$5,$6,$7)
        ON CONFLICT (nik) DO UPDATE SET hp = COALESCE(NULLIF(EXCLUDED.hp, ''), customers.hp),
+         alamat = COALESCE(NULLIF(EXCLUDED.alamat, ''), customers.alamat),
          id_jenis = EXCLUDED.id_jenis, kewarganegaraan = COALESCE(EXCLUDED.kewarganegaraan, customers.kewarganegaraan),
          tx_count = customers.tx_count + 1, last_tx_at = now(), updated_at = now(),
          nama = CASE WHEN customers.verified_at IS NULL THEN EXCLUDED.nama ELSE customers.nama END,
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
-      [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null],
+      [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null, alamat || null],
     );
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
