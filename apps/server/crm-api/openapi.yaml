@@ -396,10 +396,11 @@ components:
         transaction_type_label: { type: string, example: Jual (buyback) }
         status:
           type: string
-          enum: [aktif, batal, menunggu_pembayaran, dibayar, lunas]
+          enum: [aktif, batal, menunggu_validasi, menunggu_pembayaran, dibayar, lunas]
           description: |
-            aktif = sedang dilayani · menunggu_pembayaran = BAST ditandatangani, menunggu transfer ·
-            dibayar = sudah ditransfer, menunggu tanda terima · lunas = selesai · batal
+            aktif = sedang dilayani · menunggu_validasi = BAST ditandatangani, menunggu validasi Head Store ·
+            menunggu_pembayaran = divalidasi Head Store, menunggu transfer · dibayar = (beli LM) dibayar, menunggu serah terima ·
+            lunas = selesai (jual: dana dibayarkan) · batal (termasuk ditolak Head Store)
         status_label: { type: string, example: Selesai }
         step: { type: string, enum: [welcome, cek, persetujuan, validasi, tinjau, pembayaran, tanda_terima, selesai] }
         step_label: { type: string }

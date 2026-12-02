@@ -149,10 +149,10 @@ export default function Tablet() {
           <Approval tx={tx} post={post} />
         ) : tx.step === 'tinjau' ? (
           <Review tx={tx} post={post} token={token} />
+        ) : tx.step === 'headstore' || tx.status === 'menunggu_validasi' ? (
+          <HeadStoreWait tx={tx} post={post} />
         ) : tx.step === 'pembayaran' ? (
           <Payment tx={tx} post={post} />
-        ) : tx.step === 'tanda_terima' ? (
-          <Receipt tx={tx} post={post} />
         ) : (
           <Finished tx={tx} />
         )}
@@ -358,11 +358,11 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
   return (
     <>
       <h1>Hasil pemeriksaan & penawaran</h1>
-      <div className="row">
+      <div className="row card-row">
         <div className="total-card grow">
           <div className="eyebrow">Estimasi harga emas Anda</div>
           <div className="big">{rupiah(total)}</div>
-          <div>
+          <div className="sub">
             {tx.items.length} item · berat bersih {gram(totalBersih(tx, 'awal'))} · harga final mengikuti hasil validasi
           </div>
         </div>
@@ -802,104 +802,75 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
   );
 }
 
-function Payment({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
+/** Step 6 (jual): signed — the Head Store checks the transaction before the money is paid. */
+function HeadStoreWait({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
-      <div className="grow" style={{ minWidth: 300 }}>
-        <div className="eyebrow">Pembayaran</div>
-        <h1>{tx.bank ? 'Dana sedang ditransfer' : 'Petugas menyiapkan uang tunai'}</h1>
-        <div className="total-card" style={{ margin: '12px 0' }}>
-          <div className="eyebrow">{tx.bank ? 'Ke rekening Anda' : 'Dibayar tunai'}</div>
-          <div className="big">{rupiah(totalTx(tx, 'final'))}</div>
-          {tx.bank && (
-            <div>
-              {tx.bank.bank} •••{tx.bank.norek.slice(-4)} a.n. {tx.bank.atasNama}
+    <div className="row status-row">
+      <div className="grow status-col">
+        <div className="card status-card">
+          <div className="body">
+            <div className="eyebrow">Validasi Head Store</div>
+            <h1>Transaksi Anda sedang divalidasi</h1>
+            <p className="status-text">Head Store sedang memeriksa transaksi Anda. Mohon tunggu sebentar di counter.</p>
+            <div className="total-card">
+              <div className="eyebrow">{tx.bank ? 'Akan ditransfer ke rekening Anda' : 'Akan dibayar tunai'}</div>
+              <div className="big">{rupiah(totalTx(tx, 'final'))}</div>
+              {tx.bank && (
+                <div className="sub">
+                  ke {tx.bank.bank} •••{tx.bank.norek.slice(-4)} a.n. {tx.bank.atasNama}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-        <div className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-          <span className="dot" style={{ background: 'var(--gold)' }} />{' '}
-          {tx.bank ? 'Petugas sedang memproses transfer. Bukti transfer akan tampil di layar ini.' : 'Uang tunai dihitung dan diserahkan kepada Anda di counter.'}
+          </div>
         </div>
         <Timeline entries={tx.timeline} limit={6} />
       </div>
-      <div className="grow" style={{ minWidth: 300 }}>
+      <div className="grow status-side">
         <RatingCard tx={tx} post={post} />
       </div>
     </div>
   );
 }
 
-function Receipt({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
-  const total = totalTx(tx, 'final');
-  const [sig, setSig] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const isPdf = tx.paidProofUrl?.endsWith('.pdf');
+/** Step 7 (jual): validated by the Head Store — transfer by Finance (customer may leave) or cash at the counter. */
+function Payment({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
-      <div className="card grow" style={{ minWidth: 300 }}>
-        <header>
-          {tx.bank ? 'Bukti transfer' : 'Pembayaran tunai'} <small>dari petugas</small>
-        </header>
-        <div className="body">
-          {tx.paidProofUrl && !isPdf && (
-            <img src={tx.paidProofUrl} alt="Bukti transfer" style={{ width: '100%', maxHeight: 420, objectFit: 'contain', borderRadius: 12, background: '#f4efe6' }} />
-          )}
-          {tx.paidProofUrl && isPdf && (
-            <a className="btn ghost" href={tx.paidProofUrl} target="_blank">
-              Buka bukti transfer (PDF)
-            </a>
-          )}
-          <p className="muted">
-            {tx.bank ? (
-              <>
-                Silakan cek mutasi rekening {tx.bank.bank} •••{tx.bank.norek.slice(-4)} di aplikasi bank Anda. Dana sebesar <b>{rupiah(total)}</b>{' '}
-                seharusnya sudah masuk.
-              </>
-            ) : (
-              <>
-                Hitung uang tunai <b>{rupiah(total)}</b> yang diserahkan petugas.
-              </>
+    <div className="row status-row">
+      <div className="grow status-col">
+        <div className="card status-card">
+          <div className="body">
+            <div className="eyebrow">{tx.bank ? 'Menunggu transfer' : 'Pembayaran tunai'}</div>
+            <h1>{tx.bank ? 'Dana sedang dalam proses pengiriman' : 'Petugas menyiapkan uang tunai'}</h1>
+            <p className="status-text">
+              {tx.bank
+                ? 'Transaksi Anda sudah divalidasi. Dana sedang dikirim ke rekening Anda.'
+                : 'Transaksi sudah divalidasi. Uang tunai dihitung dan diserahkan kepada Anda di counter.'}
+            </p>
+            <div className="total-card">
+              <div className="eyebrow">Total dibayarkan ke Anda</div>
+              <div className="big">{rupiah(totalTx(tx, 'final'))}</div>
+              <div className="sub">{tx.bank ? `ke ${tx.bank.bank} •••${tx.bank.norek.slice(-4)} a.n. ${tx.bank.atasNama}` : 'dibayar tunai di counter'}</div>
+            </div>
+            {tx.bank && (
+              <div className="wa-wait">
+                <span className="ms" aria-hidden>
+                  mark_chat_unread
+                </span>
+                <div>
+                  <b>Silakan tunggu notifikasi via WhatsApp</b>
+                  <div className="muted">
+                    Kami mengirim pemberitahuan ke {tx.customer.hp ? `nomor ${tx.customer.hp.replace(/\d(?=\d{4})/g, '•')}` : 'WhatsApp Anda'} setelah dana ditransfer.
+                    Anda boleh meninggalkan counter.
+                  </div>
+                </div>
+              </div>
             )}
-          </p>
-          <RatingCard tx={tx} post={post} compact />
+          </div>
         </div>
+        <Timeline entries={tx.timeline} limit={6} />
       </div>
-      <div className="card grow" style={{ minWidth: 300 }}>
-        <header>
-          Tanda terima dana <small>tahap terakhir</small>
-        </header>
-        <div className="body">
-          <dl className="kv">
-            <dt>No. transaksi</dt>
-            <dd>{tx.no}</dd>
-            <dt>Penerima</dt>
-            <dd>{tx.customer.nama}</dd>
-            <dt>Jumlah</dt>
-            <dd>{rupiah(total)}</dd>
-            <dt>Terbilang</dt>
-            <dd style={{ fontWeight: 500 }}>{terbilang(total)} rupiah</dd>
-          </dl>
-          <label style={{ display: 'flex', gap: 8, margin: '14px 0', fontSize: 15 }}>
-            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} />
-            Saya menyatakan dana sebesar {rupiah(total)} sudah saya terima {tx.bank ? 'di rekening saya' : 'secara tunai'}, dan transaksi ini selesai.
-          </label>
-          <label className="f">Tanda tangan Anda</label>
-          <SignaturePad onChange={setSig} />
-          <button
-            className="btn gold lg"
-            style={{ width: '100%', marginTop: 12 }}
-            disabled={busy || !ok || !sig}
-            onClick={async () => {
-              setBusy(true);
-              await post('receipt', { signature: sig, konfirmasi: ok });
-              setBusy(false);
-            }}
-          >
-            Tanda tangani & selesai
-          </button>
-        </div>
+      <div className="grow status-side">
+        <RatingCard tx={tx} post={post} />
       </div>
     </div>
   );
@@ -980,7 +951,7 @@ function Finished({ tx }: { tx: Transaction }) {
       <p className="muted finish-text">
         {tx.jenis === 'beli'
           ? `✓ ${tx.beli.length} keping logam mulia (${rupiah(totalTx(tx, 'final'))}) sudah Anda terima dan serah terima sudah ditandatangani.`
-          : `✓ Dana ${rupiah(totalTx(tx, 'final'))} sudah ${tx.bank ? `ditransfer ke ${tx.bank.bank} •••${tx.bank.norek.slice(-4)}` : 'dibayarkan tunai'} dan tanda terima sudah Anda tandatangani.`}
+          : `✓ Dana ${rupiah(totalTx(tx, 'final'))} sudah ${tx.bank ? `ditransfer ke ${tx.bank.bank} •••${tx.bank.norek.slice(-4)}` : 'dibayarkan tunai'}${tx.receivedAt ? ' dan tanda terima sudah Anda tandatangani' : ''}.`}
         {tx.waSentAt ? ' Nota & laporan juga sudah dikirim ke WhatsApp Anda.' : ''}
       </p>
       <div className="finish-grid">

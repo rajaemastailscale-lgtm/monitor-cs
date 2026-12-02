@@ -10,6 +10,7 @@ const ITEMS = [
   { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true, roles: COUNTER },
   { to: '/admin/riwayat', label: 'Riwayat', icon: 'history', roles: COUNTER },
   { to: '/admin/kamera', label: 'Kamera', icon: 'videocam', roles: COUNTER },
+  { to: '/headstore', label: 'Head Store', icon: 'verified_user', roles: ['headstore', ...ADMIN] },
   { to: '/finance', label: 'Finance', icon: 'payments', roles: ['finance', 'superadmin'] },
   { to: '/checker', label: 'Checker', icon: 'fact_check', roles: ['checker', ...ADMIN] },
   { to: '/edge', label: 'Edge', icon: 'router', roles: ADMIN },

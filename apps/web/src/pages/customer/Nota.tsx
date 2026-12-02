@@ -34,7 +34,7 @@ export default function Nota() {
         </div>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ letterSpacing: '.12em' }}>NOTA PEMBELIAN EMAS</h2>
-          <b style={{ color: tx.status === 'lunas' ? 'var(--ok)' : 'var(--gold)' }}>{tx.status === 'lunas' ? 'LUNAS · DANA DITERIMA' : STATUS_LABEL[tx.status].toUpperCase()}</b>
+          <b style={{ color: tx.status === 'lunas' ? 'var(--ok)' : 'var(--gold)' }}>{tx.status === 'lunas' ? (tx.receivedAt ? 'LUNAS · DANA DITERIMA' : 'LUNAS · DANA DIBAYARKAN') : STATUS_LABEL[tx.status].toUpperCase()}</b>
         </div>
         <div className="row" style={{ fontSize: 14, margin: '12px 0 24px' }}>
           <div className="grow">

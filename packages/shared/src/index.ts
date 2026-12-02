@@ -6,8 +6,8 @@ export const STEPS = [
   { key: 'persetujuan', label: 'Persetujuan' },
   { key: 'validasi', label: 'Validasi emas' },
   { key: 'tinjau', label: 'Tinjau' },
+  { key: 'headstore', label: 'Validasi Head Store' },
   { key: 'pembayaran', label: 'Pembayaran' },
-  { key: 'tanda_terima', label: 'Tanda terima' },
   { key: 'selesai', label: 'Selesai' },
 ] as const;
 
@@ -29,19 +29,22 @@ export const stepLabel = (key: string, jenis?: TxJenis | null) =>
   stepsFor(jenis).find((s) => s.key === key)?.label ?? STEPS_BELI.find((s) => s.key === key)?.label ?? key;
 export type Phase = 'awal' | 'validasi';
 /**
- * aktif → (BAST ditandatangani) menunggu_pembayaran → (bukti transfer) dibayar
- *       → (TTD tanda terima, tahap akhir) lunas.   Atau: batal.
+ * Jual / tukar: aktif → (BAST ditandatangani) menunggu_validasi → (Head Store memvalidasi) menunggu_pembayaran
+ *               → (Finance transfer / CS serahkan tunai) lunas. Pelanggan tidak menandatangani tanda terima.
+ * Beli LM:      aktif → menunggu_pembayaran → (pembayaran dicatat) dibayar → (TTD serah terima) lunas.
+ * Atau: batal (juga bila Head Store menolak).
  */
-export type TxStatus = 'aktif' | 'batal' | 'menunggu_pembayaran' | 'dibayar' | 'lunas';
+export type TxStatus = 'aktif' | 'batal' | 'menunggu_validasi' | 'menunggu_pembayaran' | 'dibayar' | 'lunas';
 export const STATUS_LABEL: Record<TxStatus, string> = {
   aktif: 'Aktif',
   batal: 'Batal',
+  menunggu_validasi: 'Menunggu validasi Head Store',
   menunggu_pembayaran: 'Menunggu pembayaran',
-  dibayar: 'Menunggu tanda terima',
+  dibayar: 'Menunggu serah terima',
   lunas: 'Selesai',
 };
 /** Transactions that already have a nota (BAST signed). */
-export const hasNota = (s: TxStatus) => s === 'menunggu_pembayaran' || s === 'dibayar' || s === 'lunas';
+export const hasNota = (s: TxStatus) => s === 'menunggu_validasi' || s === 'menunggu_pembayaran' || s === 'dibayar' || s === 'lunas';
 
 export const XRF_POINTS: Record<Phase, number> = { awal: 3, validasi: 2 };
 
@@ -54,6 +57,8 @@ export const JENIS_OPTIONS = ['Perhiasan', 'Logam mulia', 'Koin', 'Lainnya'];
  */
 export type TxJenis = 'jual' | 'beli' | 'tukar';
 export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', beli: 'Beli LM Raja Emas', tukar: 'Tukar tambah' };
+/** Types offered for new transactions. 'tukar' (tukar tambah) is no longer offered; the label stays for old records. */
+export const JENIS_TX_PILIHAN: readonly TxJenis[] = ['jual', 'beli'];
 export type MetodeBayar = 'tunai' | 'transfer';
 export const METODE_BAYAR_LABEL: Record<MetodeBayar, string> = { tunai: 'Tunai', transfer: 'Transfer bank' };
 /** Ulasan Google Maps: belum diminta → link diminta/dikirim → sudah mengulas (dikonfirmasi petugas). */
@@ -308,6 +313,8 @@ export interface Transaction {
   paidAt: string | null;
   /** Who recorded the payment (finance account for transfers, CS for cash) — staff only. */
   paidBy?: string | null;
+  /** Jual: Head Store check after the customer signed (null = not validated yet). */
+  headStore?: { validatedAt: string; by: string | null; catatan: string | null } | null;
 }
 
 /**
@@ -579,6 +586,9 @@ export function waMessage(tx: Transaction, origin: string): string {
     `${beli ? 'Total pembayaran' : 'Total dibayarkan'}: ${rupiah(totalTx(tx, 'final'))}`,
   ];
   if (beli) for (const b of tx.beli) lines.push(`${b.no}. ${b.nama} · No. seri ${b.serial ?? '-'}`);
+  // Jual: this message is the customer's notification that the money was paid (no receipt signature).
+  if (!beli && tx.status === 'lunas')
+    lines.push(tx.bank ? `Dana telah ditransfer ke rekening ${tx.bank.bank} ${maskNorek(tx.bank.norek)} a.n. ${tx.bank.atasNama}.` : 'Dana telah dibayarkan tunai di counter.');
   if (tx.notaUrl) lines.push('', `${beli ? 'Nota' : 'Nota pembelian'}: ${origin}${tx.notaUrl}`);
   for (const it of tx.items) if (it.reportUrl) lines.push(`Laporan uji XRF item ${it.no} (${it.nama}): ${origin}${it.reportUrl}`);
   lines.push('', 'Simpan pesan ini sebagai bukti transaksi.');

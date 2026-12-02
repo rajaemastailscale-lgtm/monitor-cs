@@ -1490,3 +1490,159 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .thermal-label .tl-kode { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 6px 0 2px; }
 .thermal-label .tl-kode svg { max-width: 100%; height: auto; }
 .thermal-label .tl-kode b { font-family: ui-monospace, Menlo, monospace; font-size: 13px; letter-spacing: 1px; }
+
+/* Head Store: list of transactions left, the selected one right (stacked on narrow screens) */
+.hs-grid { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 16px; align-items: start; }
+.hs-list { padding: 6px; max-height: calc(100vh - 260px); overflow: auto; position: sticky; top: calc(var(--topbar-h, 80px) + 12px); }
+.hs-row { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 14px; padding: 12px 14px; cursor: pointer; font: inherit; color: inherit; }
+.hs-row + .hs-row { border-top: 1px solid rgba(0, 0, 0, 0.06); }
+.hs-row:hover { background: rgba(110, 60, 160, 0.05); }
+.hs-row.sel { background: rgba(110, 60, 160, 0.1); box-shadow: inset 3px 0 0 var(--c-primary, #78439d); }
+.hs-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.hs-photos figure { margin: 0; }
+.hs-photos img, .hs-nofoto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: #f4efe6; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.hs-photos figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+@media (max-width: 900px) {
+  .hs-grid { grid-template-columns: 1fr; }
+  .hs-list { position: static; max-height: 320px; }
+}
+
+/* =====================================================================
+   Tablet pelanggan · revisi Figma "Layar · Tablet pelanggan" (Des 2026):
+   latar polos #f6f4f8, app bar ungu gelap solid, kartu putih datar
+   berbayang sangat lembut, ungu #604587 tanpa gradasi, kartu total putih
+   berbingkai emas dengan angka ungu. Hanya tablet pelanggan (.display) dan
+   layar tunggu/masuk tablet (.idle); konsol petugas tidak berubah.
+   Kartu yang sejajar selalu rata atas.
+   ===================================================================== */
+.display, .idle.tablet-masuk {
+  --c-page: #f6f4f8;
+  --c-surface: #ffffff;
+  --c-surface-low: #faf9fc;
+  --c-container: #f0edf4;
+  --c-border: #e3ddeb;
+  --c-border-strong: #a39aae;
+  --c-primary: #604587;
+  --c-primary-dark: #392c4b;
+  --c-primary-container: #eee8f4;
+  --c-text: #2d2635;
+  --c-text-2: #61596c;
+  --c-accent: #604587;
+  --c-gold-border: #a7882f;
+  --c-success: #16764c;
+  --c-success-soft: #e9f8f1;
+  --g-primary: #604587;
+  --c-surface-glass: #ffffff;
+  --shadow-glass: 0 12px 32px -4px rgba(57, 44, 75, .06);
+  --shadow-card: 0 12px 32px -4px rgba(57, 44, 75, .06);
+  --ink: var(--c-text); --muted: var(--c-text-2); --line: var(--c-border);
+  color: var(--c-text);
+}
+.display { background: var(--c-page); min-height: 100dvh; }
+
+/* app bar: solid dark purple */
+.display .topbar {
+  background: var(--c-primary-dark); border: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 6px 12px rgba(57, 44, 75, .06);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.display .topbar .where small, .display .topbar .who > span:first-child { color: #fff; }
+
+/* text */
+.display h1, .display .page h1 { color: var(--c-text); }
+.display .eyebrow { color: var(--c-accent); }
+.display .muted { color: var(--c-text-2); }
+.display a { color: var(--c-accent); }
+
+/* cards: white, flat, soft shadow, 20px corners */
+.display .card, .display .greet, .display .steps-list {
+  background: var(--c-surface); border: 0; border-radius: var(--r-xl); box-shadow: var(--shadow-card);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.display .greet { padding: var(--s6); }
+.display .card > header { color: var(--c-text); }
+.display .card > header small { color: var(--c-text-2); }
+.display .served-by { background: var(--c-primary-container); }
+
+/* camera / scale / XRF panels: dark purple */
+.display .panel, .display .xrf-reveal { background: var(--c-primary-dark); border-radius: var(--r-xl); }
+.display .panel .badge { background: rgba(96, 69, 135, .92); border-color: rgba(255, 255, 255, .16); }
+
+/* buttons: flat purple pills; secondary = outline */
+.display .btn:not(.ghost):not(.danger):not(:disabled),
+.display .btn.gold:not(:disabled) { background: var(--c-primary); color: #fff; box-shadow: 0 6px 8px rgba(57, 44, 75, .06); filter: none; }
+.display .btn:not(.ghost):not(.danger):not(:disabled):hover { background: #563d79; }
+.display .btn.ghost { background: transparent; border: 1px solid var(--c-border-strong); color: var(--c-accent); }
+.display .btn.danger { background: var(--c-surface); }
+.display .btn:disabled { background: var(--c-container); color: var(--c-border-strong); box-shadow: none; }
+.display .chip { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text); }
+.display .chip.on { background: var(--c-primary-container); border-color: var(--c-primary); color: var(--c-accent); }
+
+/* money card: white with a gold frame, amount in purple */
+.display .total-card {
+  background: var(--c-surface); color: var(--c-text-2);
+  border: 1px solid var(--c-gold-border); border-radius: var(--r-xl);
+  box-shadow: 0 12px 16px rgba(57, 44, 75, .06); padding: var(--s5);
+  display: flex; flex-direction: column; gap: var(--s2);
+}
+.display .total-card .eyebrow { color: var(--c-text-2); font-size: 11px; line-height: 16px; font-weight: 500; letter-spacing: 1.2px; }
+.display .total-card .big { color: var(--c-accent); font-size: 40px; line-height: 48px; font-weight: 700; margin: 0; }
+.display .total-card > :not(.eyebrow):not(.big) { color: var(--c-text-2); font-size: 12px !important; line-height: 16px; letter-spacing: .4px; opacity: 1 !important; }
+
+/* tables: grey-lilac rounded header inside a white card */
+.display table.items th { background: var(--c-container); color: var(--c-text-2); }
+.display table.items td { border-bottom-color: var(--c-border); }
+.display .karat { background: var(--c-primary); color: #fff; border-radius: var(--r-sm); }
+.display .pill.ok { background: var(--c-success-soft); color: var(--c-success); }
+.display .pill.live { background: var(--c-primary-container); color: var(--c-accent); }
+
+/* inputs, keypad, signature */
+.display input.in, .display select.in, .display textarea.in { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--r-md); }
+.display .keypad button { background: var(--c-surface-low); border: 1px solid var(--c-border); color: var(--c-text); }
+.display canvas.sign { border: 1px dashed var(--c-border-strong); background: var(--c-surface-low); }
+.display .stars { color: var(--c-primary); }
+
+/* rows of cards: always top-aligned (the right card never sits higher or lower than the left) */
+.display .row { align-items: flex-start; }
+.display .row > .total-card { align-self: flex-start; }
+.display .row.card-row { align-items: stretch; }
+.display .row.card-row > .total-card, .display .row.card-row > .card { align-self: stretch; }
+.display .row.card-row > .total-card { justify-content: center; }
+.display .welcome { align-items: flex-start; }
+
+/* waiting / payment screens: status card + timeline left, rating right */
+.status-row { gap: var(--s5); flex-wrap: wrap; }
+.status-col { min-width: 300px; flex: 1.5 1 0; display: flex; flex-direction: column; gap: var(--s4); }
+.status-side { min-width: 300px; flex: 1 1 0; }
+.status-col > .card + .card { margin-top: 0; }
+.status-card .body { padding: var(--s6) !important; display: flex; flex-direction: column; gap: var(--s4); }
+.status-card h1 { margin: 0 !important; font-size: 40px !important; line-height: 48px !important; font-weight: 700 !important; letter-spacing: -.8px; }
+.status-card .status-text { margin: 0; font-size: 16px; line-height: 24px; color: var(--c-text-2); }
+.wa-wait { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s4); border-radius: var(--r-lg); background: var(--c-success-soft); }
+.wa-wait .ms { font-size: 32px; color: var(--c-success); flex: none; }
+.wa-wait b { display: block; font-size: 16px; line-height: 24px; color: var(--c-text); }
+.wa-wait .muted { font-size: 14px; line-height: 22px; }
+
+/* waiting / sign-in screens before a transaction: same dark purple as the app bar */
+.display .idle, .idle.tablet-masuk { background: var(--c-primary-dark, #392c4b); }
+@media (max-width: 900px) {
+  .status-card h1 { font-size: 32px !important; line-height: 40px !important; }
+}
+.display .idle h1, .display .idle h2, .display .idle .muted { color: #fff; }
+/* card pages (Halaman kartu): chips — current page lavender, others white */
+.display .check-dots button { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text); box-shadow: none; }
+.display .check-dots button.on { background: var(--c-primary-container); border-color: var(--c-primary-container); color: var(--c-accent); }
+.display .pill.wait { background: var(--c-container); color: var(--c-text-2); }
+/* spacing between a card row and the note under it; amounts stay on one line */
+.display .row.card-row + p.muted { margin: var(--s4) 0; font-size: 14px; line-height: 22px; }
+.display table.items td.num, .display table.items th.num { white-space: nowrap; }
+/* stacked cards inside a flex column use the column gap only */
+.display .row > .grow[style*="column"] > .card + .card { margin-top: 0; }
+/* rating stars (Ikon/star): purple when chosen, light lilac otherwise */
+.display .stars.pick button { color: var(--c-border); }
+.display .stars.pick button.on { color: var(--c-primary); }
+/* document tiles (Kartu QR): same height in a row, titles on one line, buttons on one baseline */
+.display .doc-tiles { align-items: stretch; }
+.display .doc-tile { width: auto; min-width: 150px; border-color: var(--c-border); }
+.display .doc-tile b { white-space: nowrap; }
+.display .doc-tile .btn { margin-top: auto; }

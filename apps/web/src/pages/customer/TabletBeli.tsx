@@ -160,22 +160,21 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
 export function BeliPayment({ tx, rating }: { tx: Transaction; rating: ReactNode }) {
   const m = tx.pembayaran?.metode ?? 'tunai';
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
-      <div className="grow" style={{ minWidth: 300 }}>
-        <div className="eyebrow">Pembayaran · {METODE_BAYAR_LABEL[m]}</div>
-        <h1>{m === 'tunai' ? 'Silakan bayar tunai ke petugas' : 'Silakan transfer ke rekening Raja Emas'}</h1>
-        <div style={{ margin: '12px 0' }}>
-          <Total tx={tx} label="Jumlah dibayar" />
-        </div>
-        <div className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-          <span className="dot" style={{ background: 'var(--gold)' }} />
-          {m === 'tunai' ? 'Petugas menghitung uang dan mencatat pembayaran.' : 'Tunjukkan bukti transfer kepada petugas. Petugas mencatat pembayaran setelah dana diterima.'}
+    <div className="row status-row">
+      <div className="grow status-col">
+        <div className="card status-card">
+          <div className="body">
+            <div className="eyebrow">Pembayaran · {METODE_BAYAR_LABEL[m]}</div>
+            <h1>{m === 'tunai' ? 'Silakan bayar tunai ke petugas' : 'Silakan transfer ke rekening Raja Emas'}</h1>
+            <p className="status-text">
+              {m === 'tunai' ? 'Petugas menghitung uang dan mencatat pembayaran.' : 'Tunjukkan bukti transfer kepada petugas. Petugas mencatat pembayaran setelah dana diterima.'}
+            </p>
+            <Total tx={tx} label="Jumlah dibayar" />
+          </div>
         </div>
         <Timeline entries={tx.timeline} limit={6} />
       </div>
-      <div className="grow" style={{ minWidth: 300 }}>
-        {rating}
-      </div>
+      <div className="grow status-side">{rating}</div>
     </div>
   );
 }

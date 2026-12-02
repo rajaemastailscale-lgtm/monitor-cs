@@ -92,6 +92,15 @@ const edgeSetupLink = (server: string, token: string, cams: EdgeCams, xrfDevice:
   return `rajaemas-edge://setup?${q.toString()}`;
 };
 
+const ROLE_NAMA: Record<string, string> = {
+  superadmin: 'Admin pusat',
+  admin: 'Admin cabang',
+  cs: 'Petugas CS',
+  checker: 'Checker emas',
+  headstore: 'Head Store',
+  finance: 'Finance pusat',
+};
+
 export default function Pengaturan() {
   const nav = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
@@ -296,6 +305,7 @@ export default function Pengaturan() {
                   <option value="cs">Petugas CS</option>
                   <option value="admin">Admin cabang</option>
                   <option value="checker">Checker emas</option>
+                  <option value="headstore">Head Store</option>
                   {me.staff.role === 'superadmin' && <option value="finance">Finance pusat</option>}
                 </select>
               </div>
@@ -311,6 +321,33 @@ export default function Pengaturan() {
               >
                 Tambah
               </button>
+              {me.staff.role === 'superadmin' && (
+                <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--line, #eee)' }}>
+                  <b>Akun Head Store semua cabang</b>
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 8px' }}>
+                    Membuat akun <code>headstore.&lt;kode cabang&gt;</code> dengan PIN acak untuk tiap cabang yang belum punya Head Store. Daftar
+                    username + PIN diunduh sekali sebagai CSV — simpan di tempat aman dan bagikan ke Head Store masing-masing.
+                  </p>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      if (!confirm('Buat akun Head Store untuk semua cabang yang belum punya?')) return;
+                      run(async () => {
+                        const r = await api<{ dibuat: { kode: string; cabang: string; username: string; pin: string }[] }>('/api/admin/headstore-accounts', { body: {} });
+                        if (!r.dibuat.length) return alert('Semua cabang sudah punya akun Head Store.');
+                        const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+                        const csv = ['kode,cabang,username,pin', ...r.dibuat.map((d) => [d.kode, d.cabang, d.username, d.pin].map(esc).join(','))].join('\n');
+                        const a = document.createElement('a');
+                        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+                        a.download = 'akun-headstore.csv';
+                        a.click();
+                      }, 'Akun Head Store dibuat — CSV diunduh');
+                    }}
+                  >
+                    Buat akun Head Store semua cabang
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -613,7 +650,7 @@ export default function Pengaturan() {
                     {s.username}
                     {s.email && <div style={{ fontSize: 12 }}>{s.email}</div>}
                   </td>
-                  <td>{s.role === 'superadmin' ? 'Admin pusat' : s.role === 'admin' ? 'Admin cabang' : 'Petugas CS'}</td>
+                  <td>{ROLE_NAMA[s.role] ?? 'Petugas CS'}</td>
                   <td style={{ color: 'var(--gold)' }}>
                     {s.rating_avg != null ? `★ ${s.rating_avg.toLocaleString('id-ID')}` : <span className="muted">belum ada rating</span>}
                     {s.rating_n > 0 && <span className="muted"> ({s.rating_n})</span>}

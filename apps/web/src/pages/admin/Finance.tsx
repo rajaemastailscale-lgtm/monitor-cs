@@ -1,6 +1,6 @@
-// Finance pusat: every branch's sell transactions once the seller signed the agreement. Finance pays
-// out (uploads the transfer proof — the customer's tablet then asks for the receipt signature), can
-// undo a payout recorded by mistake, and follows each payout until the seller signs the receipt.
+// Finance pusat: every branch's sell transactions once the seller signed the agreement and the branch's
+// Head Store validated them. Finance pays out (uploads the transfer proof — the transaction is then done
+// and the seller gets WhatsApp) and can undo a payout recorded by mistake.
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STATUS_LABEL, rupiah, type Transaction, type TxStatus } from '@rajaemas/shared';
@@ -18,6 +18,8 @@ interface Row {
   paid_at: string | null;
   paid_by: string | null;
   paid_by_nama: string | null;
+  hs_validated_at: string | null;
+  hs_validated_nama: string | null;
   received_at: string | null;
   created_at: string;
   signed_at: string | null;
@@ -48,7 +50,6 @@ interface Data {
 }
 const TABS: { key: string; label: string }[] = [
   { key: 'menunggu_pembayaran', label: 'Perlu dibayar' },
-  { key: 'dibayar', label: 'Menunggu tanda terima' },
   { key: 'lunas', label: 'Selesai' },
   { key: '', label: 'Semua' },
 ];
@@ -111,7 +112,7 @@ export default function Finance() {
           <h1>Pembayaran ke penjual</h1>
         </div>
         <div className="fin-stats">
-          {(['menunggu_pembayaran', 'dibayar', 'lunas'] as TxStatus[]).map((k) => (
+          {(['menunggu_pembayaran', 'lunas'] as TxStatus[]).map((k) => (
             <button key={k} className={`fin-stat ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>
               <span className="muted">{TABS.find((t) => t.key === k)!.label}</span>
               <b>{rs[k]?.n ?? 0}</b>
@@ -298,6 +299,14 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
           <dd>{row.hp || '–'}</dd>
           <dt>Disetujui</dt>
           <dd>{fmtDate(row.signed_at ?? row.created_at)}</dd>
+          {row.hs_validated_at && (
+            <>
+              <dt>Head Store</dt>
+              <dd>
+                ✓ {row.hs_validated_nama} · {new Date(row.hs_validated_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+              </dd>
+            </>
+          )}
           {row.paid_at && (
             <>
               <dt>Dibayar</dt>
@@ -351,7 +360,7 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
               className="btn gold"
               style={{ marginTop: 10, width: '100%' }}
               disabled={busy || (!cash && !bukti)}
-              onClick={() => act(() => api(`/api/finance/tx/${row.id}/paid`, { body: { bukti: bukti ?? undefined } }), 'Status: dibayar — tablet penjual meminta tanda terima')}
+              onClick={() => act(() => api(`/api/finance/tx/${row.id}/paid`, { body: { bukti: bukti ?? undefined } }), 'Dibayar — transaksi selesai, penjual menerima WhatsApp')}
             >
               {cash ? 'Tandai sudah dibayar tunai' : 'Simpan bukti & tandai dibayar'}
             </button>
@@ -365,7 +374,7 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
             </a>
           </p>
         )}
-        {row.status === 'dibayar' && !row.received_at && (
+        {(row.status === 'dibayar' || row.status === 'lunas') && row.paid_at && !row.received_at && (
           <button
             className="btn ghost sm"
             disabled={busy}

@@ -6,6 +6,7 @@ import {
   GOOGLE_REVIEW_LABEL,
   JENIS_OPTIONS,
   JENIS_TX_LABEL,
+  JENIS_TX_PILIHAN,
   STATUS_LABEL,
   DOC_SHORT,
   hasNota,
@@ -74,6 +75,7 @@ function pageTitle(tx: Transaction | null): string {
     persetujuan: 'Menunggu persetujuan',
     validasi: 'Validasi emas',
     tinjau: 'Tinjau & tanda tangan',
+    headstore: 'Validasi Head Store',
     pembayaran: 'Pembayaran',
     tanda_terima: 'Tanda terima',
     selesai: 'Transaksi selesai',
@@ -690,7 +692,7 @@ function NewTx({
         >
           <label className="f">Jenis transaksi</label>
           <div className="chips">
-            {(Object.keys(JENIS_TX_LABEL) as TxJenis[]).map((j) => (
+            {JENIS_TX_PILIHAN.map((j) => (
               <button type="button" key={j} className={`chip ${jenis === j ? 'on' : ''}`} onClick={() => setJenis(j)}>
                 {JENIS_TX_LABEL[j]}
               </button>
@@ -1693,27 +1695,34 @@ function DoneTx({
 
       <div className="card grow" style={{ minWidth: 320 }}>
         <header>
-          {tx.status === 'menunggu_pembayaran' && '6 · Pembayaran'}
-          {tx.status === 'dibayar' && '7 · Tanda terima'}
+          {tx.status === 'menunggu_validasi' && '6 · Validasi Head Store'}
+          {tx.status === 'menunggu_pembayaran' && '7 · Pembayaran'}
           {tx.status === 'lunas' && 'Selesai'}
           <span className={`pill ${tx.status === 'lunas' ? 'ok' : 'live'}`}>{STATUS_LABEL[tx.status]}</span>
         </header>
         <div className="body">
+          {tx.status === 'menunggu_validasi' && (
+            <p style={{ marginTop: 0 }}>
+              <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
+                <span className="dot" style={{ background: 'var(--gold)' }} /> Menunggu validasi <b>Head Store</b>.
+              </span>{' '}
+              Pelanggan sudah menandatangani surat persetujuan. Setelah Head Store memvalidasi, transaksi {tx.bank ? <>naik ke <b>Finance</b> untuk ditransfer</> : <>kembali ke sini untuk penyerahan uang tunai</>}.
+            </p>
+          )}
           {tx.status === 'menunggu_pembayaran' && tx.bank && role === 'cs' && (
             <p style={{ marginTop: 0 }}>
               <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>
-                <span className="dot" style={{ background: 'var(--gold)' }} /> Diteruskan ke <b>Finance pusat</b>.
+                <span className="dot" style={{ background: 'var(--gold)' }} /> ✓ Divalidasi Head Store{tx.headStore?.by ? ` (${tx.headStore.by})` : ''} · diteruskan ke <b>Finance pusat</b>.
               </span>{' '}
-              Finance mentransfer <b>{rupiah(total)}</b> dan mengunggah buktinya; tablet pelanggan lalu menampilkan bukti dan meminta tanda tangan
-              tanda terima.
+              Tablet pelanggan menampilkan bahwa dana sedang dikirim dan notifikasi menyusul lewat WhatsApp. Pelanggan boleh meninggalkan counter.
             </p>
           )}
           {tx.status === 'menunggu_pembayaran' && !(tx.bank && role === 'cs') && (
             <>
               <p style={{ marginTop: 0 }}>
                 {tx.bank
-                  ? <>Transfer <b>{rupiah(total)}</b> ke rekening di samping, lalu unggah bukti transfernya. Tablet pelanggan langsung menampilkan bukti dan meminta tanda tangan tanda terima.</>
-                  : <>Pelanggan memilih <b>tunai</b>. Serahkan uang <b>{rupiah(total)}</b>, lalu tekan tombol di bawah (foto serah terima opsional). Tablet meminta tanda tangan tanda terima.</>}
+                  ? <>Transfer <b>{rupiah(total)}</b> ke rekening di samping, lalu unggah bukti transfernya. Transaksi selesai dan pelanggan menerima notifikasi WhatsApp.</>
+                  : <>✓ Divalidasi Head Store. Pelanggan memilih <b>tunai</b>: serahkan uang <b>{rupiah(total)}</b>, lalu tekan tombol di bawah (foto serah terima opsional). Transaksi langsung selesai.</>}
               </p>
               <div
                 className="panel"
@@ -1751,29 +1760,25 @@ function DoneTx({
             </>
           )}
 
-          {tx.status === 'dibayar' && (
-            <>
-              <p style={{ marginTop: 0 }}>
-                {tx.paidBy && (
-                  <>
-                    ✓ Dibayar oleh <b>{tx.paidBy}</b>.{' '}
-                  </>
-                )}
-                Menunggu pelanggan mengecek rekening dan menandatangani <b>tanda terima dana</b> di tablet.
-              </p>
-              {tx.paidProofUrl && (
-                <a href={tx.paidProofUrl} target="_blank">
-                  Lihat bukti transfer
-                </a>
-              )}
-            </>
+          {tx.status === 'lunas' && tx.paidProofUrl && (
+            <p style={{ marginTop: 0 }}>
+              <a href={tx.paidProofUrl} target="_blank">
+                Lihat bukti {tx.bank ? 'transfer' : 'serah terima'}
+              </a>
+            </p>
           )}
 
           {tx.status === 'lunas' && (
             <>
               <p style={{ marginTop: 0 }}>
-                ✓ Pelanggan sudah menandatangani tanda terima
-                {tx.receivedAt && ` pukul ${new Date(tx.receivedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`}.
+                {tx.receivedAt ? (
+                  <>
+                    ✓ Pelanggan sudah menandatangani tanda terima pukul{' '}
+                    {new Date(tx.receivedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.
+                  </>
+                ) : (
+                  <>✓ Dana sudah dibayarkan{tx.paidBy ? ` oleh ${tx.paidBy}` : ''}{tx.paidAt ? ` pukul ${new Date(tx.paidAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : ''}.</>
+                )}
                 {tx.waSentAt && ' Nota & laporan sudah dikirim ke WhatsApp.'}
               </p>
               <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -1860,7 +1865,7 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
         onChange={(e) => run(() => api(`/api/tx/${tx.id}/jenis`, { body: { jenis: e.target.value } }), 'Jenis transaksi diubah')}
         aria-label="Jenis transaksi"
       >
-        {(Object.keys(JENIS_TX_LABEL) as TxJenis[]).map((j) => (
+        {(JENIS_TX_PILIHAN.includes(tx.jenis) ? JENIS_TX_PILIHAN : [...JENIS_TX_PILIHAN, tx.jenis]).map((j) => (
           <option key={j} value={j} disabled={(j === 'beli') !== (tx.jenis === 'beli') && (tx.step !== 'welcome' || tx.items.length + tx.beli.length > 0)}>
             {JENIS_TX_LABEL[j]}
           </option>

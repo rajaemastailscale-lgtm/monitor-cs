@@ -142,6 +142,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     completedAt: t.completed_at?.toISOString() ?? null,
     paidAt: t.paid_at?.toISOString() ?? null,
     paidBy: t.paid_by_nama ?? null,
+    headStore: t.hs_validated_at ? { validatedAt: t.hs_validated_at.toISOString(), by: t.hs_validated_nama ?? null, catatan: t.hs_catatan ?? null } : null,
   };
 }
 
@@ -253,7 +254,13 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
           );
           break;
         }
-        push('info', d.metode === 'tunai' ? 'Dana dibayarkan tunai oleh petugas' : 'Dana telah ditransfer ke rekening Anda — bukti transfer tersedia', fileUrl(d.bukti));
+        push('info', d.metode === 'tunai' ? 'Dana dibayarkan tunai oleh petugas — transaksi selesai' : 'Dana telah ditransfer ke rekening Anda — transaksi selesai', fileUrl(d.bukti));
+        break;
+      case 'hs.validasi':
+        push('info', 'Transaksi divalidasi Head Store — dana diteruskan untuk dibayarkan');
+        break;
+      case 'hs.tolak':
+        push('koreksi', `Transaksi tidak disetujui Head Store${d.alasan ? ` — ${d.alasan}` : ''}`);
         break;
       case 'tx.unpaid':
         push('koreksi', `Catatan pembayaran dibatalkan finance${d.alasan ? ` — ${d.alasan}` : ''}; pembayaran diproses ulang`);

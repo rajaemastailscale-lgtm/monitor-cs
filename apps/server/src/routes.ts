@@ -15,7 +15,7 @@ import {
   subNo,
   type MetodeBayar,
   GOOGLE_REVIEW_LABEL,
-  JENIS_TX_LABEL,
+  JENIS_TX_PILIHAN,
   type GoogleReview,
   finalPhase,
   phaseStarted,
@@ -277,8 +277,8 @@ function stepGuard(tx: Transaction, to: StepKey) {
       need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
   }
-  if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
-    throw bad('Tahap ini berjalan otomatis: BAST ditandatangani → bukti transfer diunggah → pelanggan menandatangani tanda terima');
+  if (to === 'headstore' || to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
+    throw bad('Tahap ini berjalan otomatis: BAST ditandatangani → Head Store memvalidasi → Finance membayar');
 }
 
 // ---------- Payout account check (api.co.id Bank Validation) ----------
@@ -436,11 +436,11 @@ export async function routes(app: FastifyInstance) {
     );
     const today = await one(
       `SELECT count(*)::int AS n,
-              count(*) FILTER (WHERE status IN ('menunggu_pembayaran','dibayar','lunas'))::int AS deal,
+              count(*) FILTER (WHERE status IN ('menunggu_validasi','menunggu_pembayaran','dibayar','lunas'))::int AS deal,
               round(avg(rating)::numeric, 2)::float AS rating_avg,
               count(rating)::int AS rating_n,
               count(*) FILTER (WHERE status = 'batal')::int AS batal,
-              COALESCE(sum(total) FILTER (WHERE status IN ('menunggu_pembayaran','dibayar','lunas')),0)::bigint AS nilai
+              COALESCE(sum(total) FILTER (WHERE status IN ('menunggu_validasi','menunggu_pembayaran','dibayar','lunas')),0)::bigint AS nilai
          FROM transactions WHERE branch_id = $1 AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta'`,
       [s.branchId],
     );
@@ -476,8 +476,9 @@ export async function routes(app: FastifyInstance) {
     const username = String(b.username ?? '').trim().toLowerCase();
     if (!b.nama?.trim() || !/^[a-z0-9._-]{3,30}$/.test(username)) throw bad('Nama & username (3–30 huruf/angka) wajib');
     if (!/^\d{6}$/.test(String(b.pin ?? ''))) throw bad('PIN harus 6 digit');
-    // finance = finance pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang
-    const role = ['admin', 'checker'].includes(b.role) ? b.role : b.role === 'finance' && s.role === 'superadmin' ? 'finance' : 'cs';
+    // finance = finance pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang;
+    // headstore = kepala toko cabang, memvalidasi transaksi jual sebelum dibayar finance
+    const role = ['admin', 'checker', 'headstore'].includes(b.role) ? b.role : b.role === 'finance' && s.role === 'superadmin' ? 'finance' : 'cs';
     const exists = await one('SELECT 1 FROM staff WHERE username = $1', [username]);
     if (exists) throw bad('Username sudah dipakai');
     await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [
@@ -489,6 +490,30 @@ export async function routes(app: FastifyInstance) {
     ]);
     await audit(null, s.nama, 'staff.create', { username, role });
     return { ok: true };
+  });
+
+  // Admin pusat: one Head Store account per branch that has none yet (headstore.<kode>, random 6-digit PIN).
+  // The PINs are returned once — the page downloads them as CSV; only their hashes are stored.
+  app.post('/api/admin/headstore-accounts', async (req) => {
+    const s = adminOf(req);
+    if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    const branches = await q(
+      `SELECT b.id, b.kode, b.nama FROM branches b
+        WHERE NOT EXISTS (SELECT 1 FROM staff x WHERE x.branch_id = b.id AND x.role = 'headstore')
+        ORDER BY b.kode`,
+    );
+    const dibuat: { kode: string; cabang: string; username: string; pin: string }[] = [];
+    for (const b of branches) {
+      const base = `headstore.${String(b.kode).toLowerCase().replace(/[^a-z0-9._-]/g, '-')}`.slice(0, 30);
+      let username = base;
+      for (let i = 2; await one('SELECT 1 FROM staff WHERE username = $1', [username]); i++) username = `${base.slice(0, 27)}-${i}`;
+      const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+      const nama = `HEAD STORE ${String(b.nama).replace(/^RAJA EMAS\s*-\s*/i, '')}`.toUpperCase().slice(0, 80);
+      await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [b.id, nama, username, hashPin(pin), 'headstore']);
+      dibuat.push({ kode: b.kode, cabang: b.nama, username, pin });
+    }
+    await audit(null, s.nama, 'staff.headstore_bulk', { jumlah: dibuat.length, usernames: dibuat.map((d) => d.username) });
+    return { dibuat };
   });
 
   // PIN for a staff member of this branch — needed first for CS synced from the CRM (they arrive without one).
@@ -728,7 +753,7 @@ export async function routes(app: FastifyInstance) {
       idvOverride?: string;
       jenis?: string;
     };
-    const jenis = body.jenis && body.jenis in JENIS_TX_LABEL ? body.jenis : 'jual';
+    const jenis = body.jenis && (JENIS_TX_PILIHAN as readonly string[]).includes(body.jenis) ? body.jenis : 'jual';
     const demo = !!(await one('SELECT demo FROM staff WHERE id = $1', [s.sid]))?.demo;
     const ktpPath = parseKtpRef(body.ktpRef);
     // Identity document: KTP (NIK + Dukcapil), or SIM / passport — no NIK on those, so no Dukcapil
@@ -880,13 +905,13 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Transaction type label (jual / beli / tukar) — can be corrected by staff at any time, audited.
+  // Transaction type label (jual / beli; tukar tambah no longer offered) — can be corrected by staff at any time, audited.
   app.post('/api/tx/:id/jenis', async (req) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     const jenis = String((req.body as any)?.jenis ?? '');
-    if (!(jenis in JENIS_TX_LABEL)) throw bad('Jenis transaksi tidak dikenal');
+    if (!(JENIS_TX_PILIHAN as readonly string[]).includes(jenis)) throw bad('Jenis transaksi tidak dikenal');
     // Beli has its own flow and items: switching to or from it only before anything was recorded.
     if ((jenis === 'beli') !== (t.jenis === 'beli')) {
       const n = await one(
@@ -956,21 +981,26 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  /** Sell flow: Raja Emas paid the seller (transfer with proof, or cash with optional photo). */
+  /**
+   * Sell flow: Raja Emas paid the seller (transfer with proof, or cash with optional photo). Only after the
+   * Head Store validated it. No receipt signature any more: paid = done, and the customer gets WhatsApp.
+   */
   async function payout(t: any, s: StaffSession, bukti?: string) {
     const by = s.role === 'finance' ? `${s.nama} (finance)` : s.nama;
     const cash = t.pembayaran?.metode === 'tunai';
     if (!cash && !bukti) throw bad('Unggah bukti transfer');
     const file = bukti ? decodeUpload(bukti, true) : null;
     const buktiPath = file ? await saveFile('bukti', file.buf, file.ext) : null;
-    await q(
-      `UPDATE transactions SET status = 'dibayar', step = 'tanda_terima', paid_at = now(), paid_proof_path = $1,
+    const r = await q(
+      `UPDATE transactions SET status = 'lunas', step = 'selesai', paid_at = now(), completed_at = now(), paid_proof_path = $1,
               paid_by = $3, paid_by_nama = $4
-        WHERE id = $2 AND status = 'menunggu_pembayaran'`,
+        WHERE id = $2 AND status = 'menunggu_pembayaran' RETURNING id`,
       [buktiPath, t.id, s.sid, s.nama],
     );
+    if (!r.length) throw bad('Transaksi tidak sedang menunggu pembayaran');
     await audit(t.id, by, 'tx.paid', { bukti: buktiPath, metode: cash ? 'tunai' : 'transfer', oleh: s.nama, role: s.role });
     await publishTx(t.counter_id);
+    void autoWhatsApp(t.id);
   }
 
   // ---------- Finance pusat: payouts of every branch ----------
@@ -986,7 +1016,7 @@ export async function routes(app: FastifyInstance) {
     const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo, t.paid_by, t.paid_by_nama,
-              t.paid_proof_path, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
+              t.hs_validated_at, t.hs_validated_nama, t.paid_proof_path, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
               s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
          FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
         WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
@@ -1036,19 +1066,100 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Undo a payout recorded by mistake (wrong proof / transfer failed) — only before the seller signed the receipt.
+  // Undo a payout recorded by mistake (wrong proof / transfer failed). Sell flow has no receipt signature any
+  // more, so a paid (lunas) payout can be undone; the old flow's signed receipts (received_at) cannot.
   app.post('/api/finance/tx/:id/batal-bayar', async (req) => {
     const s = financeOf(req);
     const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
     if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
-    if (t.status !== 'dibayar' || t.received_at) throw bad('Hanya pembayaran yang belum ditandatangani penjual yang bisa dibatalkan');
+    if (!['dibayar', 'lunas'].includes(t.status) || !t.paid_at || t.received_at) throw bad('Hanya pembayaran yang belum ditandatangani penjual yang bisa dibatalkan');
     const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 200);
     if (alasan.length < 5) throw bad('Tulis alasan pembatalan pembayaran');
     await q(
-      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', paid_at = NULL, paid_proof_path = NULL, paid_by = NULL, paid_by_nama = NULL WHERE id = $1 AND status = 'dibayar'`,
+      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', paid_at = NULL, completed_at = NULL, paid_proof_path = NULL, paid_by = NULL, paid_by_nama = NULL
+        WHERE id = $1 AND status IN ('dibayar', 'lunas') AND received_at IS NULL`,
       [t.id],
     );
     await audit(t.id, `${s.nama} (finance)`, 'tx.unpaid', { alasan, bukti: t.paid_proof_path, sebelumnya: t.paid_by_nama });
+    await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
+  // ---------- Head Store: validates each sell transaction of its branch before Finance pays ----------
+  // After the customer signs the BAST the transaction waits here (menunggu_validasi). Validasi → Finance
+  // (transfer) or CS (cash) pays; the customer's tablet says the money is on its way. Tolak → batal.
+  const headStoreOf = (req: FastifyRequest) => {
+    const s = staffOf(req);
+    if (s.role !== 'headstore' && !isAdmin(s.role)) throw new HttpError(403, 'Khusus Head Store');
+    return s;
+  };
+  const hsTx = async (s: StaffSession, id: string) => {
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT * FROM transactions WHERE id = $1 AND branch_id = $2', [id, s.branchId]) : null;
+    if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
+    return t;
+  };
+
+  app.get('/api/headstore/tx', async (req) => {
+    const s = headStoreOf(req);
+    const f = req.query as { tab?: string; q?: string; demo?: string };
+    const tab = ['perlu', 'divalidasi', 'ditolak'].includes(f.tab ?? '') ? f.tab! : 'perlu';
+    const where =
+      tab === 'perlu'
+        ? "t.status = 'menunggu_validasi'"
+        : tab === 'divalidasi'
+          ? 't.hs_validated_at IS NOT NULL'
+          : "t.status = 'batal' AND EXISTS (SELECT 1 FROM audit_log a WHERE a.tx_id = t.id AND a.action = 'hs.tolak')";
+    const rows = await q(
+      `SELECT t.id, t.no, t.status, t.total, t.bank, t.pembayaran, t.demo, t.created_at, t.hs_validated_at, t.hs_validated_nama, t.paid_at,
+              t.customer->>'nama' AS nama, c.nama AS counter, st.nama AS staff,
+              (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at,
+              (SELECT count(*) FROM items i WHERE i.tx_id = t.id)::int AS n_item
+         FROM transactions t JOIN counters c ON c.id = t.counter_id JOIN staff st ON st.id = t.staff_id
+        WHERE t.branch_id = $1 AND t.jenis <> 'beli' AND ${where} AND ($3 OR NOT t.demo)
+          AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%')
+        ORDER BY ${tab === 'perlu' ? 't.created_at ASC' : 'COALESCE(t.hs_validated_at, t.completed_at, t.created_at) DESC'} LIMIT 200`,
+      [s.branchId, f.q?.trim() || null, f.demo === '1'],
+    );
+    const perlu = await one(
+      `SELECT count(*)::int AS n, COALESCE(sum(total), 0)::bigint AS total FROM transactions
+        WHERE branch_id = $1 AND jenis <> 'beli' AND status = 'menunggu_validasi' AND ($2 OR NOT demo)`,
+      [s.branchId, f.demo === '1'],
+    );
+    return { tab, perlu: { n: perlu.n, total: Number(perlu.total) }, rows: rows.map((r) => ({ ...r, total: Number(r.total) })) };
+  });
+
+  app.get('/api/headstore/tx/:id', async (req) => {
+    const s = headStoreOf(req);
+    const t = await hsTx(s, (req.params as { id: string }).id);
+    return loadTx(t.id);
+  });
+
+  app.post('/api/headstore/tx/:id/validasi', async (req) => {
+    const s = headStoreOf(req);
+    const t = await hsTx(s, (req.params as { id: string }).id);
+    if (t.status !== 'menunggu_validasi') throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    const catatan = String((req.body as any)?.catatan ?? '').trim().slice(0, 300) || null;
+    const r = await q(
+      `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', hs_validated_at = now(), hs_validated_by = $2,
+              hs_validated_nama = $3, hs_catatan = $4
+        WHERE id = $1 AND status = 'menunggu_validasi' RETURNING id`,
+      [t.id, s.sid, s.nama, catatan],
+    );
+    if (!r.length) throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    await audit(t.id, `${s.nama} (Head Store)`, 'hs.validasi', { catatan, total: Number(t.total), metode: t.pembayaran?.metode ?? null });
+    await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
+  app.post('/api/headstore/tx/:id/tolak', async (req) => {
+    const s = headStoreOf(req);
+    const t = await hsTx(s, (req.params as { id: string }).id);
+    if (t.status !== 'menunggu_validasi') throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 300);
+    if (alasan.length < 5) throw bad('Tulis alasan penolakan');
+    const r = await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1 AND status = 'menunggu_validasi' RETURNING id`, [t.id]);
+    if (!r.length) throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    await audit(t.id, `${s.nama} (Head Store)`, 'hs.tolak', { alasan });
     await publishTx(t.counter_id);
     return { ok: true };
   });
@@ -2192,8 +2303,8 @@ export async function routes(app: FastifyInstance) {
     try {
       await client.query('BEGIN');
       await client.query(
-        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'pembayaran', pembayaran = $5,
-                status = 'menunggu_pembayaran' WHERE id = $4 AND status = 'aktif'`,
+        `UPDATE transactions SET bank = $1, signature_path = $2, total = $3, step = 'headstore', pembayaran = $5,
+                status = 'menunggu_validasi' WHERE id = $4 AND status = 'aktif'`,
         [bankData && JSON.stringify(bankData), sig, total, tx.id, JSON.stringify({ metode })],
       );
       await client.query('COMMIT');
@@ -2217,7 +2328,7 @@ export async function routes(app: FastifyInstance) {
 
   app.post('/api/display/:token/rating', async (req) => {
     const { token } = req.params as { token: string };
-    const { counter, tx } = await txForDisplay(token, ['menunggu_pembayaran', 'dibayar', 'lunas']);
+    const { counter, tx } = await txForDisplay(token, ['menunggu_validasi', 'menunggu_pembayaran', 'dibayar', 'lunas']);
     const b = req.body as { rating: number; comment?: string };
     const rating = Math.round(Number(b.rating));
     if (!(rating >= 1 && rating <= 5)) throw bad('Pilih 1–5 bintang');
@@ -2228,10 +2339,11 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // FINAL STEP: customer confirms receipt of the money with a digital signature.
+  // Beli LM, final step: the buyer confirms receiving the bars with a digital signature.
   app.post('/api/display/:token/receipt', { bodyLimit: 5 * 1024 * 1024 }, async (req) => {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token, ['dibayar']);
+    if (tx.jenis !== 'beli') throw bad('Penjualan emas tidak memakai tanda terima — selesai setelah dana dibayarkan');
     const b = req.body as { signature: string; konfirmasi: boolean };
     if (!b.konfirmasi) throw bad(tx.jenis === 'beli' ? 'Centang konfirmasi bahwa logam mulia sudah diterima' : 'Centang konfirmasi bahwa dana sudah diterima');
     const m = /^data:image\/png;base64,(.+)$/.exec(b.signature ?? '');

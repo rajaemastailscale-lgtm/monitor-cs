@@ -22,7 +22,8 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | Beli LM Raja Emas | Harga jual dari Google Sheet, nomor seri wajib & unik, surat pembelian, serah terima | [6a](#6a-alur-beli-lm-raja-emas) |
 | Timbangan air | Alfa Mirage / Matsuhaku TWS-153 lewat RS232 kedua di Orange Pi, atau input manual | [5.4b](#54b-timbangan-air-alfa-mirage--matsuhaku-tws-153) |
 | Pilihan pengukuran untuk harga | CS memilih satu titik XRF, rata-rata XRF, atau satu hasil timbangan air per item | [7](#7-aturan-bisnis-berat-kadar-karat-harga) |
-| Finance pusat (`/finance`) | Pembayaran ke penjual semua cabang, unggah bukti, batalkan, **tercatat siapa yang membayar** | [5.7](#57-pembayaran--tanda-terima-tahap-akhir) |
+| Finance pusat (`/finance`) | Pembayaran ke penjual semua cabang, unggah bukti, batalkan, **tercatat siapa yang membayar** | [5.7](#57-pembayaran-tahap-akhir--tanpa-tanda-terima) |
+| Head Store (`/headstore`) | Validasi tiap transaksi jual setelah BAST sebelum naik ke Finance; pelanggan tidak lagi TTD tanda terima, cukup notifikasi WhatsApp | [5.6](#56-persetujuan-validasi-bast) |
 | Checker emas (`/checker`) | Label termal 58 mm per item (jenis, gramasi, kadar, karat, QR laporan) | [5.10](#510-checker-emas--label-termal) |
 | Bayar tunai ke penjual | Pilihan *Tunai* di tahap Tinjau, tanpa rekening | [5.6](#56-persetujuan-validasi-bast) |
 | Akun demo | Tanpa KTP/Dukcapil, berat & XRF diisi otomatis, transaksi ditandai DEMO | [2](#2-peran--akses) |
@@ -65,6 +66,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | **Raja Emas CS** (`apps/cs-android`, `rajaemas-monitoring-cs.apk`) | APK untuk CS/admin: membuka konsol `/admin`; menampilkan **QR Pasang tablet** untuk tablet pelanggan | Capacitor 8 (Android) |
 | **Finance pusat** (`/finance`) | Pembayaran ke penjual semua cabang: daftar, unggah bukti transfer, batalkan status dibayar, rekap per petugas finance | Vite + React |
 | **Checker emas** (`/checker`) | Emas yang dibeli cabang per item + cetak label termal 58 mm | Vite + React |
+| **Head Store** (`/headstore`) | Validasi transaksi jual cabang setelah BAST, sebelum dibayar Finance | Vite + React |
 | **Laporan XRF & nota** (`/laporan/…`, `/nota/…`, `/dokumen/…`) | Dokumen publik yang dibuka dari QR atau tombol *Lihat* di tablet; tombol cetak/PDF (`?print=1` langsung membuka dialog cetak) | Vite + React |
 | **Server** | API, realtime, penyimpanan foto/PDF, pembaca PDF XRF, pembaca layar timbangan cadangan (AI) | Node.js, Fastify, PostgreSQL |
 | **Edge** (per counter) | Mengambil gambar dari kamera dan mengirim ke server | Node.js + ffmpeg **atau** aplikasi Android (Kotlin) |
@@ -78,6 +80,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | **CS / petugas** | Ya | Konsol transaksi (jual & beli LM), timbang, foto, XRF, timbangan air, pilih pengukuran untuk harga, bayar tunai, riwayat |
 | **Finance pusat** (`finance`) | Ya → langsung ke `/finance` | Pembayaran transfer ke penjual di **semua cabang**: unggah bukti, batalkan status dibayar (dengan alasan). Setiap pembayaran mencatat petugas finance yang melakukannya. Hanya admin pusat yang bisa membuat akun finance |
 | **Checker emas** (`checker`) | Ya → langsung ke `/checker` | Melihat emas yang dibeli cabangnya dan mencetak label termal |
+| **Head Store** (`headstore`) | Ya → langsung ke `/headstore` | Kepala toko cabang. Memeriksa setiap transaksi jual cabangnya setelah pelanggan menandatangani BAST (hasil timbang & kadar awal → final, foto, identitas, rekening tujuan), lalu **Validasi** (naik ke Finance / CS tunai) atau **Tolak** dengan alasan (transaksi batal). Dibuat admin cabang di *Pengaturan → Tambah petugas*, atau sekaligus untuk semua cabang oleh admin pusat (*Buat akun Head Store semua cabang* → `headstore.<kode>`, PIN acak, CSV diunduh sekali) |
 | **Akun demo** (`staff.demo = true`) | Ya | Seperti CS, tetapi tanpa foto KTP & verifikasi Dukcapil, dan bisa **mengisi berat + XRF otomatis**. Transaksinya ditandai `demo` dan disembunyikan dari Finance secara bawaan. Untuk peragaan saja |
 | **Pelanggan / penjual** | **Tidak pernah login** | Hanya tablet di meja CS (dikenali dari token counter di URL), lalu nota & laporan dari QR (link bertanda tangan) |
 | **Edge** (laptop/mini PC/tablet) | Token agent per counter | Mengirim gambar kamera ke server |
@@ -97,6 +100,7 @@ checker → Checker.
 | `akun-finance.csv` | 5 akun finance pusat `finance1` … `finance5` (nama FINANCE 1–5; ubah ke nama orangnya di Pengaturan) |
 | `akun-checker.csv` | Checker tiap cabang `checker.<kode>` (135 cabang, termasuk PUSAT) |
 | `akun-demo.csv` | Akun demo `demo.cengkareng` |
+| `akun-headstore.csv` | Head Store tiap cabang `headstore.<kode>` (diunduh admin pusat dari Pengaturan) |
 
 Semua file `akun-*.csv` diabaikan git dan berisi PIN; simpan di tempat aman. Akun checker baru bisa
 dibuat admin cabang di *Pengaturan → Tambah petugas* (peran *Checker emas*), akun finance oleh admin pusat.
@@ -470,27 +474,35 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 
    Lalu pelanggan membubuhkan tanda tangan dan mencentang pernyataan (teksnya menyesuaikan cara bayar).
    Server menyimpan tanda tangan (PNG), mengunci total, menyimpan `pembayaran.metode`, dan mengubah
-   status menjadi *menunggu pembayaran* dalam satu transaksi database.
+   status menjadi *menunggu validasi Head Store* (`menunggu_validasi`) dalam satu transaksi database.
+4. **Validasi Head Store** (`/headstore`): Head Store cabang memeriksa transaksi (hasil awal → final, foto,
+   identitas, rekening dan hasil cek rekening, dokumen) lalu:
+   - **Validasi** (catatan opsional) → status `menunggu_pembayaran`, tercatat siapa dan kapan
+     (`hs_validated_by`, `hs_validated_nama`, `hs_validated_at`, `hs_catatan`). Tablet pelanggan menampilkan
+     *Dana sedang dalam proses pengiriman — silakan tunggu notifikasi via WhatsApp* (transfer), atau
+     *Petugas menyiapkan uang tunai* (tunai). Pelanggan transfer boleh meninggalkan counter.
+   - **Tolak** (alasan wajib) → transaksi `batal`; tablet menampilkan transaksi dibatalkan.
 
-### 5.7 Pembayaran & tanda terima (tahap akhir)
+   Finance tidak bisa membayar dan CS tidak bisa menyerahkan tunai sebelum transaksi divalidasi.
 
-1. Setelah BAST:
+### 5.7 Pembayaran (tahap akhir) — tanpa tanda terima
+
+1. Setelah divalidasi Head Store:
    - **Transfer** → transaksi masuk ke **Finance pusat** (`/finance`). Petugas finance melihat total dan
      rekening (tombol salin), mentransfer, lalu mengunggah **bukti transfer** (JPG/PNG/PDF). Konsol CS
      menampilkan *Diteruskan ke Finance pusat* (admin cabang tetap bisa mengunggah sebagai cadangan).
    - **Tunai** → CS menyerahkan uang lalu menekan *Uang tunai sudah diserahkan* (foto serah terima opsional).
 
-   Status → `dibayar`. Server mencatat **siapa yang membayar** (`transactions.paid_by`, `paid_by_nama`).
+   Status langsung → `lunas` (selesai) dan **WhatsApp** otomatis terkirim ke pelanggan (bila gateway aktif) dengan
+   nota, laporan, dan keterangan dana sudah ditransfer / dibayar tunai. Server mencatat **siapa yang membayar** (`transactions.paid_by`, `paid_by_nama`).
    Halaman Finance menampilkan kolom *Dibayar oleh*, **rekap per petugas finance** (jumlah transaksi, total,
    hari ini, terakhir), dan filter per petugas. Pembayaran yang salah (transfer gagal, salah bukti) bisa
-   **dibatalkan** finance dengan alasan selama penjual belum menandatangani tanda terima; status kembali
-   ke *menunggu pembayaran*, pencatat pembayaran dihapus, dan kejadiannya tercatat di audit log.
-2. Tablet menampilkan bukti transfer dan meminta pelanggan mengecek mutasi rekeningnya.
-   Selama menunggu, pelanggan bisa memberi **rating ★1–5 + komentar**.
-3. **Tahap akhir:** pelanggan mencentang "dana sudah saya terima" dan **menandatangani tanda
-   terima secara digital**. Baru saat itu status menjadi `lunas`. Nota memuat kedua tanda tangan
-   (BAST & dana diterima) dan bukti transfer.
-4. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
+   **dibatalkan** finance dengan alasan; status kembali ke *menunggu pembayaran*, pencatat pembayaran
+   dihapus, dan kejadiannya tercatat di audit log.
+2. **Pelanggan tidak lagi menandatangani tanda terima dana.** Selama menunggu validasi / pembayaran,
+   pelanggan bisa memberi **rating ★1–5 + komentar** di tablet. Transaksi jual lama yang masih menunggu
+   tanda terima (`dibayar`) otomatis dianggap selesai saat server versi ini pertama kali jalan.
+3. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
    punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil (atau SIM / paspor)
@@ -540,7 +552,7 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
    Surat kepemilikan mencatat **No. HP** dan **umur** pelanggan (dari tanggal lahir saat menandatangani).
 2. Laporan XRF memuat kadar rata-rata, golongan karat, hasil per titik per unsur, metode,
    foto emas, foto timbangan saat berat ditetapkan, dan tautan PDF asli mesin XRF.
-3. Status *lunas* hanya setelah pelanggan menandatangani tanda terima (tahap akhir).
+3. Status *lunas*: jual — setelah dana dibayarkan (transfer/tunai); beli LM — setelah pembeli menandatangani serah terima.
 4. **Linimasa "Yang terjadi pada emas Anda"** di tablet dibangun dari `audit_log`: setiap foto,
    penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
 5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
@@ -564,8 +576,8 @@ dan QR ke laporan XRF. Item yang sudah dicetak ditandai (`items.label_printed_at
 | 3 Persetujuan | Menunggu | Estimasi → *Setuju* / *Tidak jadi* → surat kepemilikan (TTD) |
 | 4 Validasi emas | CS memvalidasi hasil cek awal; timbang ulang + XRF / timbangan air opsional | Hasil pemeriksaan (atau perbandingan awal → validasi bila diukur ulang) |
 | 5 Tinjau | Menunggu | BAST, **transfer (bank + rekening) atau tunai**, **TTD BAST** |
-| 6 Pembayaran | Transfer → **Finance pusat**; tunai → CS menyerahkan uang | Status pembayaran + **rating ★1–5** |
-| 7 Tanda terima | Menunggu | Lihat bukti, cek rekening / hitung uang, **TTD digital tanda terima dana (tahap akhir)** |
+| 6 Validasi Head Store | Menunggu **Head Store** memvalidasi (atau menolak) | *Transaksi Anda sedang divalidasi* + rating ★1–5 |
+| 7 Pembayaran | Transfer → **Finance pusat**; tunai → CS menyerahkan uang → selesai | Transfer: *Dana sedang dalam proses pengiriman, silakan tunggu notifikasi via WhatsApp*; tunai: uang disiapkan |
 | 8 Selesai | Kirim WhatsApp (otomatis/manual), cetak nota/laporan, tutup counter | Dokumen transaksi (QR + *Lihat*) + ulasan Google |
 
 **Tampilan.** Tablet dan konsol memakai desain Figma (*Layar · Tablet pelanggan*, *Layar · Konsol CS*):
@@ -577,7 +589,7 @@ dan kartu pemeriksaan disusun 2 × 2 dengan panel gelap sama tinggi.
 **Akun demo.** Di tahap cek/validasi, transaksi demo menampilkan bilah *MODE DEMO* dengan tombol
 *Isi otomatis item N* / *Isi semua item* (berat acak 2–12 g, 3/2 titik XRF ±75,4% atau ±99,95% untuk LM).
 
-Status transaksi: `aktif` → `menunggu_pembayaran` (BAST) → `dibayar` (bukti transfer) → `lunas` (TTD tanda terima), atau `batal`.
+Status transaksi jual: `aktif` → `menunggu_validasi` (BAST) → `menunggu_pembayaran` (divalidasi Head Store) → `lunas` (dana dibayarkan), atau `batal` (termasuk ditolak Head Store).
 Tahap 6–8 berjalan otomatis; CS tidak bisa melompatinya.
 
 Server memeriksa syarat setiap perpindahan tahap; misalnya tidak bisa ke *Persetujuan* jika ada
@@ -878,7 +890,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/tablet/pair` | `{counterId}` (cabang mana pun) → `{displayToken, counter, branch}`; tablet jadi milik akun, tablet lama akun / tablet lain di counter itu dilepas; dicatat `tablet.pair` |
 | GET | `/api/staff/tablet` | Tablet milik akun `{tablet: {counterId, counter, branchId, branch}, diLuarCabang, token?}`. `token` = sesi baru bila cabang tablet ≠ cabang sesi (hak CS di luar cabang akun) |
 | GET | `/api/transactions` | 100 transaksi terakhir cabang |
-| POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp,tglLahir}, ktpRef, idvRef?, jenis}` (`jenis`: `jual`/`beli`/`tukar`; akun demo tanpa `ktpRef`) |
+| POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp,tglLahir}, ktpRef, idvRef?, jenis}` (`jenis`: `jual`/`beli`; *tukar tambah* tidak lagi tersedia; akun demo tanpa `ktpRef`) |
 | POST | `/api/tx/:id/jenis` | `{jenis}` ubah jenis (dari/ke `beli` hanya di tahap sambutan tanpa item) |
 | POST | `/api/tx/:id/beli` | Beli: `{sku, jumlah}` tambah keping (harga dari daftar yang dibekukan) |
 | PATCH | `/api/beli/:id` | Beli: `{serial}` nomor seri keping (ditolak bila sudah terjual) |
@@ -903,7 +915,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/counters/:cid/ktp-verify` | `{ktpRef, nik, nama, tglLahir}` → verifikasi Dukcapil (pelanggan terverifikasi tidak dipanggil ulang) |
 | GET | `/api/customers/:nik` | Data pelanggan terdaftar (untuk isi otomatis & lewati verifikasi) |
 | GET | `/api/tx/:id/ktp` | Foto KTP (privat) |
-| POST | `/api/tx/:id/paid` | Jual: `{bukti}` (wajib untuk transfer, opsional untuk tunai). Beli: `{metode, bukti?, diterima?}` → tahap Tanda terima; mencatat pembayar |
+| POST | `/api/tx/:id/paid` | Jual (setelah validasi Head Store): `{bukti}` (wajib untuk transfer, opsional untuk tunai) → selesai + WhatsApp. Beli: `{metode, bukti?, diterima?}` → tahap Serah terima; mencatat pembayar |
 | POST | `/api/tx/:id/whatsapp` | Kirim nota & laporan lewat gateway WhatsApp |
 
 **Khusus admin**
@@ -922,7 +934,12 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | GET | `/api/finance/tx` | `?status=&branch=&q=&demo=&oleh=` → `{ringkasan, rekap (per petugas finance), rows}` transaksi jual menunggu bayar / dibayar / lunas |
 | GET | `/api/finance/branches` | Semua cabang |
 | POST | `/api/finance/tx/:id/paid` | `{bukti}` tandai dibayar (bukti wajib untuk transfer) |
-| POST | `/api/finance/tx/:id/batal-bayar` | `{alasan}` kembalikan ke menunggu pembayaran (sebelum TTD tanda terima) |
+| POST | `/api/finance/tx/:id/batal-bayar` | `{alasan}` kembalikan ke menunggu pembayaran |
+| GET | `/api/headstore/tx?tab=perlu\|divalidasi\|ditolak&q=&demo=` | Head Store: transaksi jual cabang + ringkasan yang menunggu validasi |
+| GET | `/api/headstore/tx/:id` | Head Store: detail transaksi |
+| POST | `/api/headstore/tx/:id/validasi` | `{catatan?}` → naik ke Finance (transfer) / CS (tunai) |
+| POST | `/api/headstore/tx/:id/tolak` | `{alasan}` → transaksi batal |
+| POST | `/api/admin/headstore-accounts` | Admin pusat: buat akun `headstore.<kode>` (PIN acak) untuk cabang yang belum punya; PIN dikembalikan sekali |
 
 **Checker** (peran `checker` / admin)
 
@@ -940,7 +957,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/display/:token/approve` | Jual: `{setuju, kepemilikan, pernyataan, signature}` (surat kepemilikan). Beli: `{setuju, metode, pernyataan, signature}` (surat pembelian) |
 | POST | `/api/display/:token/finalize` | `{metode:'transfer'|'tunai', bank?, norek?, signature(PNG dataURL), setuju}` (TTD BAST) |
 | POST | `/api/display/:token/rating` | `{rating 1–5, comment}` |
-| POST | `/api/display/:token/receipt` | `{signature, konfirmasi}` — TTD tanda terima, tahap akhir |
+| POST | `/api/display/:token/receipt` | Beli LM: `{signature, konfirmasi}` — TTD serah terima, tahap akhir (jual tidak memakai tanda terima) |
 
 File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
 

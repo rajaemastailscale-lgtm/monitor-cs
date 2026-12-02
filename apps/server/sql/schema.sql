@@ -446,3 +446,15 @@ CREATE TABLE IF NOT EXISTS kode_barang_seq (
   n int NOT NULL DEFAULT 0,
   PRIMARY KEY (branch_id, hari)
 );
+
+-- v23: Head Store. Jual/tukar: setelah pelanggan menandatangani BAST, transaksi menunggu validasi Head Store
+-- cabang (status menunggu_validasi); baru setelah divalidasi naik ke Finance. Pelanggan tidak lagi
+-- menandatangani tanda terima dana: pembayaran dicatat → transaksi selesai (lunas) + notifikasi WhatsApp.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_validated_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_validated_by uuid REFERENCES staff(id);
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_validated_nama text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_catatan text;
+-- Jual yang sudah dibayar tetapi masih menunggu tanda tangan tanda terima (alur lama): selesai.
+UPDATE transactions SET status = 'lunas', step = 'selesai', completed_at = COALESCE(completed_at, paid_at, now())
+ WHERE jenis <> 'beli' AND status = 'dibayar';
+UPDATE transactions SET step = 'selesai' WHERE jenis <> 'beli' AND status = 'lunas' AND step = 'tanda_terima';
