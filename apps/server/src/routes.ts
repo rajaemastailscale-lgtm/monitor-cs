@@ -1034,11 +1034,14 @@ export async function routes(app: FastifyInstance) {
               s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
          FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
         WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
+          -- "Perlu dibayar" is Finance's to-do list: cash is handed over by CS at the counter, so it is left out
+          -- there (still listed under "Semua" and, once paid, "Selesai")
+          AND NOT ($6 AND t.status = 'menunggu_pembayaran' AND t.pembayaran->>'metode' = 'tunai')
           AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($4 OR NOT t.demo)
           AND ($3::text IS NULL OR t.no ILIKE '%' || $3 || '%' OR t.customer->>'nama' ILIKE '%' || $3 || '%')
           AND ($5::uuid IS NULL OR t.paid_by = $5)
         ORDER BY (t.status = 'menunggu_pembayaran') DESC, COALESCE(t.paid_at, t.created_at) DESC LIMIT 300`,
-      [status, f.branch || null, f.q?.trim() || null, f.demo === '1', /^[0-9a-f-]{36}$/.test(f.oleh ?? '') ? f.oleh : null],
+      [status, f.branch || null, f.q?.trim() || null, f.demo === '1', /^[0-9a-f-]{36}$/.test(f.oleh ?? '') ? f.oleh : null, f.status === 'menunggu_pembayaran'],
     );
     // Who paid out what: every finance account (also those with nothing yet) + anyone else who recorded a payout.
     const rekap = await q(
@@ -1056,6 +1059,7 @@ export async function routes(app: FastifyInstance) {
     const sum = await q(
       `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
         WHERE jenis <> 'beli' AND status IN ('menunggu_pembayaran','dibayar','lunas') AND ($1 OR NOT demo)
+          AND NOT (status = 'menunggu_pembayaran' AND pembayaran->>'metode' = 'tunai')
           AND ($2::uuid IS NULL OR branch_id = $2) GROUP BY status`,
       [f.demo === '1', f.branch || null],
     );
