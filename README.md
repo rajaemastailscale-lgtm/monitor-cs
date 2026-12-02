@@ -502,8 +502,8 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 2. **Pelanggan tidak lagi menandatangani tanda terima dana.** Selama menunggu validasi / pembayaran,
    pelanggan bisa memberi **rating ★1–5 + komentar** di tablet. Transaksi jual lama yang masih menunggu
    tanda terima (`dibayar`) otomatis dianggap selesai saat server versi ini pertama kali jalan.
-3. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, nota & laporan langsung dikirim ke WhatsApp pelanggan. Konsol juga
-   punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
+3. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, pelanggan menerima WhatsApp di setiap momen penting
+   (lihat [5.11](#511-template-whatsapp)). Konsol juga punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil (atau SIM / paspor)
 
@@ -556,6 +556,73 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 4. **Linimasa "Yang terjadi pada emas Anda"** di tablet dibangun dari `audit_log`: setiap foto,
    penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
 5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
+
+### 5.11 Template WhatsApp
+
+WhatsApp Business hanya mengizinkan bisnis **memulai** chat dengan template yang sudah disetujui Meta.
+Setiap pesan otomatis punya template sendiri (didefinisikan di `WA_TEMPLATES`, `packages/shared/src/index.ts`).
+Ajukan keempatnya di **api.co.id → Chat Gateway → Templates** dengan nama, kategori, bahasa **Indonesian (`id`)**,
+dan isi persis seperti di bawah (isi contoh variabel memakai kolom *Contoh*). Server memakai template begitu
+disetujui (status dicek tiap 5 menit). Sebelum itu, pesan dikirim sebagai teks biasa, yang hanya sampai bila
+pelanggan pernah chat ke nomor bisnis dalam 24 jam terakhir. Nama bisa diganti per template lewat
+`WA_TEMPLATE_<KUNCI>` (mis. `WA_TEMPLATE_DANA_TERKIRIM=nama_lain`).
+
+| Kunci | Nama template | Kategori | Terkirim saat |
+|---|---|---|---|
+| `dana_diproses` | `re_dana_diproses` | Utility | Jual transfer: Head Store memvalidasi (tablet: "tunggu notifikasi via WhatsApp") |
+| `dana_terkirim` | `re_dana_terkirim` | Utility | Jual: Finance mentransfer / CS menyerahkan tunai — transaksi selesai; tombol *Kirim ulang WhatsApp* |
+| `beli_selesai` | `re_beli_selesai` | Utility | Beli LM: pembeli menandatangani serah terima; tombol *Kirim ulang WhatsApp* |
+| `minta_ulasan` | `re_minta_ulasan` | Marketing | Tombol *Minta ulasan (WA)* di konsol setelah transaksi selesai |
+
+**`re_dana_diproses`** (Utility)
+
+```
+Halo {{1}}, transaksi penjualan emas Anda {{2}} di {{3}} sudah divalidasi. Dana sebesar {{4}} sedang diproses ke rekening {{5}}.
+
+Kami akan mengabari Anda kembali melalui WhatsApp setelah dana ditransfer. Terima kasih.
+```
+Contoh: `{{1}}` Siti Rahayu · `{{2}}` RE/2026/00042 · `{{3}}` RAJA EMAS - PUSAT · `{{4}}` Rp 36.983.080 · `{{5}}` BCA ••••••7890 a.n. SITI RAHAYU
+
+**`re_dana_terkirim`** (Utility)
+
+```
+Halo {{1}}, pembayaran penjualan emas Anda untuk transaksi {{2}} sebesar {{3}} telah {{4}}.
+
+Nota dan laporan uji kadar emas Anda: {{5}}
+
+Simpan pesan ini sebagai bukti transaksi. Terima kasih telah bertransaksi di Raja Emas Indonesia.
+```
+Contoh: `{{1}}` Siti Rahayu · `{{2}}` RE/2026/00042 · `{{3}}` Rp 36.983.080 · `{{4}}` ditransfer ke rekening BCA ••••••7890 a.n. SITI RAHAYU
+(tunai: *dibayarkan tunai di RAJA EMAS - PUSAT*) · `{{5}}` https://monitor-cs.rajaemas.cloud/nota/abc123
+
+**`re_beli_selesai`** (Utility)
+
+```
+Halo {{1}}, terima kasih telah membeli logam mulia di {{2}}. Transaksi {{3}} sebesar {{4}} untuk {{5}} sudah selesai.
+
+Nota beserta nomor seri setiap keping: {{6}}
+
+Simpan pesan ini sebagai bukti pembelian. Terima kasih.
+```
+Contoh: `{{1}}` Budi Santoso · `{{2}}` RAJA EMAS - PUSAT · `{{3}}` RE/2026/00051 · `{{4}}` Rp 21.540.000 · `{{5}}` 2 keping logam mulia ·
+`{{6}}` https://monitor-cs.rajaemas.cloud/nota/def456
+
+**`re_minta_ulasan`** (Marketing)
+
+```
+Halo {{1}}, terima kasih sudah bertransaksi di {{2}}. Kami akan sangat terbantu bila Anda berkenan memberi ulasan di Google Maps: {{3}}
+
+Terima kasih atas waktu Anda.
+```
+Contoh: `{{1}}` Siti Rahayu · `{{2}}` Raja Emas Indonesia - PUSAT · `{{3}}` https://g.page/r/xxxx/review
+
+Catatan:
+- Template lama `WA_TEMPLATE` (4 variabel: nama, no. transaksi, total, link nota) tetap dipakai sebagai cadangan untuk
+  pesan akhir (`dana_terkirim`, `beli_selesai`) selama template barunya belum disetujui.
+- Jual **tunai** tidak mengirim *dana diproses* (pelanggan masih di counter); pesan akhir terkirim saat CS mencatat
+  penyerahan uang. Penolakan Head Store tidak dikirim ke WhatsApp (pelanggan masih di counter dan emasnya dikembalikan).
+- Setiap pengiriman tercatat di audit log (`tx.whatsapp` / `tx.whatsapp_gagal`, beserta `kind`) dan muncul di linimasa tablet.
+- Tanpa gateway, tombol *Minta ulasan (WA)* dan *Buka di WhatsApp* membuka wa.me berisi teks yang sama.
 
 ### 5.10 Checker emas & label termal
 
@@ -852,7 +919,8 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |
 | `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
 | `WA_API_CO_ID_KEY` | – | WhatsApp lewat api.co.id Chat Gateway (WhatsApp Business API resmi) |
-| `WA_TEMPLATE`, `WA_TEMPLATE_LANG` | – | Template WhatsApp yang sudah disetujui Meta, body 4 variabel: `{{1}}` nama, `{{2}}` no. transaksi, `{{3}}` total, `{{4}}` link nota. Tanpa template, WhatsApp hanya mengantar teks bila pelanggan pernah chat ke nomor bisnis dalam 24 jam terakhir |
+| `WA_TEMPLATE_DANA_DIPROSES`, `WA_TEMPLATE_DANA_TERKIRIM`, `WA_TEMPLATE_BELI_SELESAI`, `WA_TEMPLATE_MINTA_ULASAN` | `re_dana_diproses`, `re_dana_terkirim`, `re_beli_selesai`, `re_minta_ulasan` | Nama template WhatsApp per pesan (isi & cara pengajuan: [5.11](#511-template-whatsapp)) |
+| `WA_TEMPLATE`, `WA_TEMPLATE_LANG` | –, `id` | Template lama (4 variabel: nama, no. transaksi, total, link nota), cadangan untuk pesan akhir; bahasa semua template |
 | `WA_PHONE_NUMBER_ID` | – | Nomor pengirim (kosong = nomor utama yang tersambung di api.co.id) |
 | `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_API_CO_ID_KEY` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |

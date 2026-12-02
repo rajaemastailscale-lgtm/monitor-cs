@@ -14,6 +14,7 @@ import {
   subNo,
   XRF_POINTS,
   waMessage,
+  waPesan,
   waNumber,
   gram,
   persen,
@@ -1800,6 +1801,7 @@ function DoneTx({
                 )}
                 {!wa && <span className="muted" style={{ fontSize: 13 }}>Nomor HP pelanggan tidak valid untuk WhatsApp.</span>}
               </div>
+              <ReviewRequest tx={tx} run={run} waGateway={waGateway} />
             </>
           )}
 
@@ -1857,12 +1859,52 @@ function DoneTx({
   );
 }
 
-/** Jenis transaksi, signed documents, and the Google review request for the open transaction. */
-function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+/**
+ * Google review request after the transaction: through the WhatsApp gateway (template re_minta_ulasan)
+ * when it is set up, else a wa.me link the CS sends from their own WhatsApp.
+ */
+function ReviewRequest({ tx, run, waGateway }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void; waGateway: boolean }) {
   const review = tx.googleReview.status;
   const wa = waNumber(tx.customer.hp);
   const reviewUrl = tx.branch.googleReviewUrl;
   const setReview = (status: GoogleReview, ok: string) => run(() => api(`/api/tx/${tx.id}/google-review`, { body: { status } }), ok);
+  return (
+    <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12, fontSize: 13 }}>
+      <span className={`pill ${review === 'sudah' ? 'ok' : review === 'diminta' ? 'live' : 'wait'}`}>Ulasan Google: {GOOGLE_REVIEW_LABEL[review]}</span>
+      {review !== 'sudah' && reviewUrl && wa && waGateway && (
+        <button className="btn ghost sm" onClick={() => run(() => api(`/api/tx/${tx.id}/whatsapp`, { body: { jenis: 'ulasan' } }), 'Permintaan ulasan dikirim ke WhatsApp')}>
+          Minta ulasan (WA)
+        </button>
+      )}
+      {review !== 'sudah' && reviewUrl && wa && !waGateway && (
+        <a
+          className="btn ghost sm"
+          style={{ textDecoration: 'none' }}
+          target="_blank"
+          rel="noreferrer"
+          href={`https://wa.me/${wa}?text=${encodeURIComponent(waPesan('minta_ulasan', tx, location.origin).text)}`}
+          onClick={() => review === 'belum' && setReview('diminta', 'Ditandai: ulasan sudah diminta')}
+        >
+          Minta ulasan (WA)
+        </a>
+      )}
+      {!reviewUrl && <span className="muted">Atur link ulasan Google di Pengaturan.</span>}
+      {review === 'belum' && (
+        <button className="btn ghost sm" onClick={() => setReview('diminta', 'Ditandai: ulasan sudah diminta')}>
+          Tandai sudah diminta
+        </button>
+      )}
+      {review !== 'sudah' && (
+        <button className="btn ghost sm" onClick={() => setReview('sudah', 'Ditandai: pelanggan sudah mengulas')}>
+          Sudah mengulas
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Jenis transaksi, signed documents, and the Google review request for the open transaction. */
+function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
   return (
     <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8, fontSize: 13 }}>
       <select
@@ -1882,35 +1924,6 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
           {DOC_SHORT[d.kind]} ↗
         </a>
       ))}
-      {hasNota(tx.status) && (
-        <>
-          <span className={`pill ${review === 'sudah' ? 'ok' : review === 'diminta' ? 'live' : ''}`}>Ulasan Google: {GOOGLE_REVIEW_LABEL[review]}</span>
-          {review !== 'sudah' && reviewUrl && wa && (
-            <a
-              className="btn ghost sm"
-              style={{ textDecoration: 'none' }}
-              target="_blank"
-              rel="noreferrer"
-              href={`https://wa.me/${wa}?text=${encodeURIComponent(
-                `Halo ${tx.customer.nama}, terima kasih sudah bertransaksi di Raja Emas. Kami akan sangat terbantu bila Anda berkenan memberi ulasan di Google: ${reviewUrl}`,
-              )}`}
-              onClick={() => review === 'belum' && setReview('diminta', 'Ditandai: ulasan sudah diminta')}
-            >
-              Minta ulasan (WA)
-            </a>
-          )}
-          {review === 'belum' && (
-            <button className="btn ghost sm" onClick={() => setReview('diminta', 'Ditandai: ulasan sudah diminta')}>
-              Tandai sudah diminta
-            </button>
-          )}
-          {review !== 'sudah' && (
-            <button className="btn ghost sm" onClick={() => setReview('sudah', 'Ditandai: pelanggan sudah mengulas')}>
-              Sudah mengulas
-            </button>
-          )}
-        </>
-      )}
     </div>
   );
 }

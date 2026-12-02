@@ -22,8 +22,8 @@ import {
   hargaItem,
   totalTx,
   hasNota,
-  waMessage,
-  waTemplateParams,
+  waPesan,
+  type WaKind,
   waNumber,
   type Phase,
   type StepKey,
@@ -207,17 +207,25 @@ function parseKtpRef(ref: string): string | null {
 }
 
 /** After the final signature: send nota & laporan links over WhatsApp (if a gateway is set). */
-async function autoWhatsApp(txId: string) {
+/** Money paid out (jual) or bars handed over (beli): the final WhatsApp may go out. */
+const hasPaid = (tx: Transaction) => tx.status === 'lunas' || (tx.jenis === 'beli' && tx.status === 'dibayar');
+
+/** Final message of a transaction: dana terkirim (jual) or beli selesai (beli LM). */
+const finalKind = (tx: Transaction): WaKind => (tx.jenis === 'beli' ? 'beli_selesai' : 'dana_terkirim');
+
+/** Automatic WhatsApp (gateway configured, valid number). Final messages mark the nota as sent. */
+async function autoWhatsApp(txId: string, kind?: WaKind) {
   if (!waEnabled()) return;
   const tx = await loadTx(txId);
   const to = tx && waNumber(tx.customer.hp);
   if (!tx || !to) return;
-  const r = await sendWhatsApp(to, { text: waMessage(tx, env.publicWebUrl), params: waTemplateParams(tx, env.publicWebUrl) });
+  const k = kind ?? finalKind(tx);
+  const r = await sendWhatsApp(to, waPesan(k, tx, env.publicWebUrl));
   if (r.ok) {
-    await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [txId]);
-    await audit(txId, 'sistem', 'tx.whatsapp', { to });
+    if (k === finalKind(tx)) await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [txId]);
+    await audit(txId, 'sistem', 'tx.whatsapp', { to, kind: k });
   } else {
-    await audit(txId, 'sistem', 'tx.whatsapp_gagal', { to, error: r.error });
+    await audit(txId, 'sistem', 'tx.whatsapp_gagal', { to, kind: k, error: r.error });
   }
   await publishTx(tx.counter.id);
 }
@@ -1148,6 +1156,8 @@ export async function routes(app: FastifyInstance) {
     if (!r.length) throw bad('Transaksi tidak sedang menunggu validasi Head Store');
     await audit(t.id, `${s.nama} (Head Store)`, 'hs.validasi', { catatan, total: Number(t.total), metode: t.pembayaran?.metode ?? null });
     await publishTx(t.counter_id);
+    // transfer: the customer may leave — tell them the money is on its way (the tablet promises it)
+    if (t.pembayaran?.metode !== 'tunai') void autoWhatsApp(t.id, 'dana_diproses');
     return { ok: true };
   });
 
@@ -1248,13 +1258,23 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     await txForStaff(s, id);
     const tx = (await loadTx(id))!;
+    const ulasan = (req.body as any)?.jenis === 'ulasan';
     if (!tx.notaUrl) throw bad('Nota belum terbit');
+    if (ulasan && !tx.branch.googleReviewUrl) throw bad('Link ulasan Google cabang belum diatur di Pengaturan');
+    if (!ulasan && !hasPaid(tx)) throw bad('Nota dikirim setelah dana dibayarkan');
     const to = waNumber(tx.customer.hp);
     if (!to) throw bad('Nomor HP pelanggan tidak valid');
-    const r = await sendWhatsApp(to, { text: waMessage(tx, env.publicWebUrl), params: waTemplateParams(tx, env.publicWebUrl) });
+    const kind: WaKind = ulasan ? 'minta_ulasan' : finalKind(tx);
+    const r = await sendWhatsApp(to, waPesan(kind, tx, env.publicWebUrl));
     if (!r.ok) throw bad(r.error ?? 'Gagal mengirim WhatsApp');
-    await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [id]);
-    await audit(id, s.nama, 'tx.whatsapp', { to });
+    if (ulasan) {
+      await q(
+        `UPDATE transactions SET google_review = 'diminta', google_review_requested_at = COALESCE(google_review_requested_at, now())
+          WHERE id = $1 AND google_review = 'belum'`,
+        [id],
+      );
+    } else await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [id]);
+    await audit(id, s.nama, 'tx.whatsapp', { to, kind });
     await publishTx(tx.counter.id);
     return { ok: true };
   });

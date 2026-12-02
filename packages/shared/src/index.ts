@@ -595,6 +595,81 @@ export function waMessage(tx: Transaction, origin: string): string {
   return lines.join('\n');
 }
 
+/**
+ * WhatsApp templates (Meta / WhatsApp Business API, bahasa `id`). A business may start a chat only with
+ * an approved template, so every automatic message has one. Submit them at api.co.id (Chat Gateway →
+ * Templates) with exactly these names, categories and bodies; until Meta approves a template the server
+ * sends the same text as a plain message (delivered only if the customer chatted within 24 h).
+ * The name can be overridden per template with WA_TEMPLATE_<KEY> (e.g. WA_TEMPLATE_DANA_TERKIRIM).
+ */
+export type WaKind = 'dana_diproses' | 'dana_terkirim' | 'beli_selesai' | 'minta_ulasan';
+export const WA_TEMPLATES: Record<WaKind, { name: string; kategori: 'UTILITY' | 'MARKETING'; kapan: string; body: string; contoh: string[] }> = {
+  dana_diproses: {
+    name: 're_dana_diproses',
+    kategori: 'UTILITY',
+    kapan: 'Jual, transfer: Head Store memvalidasi transaksi (tablet menampilkan "tunggu notifikasi via WhatsApp")',
+    body:
+      'Halo {{1}}, transaksi penjualan emas Anda {{2}} di {{3}} sudah divalidasi. Dana sebesar {{4}} sedang diproses ke rekening {{5}}.\n\nKami akan mengabari Anda kembali melalui WhatsApp setelah dana ditransfer. Terima kasih.',
+    contoh: ['Siti Rahayu', 'RE/2026/00042', 'RAJA EMAS - PUSAT', 'Rp 36.983.080', 'BCA ••••••7890 a.n. SITI RAHAYU'],
+  },
+  dana_terkirim: {
+    name: 're_dana_terkirim',
+    kategori: 'UTILITY',
+    kapan: 'Jual: Finance mentransfer dana / CS menyerahkan uang tunai — transaksi selesai (juga tombol kirim ulang di konsol)',
+    body:
+      'Halo {{1}}, pembayaran penjualan emas Anda untuk transaksi {{2}} sebesar {{3}} telah {{4}}.\n\nNota dan laporan uji kadar emas Anda: {{5}}\n\nSimpan pesan ini sebagai bukti transaksi. Terima kasih telah bertransaksi di Raja Emas Indonesia.',
+    contoh: ['Siti Rahayu', 'RE/2026/00042', 'Rp 36.983.080', 'ditransfer ke rekening BCA ••••••7890 a.n. SITI RAHAYU', 'https://monitor-cs.rajaemas.cloud/nota/abc123'],
+  },
+  beli_selesai: {
+    name: 're_beli_selesai',
+    kategori: 'UTILITY',
+    kapan: 'Beli LM: pembeli menandatangani serah terima logam mulia (juga tombol kirim ulang di konsol)',
+    body:
+      'Halo {{1}}, terima kasih telah membeli logam mulia di {{2}}. Transaksi {{3}} sebesar {{4}} untuk {{5}} sudah selesai.\n\nNota beserta nomor seri setiap keping: {{6}}\n\nSimpan pesan ini sebagai bukti pembelian. Terima kasih.',
+    contoh: ['Budi Santoso', 'RAJA EMAS - PUSAT', 'RE/2026/00051', 'Rp 21.540.000', '2 keping logam mulia', 'https://monitor-cs.rajaemas.cloud/nota/def456'],
+  },
+  minta_ulasan: {
+    name: 're_minta_ulasan',
+    kategori: 'MARKETING',
+    kapan: 'Tombol "Minta ulasan (WA)" di konsol setelah transaksi',
+    body:
+      'Halo {{1}}, terima kasih sudah bertransaksi di {{2}}. Kami akan sangat terbantu bila Anda berkenan memberi ulasan di Google Maps: {{3}}\n\nTerima kasih atas waktu Anda.',
+    contoh: ['Siti Rahayu', 'Raja Emas Indonesia - PUSAT', 'https://g.page/r/xxxx/review'],
+  },
+};
+
+/** One WhatsApp message: which template, its variables, and the same message as plain text. */
+export interface WaPesan {
+  kind: WaKind;
+  params: string[];
+  text: string;
+  /** Variables for the older single template (WA_TEMPLATE: nama, no., total, link nota) — final messages only. */
+  legacy?: string[];
+}
+const isiTemplate = (body: string, params: string[]) => body.replace(/\{\{(\d+)\}\}/g, (_, i) => params[Number(i) - 1] ?? '');
+
+/** The message for one moment of a transaction (see WA_TEMPLATES). `origin` = public web URL. */
+export function waPesan(kind: WaKind, tx: Transaction, origin: string): WaPesan {
+  const total = rupiah(totalTx(tx, 'final'));
+  const nota = tx.notaUrl ? `${origin}${tx.notaUrl}` : origin;
+  const rekening = tx.bank ? `${tx.bank.bank} ${maskNorek(tx.bank.norek)} a.n. ${tx.bank.atasNama}` : '';
+  let params: string[];
+  if (kind === 'dana_diproses') params = [tx.customer.nama, tx.no, tx.branch.nama, total, rekening || 'Anda'];
+  else if (kind === 'dana_terkirim')
+    params = [tx.customer.nama, tx.no, total, tx.bank ? `ditransfer ke rekening ${rekening}` : `dibayarkan tunai di ${tx.branch.nama}`, nota];
+  else if (kind === 'beli_selesai')
+    params = [tx.customer.nama, tx.branch.nama, tx.no, total, `${tx.beli.length} keping logam mulia`, nota];
+  else params = [tx.customer.nama, `Raja Emas Indonesia - ${tx.branch.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}`, tx.branch.googleReviewUrl ?? ''];
+  const final = kind === 'dana_terkirim' || kind === 'beli_selesai';
+  return {
+    kind,
+    params,
+    // final messages keep the full text (every XRF report, every serial number) when sent as plain text
+    text: final ? waMessage(tx, origin) : isiTemplate(WA_TEMPLATES[kind].body, params),
+    legacy: final ? waTemplateParams(tx, origin) : undefined,
+  };
+}
+
 /** Body variables for the WhatsApp template: {{1}} nama, {{2}} no. transaksi, {{3}} total, {{4}} link nota. */
 export function waTemplateParams(tx: Transaction, origin: string): string[] {
   return [tx.customer.nama, tx.no, rupiah(totalTx(tx, 'final')), tx.notaUrl ? `${origin}${tx.notaUrl}` : origin];

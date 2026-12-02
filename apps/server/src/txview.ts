@@ -284,7 +284,14 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         push('pelanggan', beli ? 'Anda menerima logam mulia dan menandatangani serah terima — transaksi selesai' : 'Anda menandatangani tanda terima dana — transaksi selesai');
         break;
       case 'tx.whatsapp':
-        push('info', 'Nota & laporan dikirim ke WhatsApp Anda');
+        push(
+          'info',
+          d.kind === 'dana_diproses'
+            ? 'Pemberitahuan dana sedang diproses dikirim ke WhatsApp Anda'
+            : d.kind === 'minta_ulasan'
+              ? 'Permintaan ulasan Google dikirim ke WhatsApp Anda'
+              : 'Nota & laporan dikirim ke WhatsApp Anda',
+        );
         break;
       case 'tx.cancel':
         push('koreksi', `Transaksi dibatalkan${d.alasan ? ` — ${d.alasan}` : ''}`);
