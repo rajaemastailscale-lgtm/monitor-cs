@@ -420,8 +420,15 @@ export function PrintBar({ label = 'Cetak / simpan PDF' }: { label?: string }) {
 }
 
 /** Payout account check result (api.co.id): holder matched the KTP name, or not checked → verify by hand. */
-export function RekeningBadge({ v }: { v?: BankValidasi | null }) {
+/** Bank account check result. `compact` = short label for table cells (full text in the tooltip). */
+export function RekeningBadge({ v, compact }: { v?: BankValidasi | null; compact?: boolean }) {
   if (!v) return null;
+  if (compact)
+    return v.status === 'cocok' ? (
+      <span className="pill ok rek-badge" title={`Rekening cocok dengan KTP${v.namaBank ? ` · ${v.namaBank}` : ''}`}>✓ Cocok KTP</span>
+    ) : (
+      <span className="pill bad rek-badge" title={`Rekening belum dicek — pastikan nama pemilik sebelum transfer${v.alasan ? ` (${v.alasan})` : ''}`}>⚠ Belum dicek</span>
+    );
   if (v.status === 'cocok')
     return (
       <span className="pill ok rek-badge" title={`Skor kecocokan nama ${v.score ?? '–'}/10`}>

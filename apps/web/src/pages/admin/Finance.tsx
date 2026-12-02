@@ -175,7 +175,7 @@ export default function Finance() {
         </div>
 
         <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-          <div className="card" style={{ flex: 2, minWidth: 520 }}>
+          <div className="card fin-table-wrap" style={{ flex: 2, minWidth: 520 }}>
             {!data ? (
               <div className="body muted">Memuat…</div>
             ) : !data.rows.length ? (
@@ -202,8 +202,8 @@ export default function Finance() {
                         <div className="muted" style={{ fontSize: 12 }}>{fmtDate(r.signed_at ?? r.created_at)}</div>
                       </td>
                       <td data-label="Penjual">{r.nama}</td>
-                      <td data-label="Cabang">
-                        {r.branch}
+                      <td data-label="Cabang" className="fin-cabang">
+                        {r.branch.replace(/^RAJA EMAS\s*-\s*/i, '')}
                         <div className="muted" style={{ fontSize: 12 }}>
                           {r.counter} · {r.staff}
                         </div>
@@ -213,7 +213,7 @@ export default function Finance() {
                           <>
                             {r.bank.bank} <b>{r.bank.norek}</b>
                             <div>
-                              <RekeningBadge v={r.bank.validasi} />
+                              <RekeningBadge v={r.bank.validasi} compact />
                             </div>
                           </>
                         ) : (

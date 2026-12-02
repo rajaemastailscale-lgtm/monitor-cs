@@ -12,6 +12,9 @@ import AdminLinks from './AdminLinks';
 const fmtDate = (iso: string) =>
   new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+/** Detail for the Head Store: the transaction, plus who rejected it and why (rejected ones). */
+type HsTx = Transaction & { penolakan: { alasan: string | null; oleh: string | null; at: string } | null };
+
 interface Row {
   id: string;
   no: string;
@@ -153,11 +156,11 @@ export default function HeadStore() {
 }
 
 function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => void; onError: (msg: string) => void }) {
-  const [tx, setTx] = useState<Transaction | null>(null);
+  const [tx, setTx] = useState<HsTx | null>(null);
   const [catatan, setCatatan] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    api<Transaction>(`/api/headstore/tx/${id}`).then(setTx, (e) => onError(e.message));
+    api<HsTx>(`/api/headstore/tx/${id}`).then(setTx, (e) => onError(e.message));
   }, [id]);
   if (!tx) return <div className="card"><div className="body muted">Memuat…</div></div>;
 
@@ -207,6 +210,14 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
               </span>
             )}
           </div>
+          {tx.customer.alamat && (
+            <div className="hs-alamat">
+              <span className="ms" aria-hidden>
+                home
+              </span>
+              {tx.customer.alamat}
+            </div>
+          )}
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
             {tx.counter.nama} · dilayani {tx.staff.nama} · {fmtDate(tx.createdAt)}
             {tx.survey && <> · {tx.survey.kepemilikan ?? '–'}</>}
@@ -298,9 +309,18 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
               </span>
             </p>
           ) : (
-            <p style={{ margin: 0 }} className="muted">
-              Transaksi ini tidak disetujui Head Store dan dibatalkan.
-            </p>
+            <div className="hs-tolak">
+              <div>
+                <b>✕ Ditolak{tx.penolakan?.oleh ? ` oleh ${tx.penolakan.oleh}` : ''}</b>
+                {tx.penolakan?.at && <span className="muted"> · {fmtDate(tx.penolakan.at)}</span>}
+              </div>
+              <div>
+                Alasan: <b>{tx.penolakan?.alasan || '–'}</b>
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>
+                Transaksi dibatalkan; emas dikembalikan kepada pelanggan.
+              </div>
+            </div>
           )}
         </div>
       </div>

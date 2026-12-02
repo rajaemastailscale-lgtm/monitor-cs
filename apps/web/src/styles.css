@@ -1758,3 +1758,18 @@ body.has-appnav .hs-row.sel { background: var(--c-primary-container); box-shadow
 .stats > .card, .settings > .card, .grid3 > .card, .edge-grid > .card, .edge-cams > .card, .hs-grid > .card,
 .hs-grid > div > .card:first-child, .fin-stats > *, .row > .card, .row > .total-card, .finish-grid > .card, .welcome > .card { margin-top: 0 !important; }
 .stats, .settings, .edge-grid { align-items: stretch; }
+
+/* Head Store detail: address line, rejection box, results table that keeps numbers on one line */
+.hs-alamat { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--c-text); }
+.hs-alamat .ms { font-size: 18px; color: var(--c-text-2); flex: none; margin-top: 1px; }
+.hs-tolak { padding: 14px 16px; border-radius: var(--r-lg); background: #fdecef; color: var(--c-text); display: flex; flex-direction: column; gap: 4px; }
+.hs-tolak > div:first-child > b { color: var(--c-error, #be3550); }
+.hs-detail table.items td.num, .hs-detail table.items td.num b, .hs-detail table.items td.num .arrow { white-space: nowrap; }
+.hs-detail table.items td.num { font-size: 13px; }
+.hs-detail table.items th { white-space: normal; }
+.hs-detail table.items td.num .arrow { display: block; }
+
+/* Finance table at tablet width: branch on one line, short bank-check badge */
+/* table cells sit in a card that clips: let the table scroll sideways instead of cutting columns */
+.fin-table-wrap { overflow-x: auto; }
+td .rek-badge { white-space: nowrap; }

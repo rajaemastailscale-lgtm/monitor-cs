@@ -1145,7 +1145,10 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/headstore/tx/:id', async (req) => {
     const s = headStoreOf(req);
     const t = await hsTx(s, (req.params as { id: string }).id);
-    return loadTx(t.id);
+    const tx = await loadTx(t.id);
+    // Rejected by the Head Store: who, when and why (from the audit log)
+    const tolak = await one(`SELECT actor, data, at FROM audit_log WHERE tx_id = $1 AND action = 'hs.tolak' ORDER BY at DESC LIMIT 1`, [t.id]);
+    return { ...tx, penolakan: tolak ? { alasan: tolak.data?.alasan ?? null, oleh: String(tolak.actor).replace(/ \(Head Store\)$/, ''), at: tolak.at.toISOString() } : null };
   });
 
   app.post('/api/headstore/tx/:id/validasi', async (req) => {
