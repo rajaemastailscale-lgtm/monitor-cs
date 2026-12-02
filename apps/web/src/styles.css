@@ -1787,3 +1787,6 @@ td .rek-badge { white-space: nowrap; }
 .display .doc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: var(--s4); }
 .display .doc-tile { width: auto; min-width: 0; }
 .display .doc-tile b { white-space: normal; text-align: center; }
+
+/* console: notice when the next unfinished item was selected automatically */
+.auto-next { margin: 0 var(--s5) var(--s3); padding: 10px 14px; border-radius: var(--r-md); background: var(--c-success-soft, #e9f8f1); color: var(--c-success, #16764c); font-size: 14px; font-weight: 600; }

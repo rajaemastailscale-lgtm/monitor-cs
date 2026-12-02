@@ -836,7 +836,38 @@ function ActiveTx({
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
-  const item = useMemo(() => tx.items.find((i) => i.id === sel) ?? tx.items[0] ?? null, [tx, sel]);
+  // An item is done for this phase once it has a weight and a kadar (enough XRF points or a water-scale reading).
+  const selesai = (it: Transaction['items'][number]) => {
+    const q = it[phase];
+    return q.berat != null && (q.xrf.length >= XRF_POINTS[phase] || !!q.airs?.length);
+  };
+  // Without a choice by CS: the first item that is not done yet.
+  const item = useMemo(() => tx.items.find((i) => i.id === sel) ?? tx.items.find((i) => !selesai(i)) ?? tx.items[0] ?? null, [tx, sel, phase]);
+  // When the item being checked becomes done, move on to the next unfinished one (after it, then from the
+  // top), so the next weight / photo / XRF never lands on the item that was just finished.
+  const [autoNote, setAutoNote] = useState<string | null>(null);
+  const prevDone = useRef<Record<string, boolean>>({});
+  const prevItem = useRef<string | null>(null);
+  useEffect(() => {
+    const cur = prevItem.current ? tx.items.find((i) => i.id === prevItem.current) : null;
+    if (cur && prevDone.current[cur.id] === false && selesai(cur)) {
+      const at = tx.items.findIndex((i) => i.id === cur.id);
+      const next = [...tx.items.slice(at + 1), ...tx.items.slice(0, at)].find((i) => !selesai(i));
+      if (next) {
+        setSel(next.id);
+        setAutoNote(`✓ Item ${cur.no} (${cur.nama}) selesai — otomatis lanjut ke Item ${next.no} (${next.nama})`);
+      } else setAutoNote(`✓ Item ${cur.no} selesai — semua ${tx.items.length} item sudah diperiksa`);
+    }
+    prevDone.current = Object.fromEntries(tx.items.map((i) => [i.id, selesai(i)]));
+  }, [tx, phase]);
+  useEffect(() => {
+    prevItem.current = item?.id ?? null;
+  }, [item?.id]);
+  useEffect(() => {
+    if (!autoNote) return;
+    const t = setTimeout(() => setAutoNote(null), 8000);
+    return () => clearTimeout(t);
+  }, [autoNote]);
   const p = item ? item[phase] : null;
   const STEPS = stepsFor(tx.jenis);
   const beli = tx.jenis === 'beli';
@@ -929,6 +960,7 @@ function ActiveTx({
           Item emas · {phase === 'awal' ? 'cek awal' : 'validasi'}
           <small>klik baris untuk memilih item yang sedang diperiksa</small>
         </header>
+        {autoNote && <div className="auto-next">{autoNote}</div>}
         <ItemTable
           tx={tx}
           phase={phase}
