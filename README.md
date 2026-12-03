@@ -397,8 +397,14 @@ Hasilnya kadar Au % (dari alat, atau dihitung dari massa jenis) sebagai pembandi
 4. Tanpa kabel: **Isi manual** — berat di udara + di air, atau massa jenis, atau kadar Au % yang tampil di alat.
    **Baca layar dengan AI** (perlu `AI_API_KEY` dan kamera peran *Timbangan air*, `apps/server/src/airvision.ts`):
    sekali tekan membaca berat (g) atau hasil (karat, %, massa jenis) dan mengisi kolomnya. Karat layar diubah
-   ke persen (`K / 24`). Berat 75–97 % dari berat di udara dianggap berat di air. Angka tanpa satuan yang
-   terlihat tidak dipakai. CS mencocokkan dengan gambar lalu mencatat; gambar itu disimpan sebagai bukti.
+   ke persen (`K / 24`). Berat 75–97 % dari berat di udara dianggap berat di air. Angka besar yang
+   satuannya tidak terbaca dianggap karat, kecuali bila berdesimal 3 (format berat GKS-300): itu ditolak.
+   Layar GKS-300: `1.335 g` + tanda `o` = berat stabil (tanpa `o` ditolak); `64.7%` + `Gold 16` = kadar 64,7 % dan
+   16 K (karat dibulatkan alat, jadi % yang dipakai; selisih lebih dari 1 K ditolak); `Gold Hi` / `Gold Lo` = tidak ada kadar. CS mencocokkan dengan gambar lalu mencatat; gambar itu disimpan sebagai bukti.
+   **Foto latih** (`apps/server/src/airlatih.ts`): setiap bacaan AI menyimpan gambar + angkanya di `air_latih`, bahan untuk
+   model kecil yang nanti membaca layar ini di edge tanpa internet. Bila CS mencatat angka yang sama, foto ditandai
+   *cocok dengan CS*; sisanya dicek admin pusat di `/admin/latih-air` (juga tempat mengunduh `.tar`: `gambar/` +
+   `label.jsonl`). Batas: `AIR_LATIH_MAX` foto (3000; 0 = mati) dan 60 foto per counter per hari.
 5. Tablet pelanggan menampilkan setiap pengukuran (kadar, massa jenis, karat) di kartu keempat layar pemeriksaan.
 
 Bila alat hanya mengirim massa jenis: `kadar = (1/ρ − 1/10,0) / (1/19,32 − 1/10,0)` (emas 19,32 g/cm³,
@@ -1074,6 +1080,8 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | POST | `/api/items/:id/xrf-pdf` | `{phase, fileName, pdf(base64)}` upload & baca PDF PEDX |
 | POST | `/api/xrf/:mid/exclude` | `{alasan}` batalkan satu titik XRF |
 | POST | `/api/items/:id/air` | Timbangan air: `{phase, from:'device'}` (hasil alat terakhir) atau `{phase, from:'manual', beratUdara?, beratAir?, densitas?, kadar?}`; `{phase, hapus: id}` batalkan satu hasil |
+| GET | `/api/admin/latih-air` | Admin pusat: foto latih timbangan air `?status=belum\|cs\|benar\|buang&before=id`; `.tar` di `/api/admin/latih-air.tar` |
+| POST | `/api/admin/latih-air/:id` | Admin pusat: `{status:'benar', label:{layar, besar, persen, stabil}}` atau `{status:'buang'}` |
 | POST | `/api/items/:id/acuan` | `{phase, sumber:'rata'|'xrf'|'air', id?}` pilih pengukuran untuk harga |
 | POST | `/api/items/:id/demo-fill` | Akun demo, transaksi demo: `{phase}` isi berat + titik XRF otomatis |
 | POST | `/api/counters/:cid/preview` | `{on}` nyalakan kamera sementara (foto KTP) |

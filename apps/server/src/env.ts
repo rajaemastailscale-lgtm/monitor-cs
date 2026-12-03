@@ -15,6 +15,8 @@ export const env = {
   aiApiKey: process.env.AI_API_KEY ?? '',
   aiBaseUrl: process.env.AI_BASE_URL || undefined, // e.g. https://router.classai.id
   aiEnabled: !!process.env.AI_API_KEY,
+  // Training pictures of the water scale's display kept on the server (about 100 KB each); 0 = do not collect
+  airLatihMax: Math.max(0, Number(process.env.AIR_LATIH_MAX || 3000) || 0),
   // api.co.id: KTP OCR + ID Verification (same key)
   idvApiKey: process.env.API_CO_ID_KEY || process.env.IDV_API_KEY || '',
   idvBaseUrl: (process.env.API_CO_ID_BASE_URL || process.env.IDV_BASE_URL || 'https://use.api.co.id').replace(/\/$/, ''),

@@ -14,6 +14,16 @@ test('timbangan air AI: berat, karat, kadar, densitas', () => {
   assert.equal(ans([{ value: '15,62', unit: 'g/cm³' }]).densitas, 15.62);
 });
 
+test('timbangan air AI: angka besar tanpa satuan = karat', () => {
+  const r = ans([{ value: '18.0', unit: null, main: true }]);
+  assert.deepEqual([r.karat, r.kadar, r.karatDugaan, r.note], [18, 75, true, null]);
+  assert.equal(ans([{ value: '22', unit: null, main: true }, { value: '91.6', unit: '%', main: false }]).kadar, 91.6);
+  assert.equal(ans([{ value: '18.0', unit: 'K', main: true }]).karatDugaan, false);
+  // a weight whose "g" was missed (3 decimals), a small number, or a number no karat can be
+  for (const x of [{ value: '18.335', unit: null, main: true }, { value: '18', unit: null, main: false }, { value: '75', unit: null, main: true }])
+    assert.deepEqual([ans([x]).karat, ans([x]).kadar], [null, null]);
+});
+
 test('timbangan air AI: yang meragukan tidak dipakai', () => {
   const kosong = (r: ReturnType<typeof ans>) => {
     assert.deepEqual([r.berat, r.kadar, r.karat, r.densitas], [null, null, null, null]);
@@ -29,8 +39,28 @@ test('timbangan air AI: yang meragukan tidak dipakai', () => {
   // real GKS-300 display: "105%  Gold Hi  1CA"
   for (const r of [ans([{ value: '105', unit: '%' }], { metal: 'emas', range: 'hi' }), ans([{ value: '105', unit: '%' }]), ans([], { range: 'hi' })]) {
     kosong(r);
-    assert.match(r.note!, /di luar rentang/);
+    assert.match(r.note!, /terlalu tinggi.*di luar rentang/);
   }
+  assert.match(ans([], { range: 'lo' }).note!, /terlalu rendah/);
   kosong(ans([{ value: '5.18', unit: 'g' }, { value: '4.85', unit: 'g' }]));
   kosong(ans([{ value: '90', unit: '%' }], { metal: 'platina' }));
+});
+
+test('timbangan air AI: layar asli GKS-300', () => {
+  // "Gold" small, "o", "1.335 g"
+  const g = { value: '1.335', unit: 'g', main: true };
+  assert.deepEqual([ans([g], { stable: true }).berat, ans([g], { stable: null }).berat], [1.335, 1.335]);
+  assert.match(ans([g], { stable: false }).note!, /belum stabil/);
+  assert.match(ans([{ ...g, value: '1335' }], { stable: true }).note!, /desimal/);
+  // "64.7%", "Gold 16", "1CA": the % is the exact result, the karat is rounded
+  const p = { value: '64.7', unit: '%', main: false };
+  const k = { value: '16', unit: 'K', main: true };
+  for (const stable of [null, false]) {
+    const r = ans([p, k], { metal: 'emas', stable });
+    assert.deepEqual([r.kadar, r.karat, r.berat, r.karatDugaan, r.kadarDariKarat, r.note], [64.7, 16, null, false, false, null]);
+  }
+  const s = ans([k], { metal: 'emas' });
+  assert.deepEqual([s.kadar, s.kadarDariKarat], [66.67, true]);
+  assert.match(ans([{ ...p, value: '84.7' }, k]).note!, /tidak cocok/);
+  assert.equal(ans([{ ...k, value: '1.335' }]).kadar, null);
 });

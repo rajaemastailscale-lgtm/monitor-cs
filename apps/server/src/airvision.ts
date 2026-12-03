@@ -16,18 +16,24 @@ const PROMPT = `Foto ini adalah layar alat uji emas berbasis massa jenis (timban
 Layar yang sama menampilkan BERAT dalam gram saat menimbang, lalu HASIL setelah pengukuran selesai: karat (K), kadar (%), atau massa jenis (g/cm³, SG).
 
 Salin semua angka pengukuran yang tampil di layar, beserta satuan yang benar-benar terlihat di dekatnya.
-Pada Alfa Mirage: angka besar di tengah = berat atau karat; angka kecil di pojok kiri atas = kadar %; "Gold" = mode emas; tulisan kecil seperti "1CA" di kanan = pilihan paduan, BUKAN hasil. "Gold Hi" / "Gold Lo" berarti hasil di luar rentang alat.
+Alfa Mirage punya dua macam layar:
+1. Layar BERAT: "Gold" kecil di kiri atas (hanya mode), angka besar dengan 3 desimal, lalu "g". Contoh "1.335 g". Titik desimalnya kecil dan bisa menempel pada angka di sebelahnya. Lingkaran kecil "o" yang menyala di kiri, sejajar tulisan STABLE, berarti berat sudah stabil.
+2. Layar HASIL: "Gold" BESAR diikuti angka besar di baris yang sama, dan kadar % kecil di kiri atas. Angka setelah "Gold" besar itu SELALU karat walaupun huruf K tidak tampil: isi unit "K". Contoh "64.7%" kecil dan "Gold 16" besar = 64.7 % dan 16 K. Layar ini tidak memakai tanda "o".
+   "Gold Hi" / "Gold Lo" besar berarti hasil di luar rentang alat, tidak ada karat.
+Tulisan kecil seperti "1CA" di kanan = pilihan paduan, BUKAN hasil dan bukan bagian dari angka karat.
 Baca HANYA yang menyala di layar. Abaikan merek dan semua yang tercetak di badan alat (mis. "PLATINUM TESTER", "PURITY %", "Resolution 0.001", daftar FUNCTION), jam dan tanggal. Jangan menghitung atau menebak: bila ada angka, titik desimal, atau satuan yang tidak yakin terbaca, isi readable false atau unit null.
 Hati-hati dengan angka 7-segmen yang mirip (1/7, 3/8, 5/6, 6/8, 0/8, 9/8) dan titik desimal yang kecil.
 
 Balas HANYA satu baris JSON tanpa penjelasan, contoh:
-{"readable":true,"metal":"emas","range":null,"readings":[{"value":"5.18","unit":"g","place":null}]}
+{"readable":true,"metal":"emas","range":null,"stable":true,"readings":[{"value":"5.180","unit":"g","main":true,"place":null}]}
 
 - value: angka persis seperti di layar sebagai teks, termasuk nol di belakang dan tanda minus.
 - unit: "g", "K", "%", "permil", "g/cm3", atau satuan lain persis seperti terlihat; null bila tidak terlihat.
+- main: true hanya untuk angka besar di tengah layar; false untuk angka kecil.
 - place: "udara" atau "air" hanya bila layar menandai berat itu ditimbang di udara / di dalam air; selain itu null.
 - metal: "emas", "platina", atau "perak" hanya bila layar menunjukkannya; selain itu null.
 - range: "hi" atau "lo" bila layar menampilkan Hi / Lo; selain itu null. Angka % yang tampil bersamanya tetap disalin.
+- stable: hanya untuk layar berat Alfa Mirage: true bila tanda "o" menyala, false bila tidak menyala; null untuk layar hasil, alat lain, atau bila bagian itu tertutup / silau.
 - readable: false bila layar mati, tertutup, silau, buram, atau angkanya sedang berganti.`;
 
 export interface AirRead {
@@ -38,11 +44,19 @@ export interface AirRead {
   /** Au %: as shown, or converted from the karat shown. */
   kadar: number | null;
   karat: number | null;
+  /** The unit next to the big number was not readable: taken as karat (see parseAirAnswer). */
+  karatDugaan: boolean;
+  /** The % was not read: kadar comes from the karat, which the GKS-300 rounds to a whole number (64.7 % shows as 16). */
+  kadarDariKarat: boolean;
   note: string | null;
 }
-const none = (note: string): AirRead => ({ berat: null, tempat: null, densitas: null, kadar: null, karat: null, note });
+const none = (note: string): AirRead => ({ berat: null, tempat: null, densitas: null, kadar: null, karat: null, karatDugaan: false, kadarDariKarat: false, note });
 
-/** Parses the model's answer. A number without a recognised unit is never used. Exported for tests. */
+/**
+ * Parses the model's answer. Exported for tests. The big number is either a weight in g or karat, so without
+ * a readable unit it is karat — except with 3 decimals: that is how the GKS-300 shows weights (1.335 g), and
+ * a weight whose "g" was missed must not become a purity. Other numbers without a unit are never used.
+ */
 export function parseAirAnswer(text: string): AirRead {
   let o: any;
   try {
@@ -53,7 +67,7 @@ export function parseAirAnswer(text: string): AirRead {
   // "Gold Hi 105%" / "Gold Lo": the device says the result is outside its range, so it is no purity at all.
   const persenLayar = Array.isArray(o.readings) ? o.readings.find((r: any) => r?.unit === '%')?.value : null;
   if (o.range === 'hi' || o.range === 'lo' || Number(String(persenLayar).replace(',', '.')) > 100)
-    return none(`Alat menunjukkan hasil di luar rentang (${o.range === 'lo' ? 'Lo' : 'Hi'}${persenLayar != null ? ` ${String(persenLayar).slice(0, 8)}%` : ''}), bukan kadar yang sah — ukur ulang`);
+    return none(`Kadar tidak terbaca: alat menilai terlalu ${o.range === 'lo' ? 'rendah (Lo' : 'tinggi (Hi'}${persenLayar != null ? ` ${String(persenLayar).slice(0, 8)}%` : ''}), di luar rentang alat — ukur ulang`);
   if (o.readable !== true || !Array.isArray(o.readings) || !o.readings.length) return none('Layar timbangan air tidak terbaca');
   const out = none('');
   out.note = null;
@@ -71,24 +85,36 @@ export function parseAirAnswer(text: string): AirRead {
     };
     let ok = true;
     if (/^(g|gr|gram)$/.test(unit)) {
+      // every supported device shows decimals: without them the point was missed (1.335 g read as 1335)
+      if (!raw.includes('.')) return none('Titik desimal berat tidak terbaca — baca ulang');
+      if (o.stable === false) return none('Berat belum stabil — tunggu tanda "o" di samping STABLE menyala, lalu baca ulang');
       ok = set('berat', v, 0, 5000);
       out.tempat = r.place === 'udara' || r.place === 'air' ? r.place : null;
-    } else if (/^(k|kt|karat|carat)$/.test(unit)) ok = set('karat', v, 1, 24);
+    } else if (/^(k|kt|karat|carat)$/.test(unit)) ok = !/\.\d{3,}$/.test(raw) && set('karat', v, 1, 24);
     else if (unit === '%') ok = set('kadar', v, 0, 100);
     else if (unit === 'permil' || unit === '‰') ok = set('kadar', Math.round(v * 10) / 100, 0, 100);
     else if (/^(g\/cm3|g\/cc|sg)$/.test(unit)) ok = set('densitas', v, 1, 22);
-    else if (!unit) return none('Angka terbaca, tapi satuannya tidak terlihat — pastikan seluruh layar masuk gambar');
+    else if (!unit && r.main === true && !/\.\d{3,}$/.test(raw)) {
+      ok = set('karat', v, 1, 24);
+      out.karatDugaan = true;
+    } else if (!unit) return none('Angka terbaca, tapi satuannya tidak terlihat — pastikan seluruh layar masuk gambar');
     else return none(`Satuan di layar "${String(r.unit).slice(0, 12)}" tidak dikenali`);
     if (!ok) return none('Angka di layar di luar rentang wajar — baca ulang');
   }
   if (out.berat === 0 && out.karat == null && out.kadar == null && out.densitas == null) return none('Layar menunjukkan 0 g — letakkan emas di alat dulu');
   if ((out.karat != null || out.kadar != null) && (o.metal === 'platina' || o.metal === 'perak')) return none(`Alat sedang di mode ${o.metal}, bukan emas`);
-  if (out.kadar == null && out.karat != null) out.kadar = Math.round((out.karat / 24) * 10000) / 100;
+  // The two numbers are the same result: more than 1 K apart means one of them was misread.
+  if (out.kadar != null && out.karat != null && Math.abs((out.kadar / 100) * 24 - out.karat) > 1) return none(`Karat (${out.karat}K) dan kadar (${out.kadar}%) di layar tidak cocok — baca ulang`);
+  if (out.kadar == null && out.karat != null) {
+    out.kadar = Math.round((out.karat / 24) * 10000) / 100;
+    out.kadarDariKarat = true;
+  }
   return out;
 }
 
-export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<AirRead> {
-  if (!client) return none('AI belum diatur di server (AI_API_KEY)');
+/** jawaban = the AI's raw answer, null when there was none (service down, refused). */
+export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<{ read: AirRead; jawaban: string | null }> {
+  if (!client) return { read: none('AI belum diatur di server (AI_API_KEY)'), jawaban: null };
   try {
     const crop = roi ? await prepareFrame(jpeg, roi) : jpeg;
     const image = (b: Buffer) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: b.toString('base64') } });
@@ -109,11 +135,12 @@ export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<
         },
       ],
     });
-    if (res.stop_reason === 'refusal') return none('Layar timbangan air tidak terbaca');
-    return parseAirAnswer(res.content.map((b) => (b.type === 'text' ? b.text : '')).join(''));
+    if (res.stop_reason === 'refusal') return { read: none('Layar timbangan air tidak terbaca'), jawaban: null };
+    const jawaban = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    return { read: parseAirAnswer(jawaban), jawaban };
   } catch (err) {
     console.warn('[air] AI gagal:', err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
-    return none('Layanan AI sedang tidak bisa dihubungi — coba lagi atau isi manual');
+    return { read: none('Layanan AI sedang tidak bisa dihubungi — coba lagi atau isi manual'), jawaban: null };
   }
 }
 

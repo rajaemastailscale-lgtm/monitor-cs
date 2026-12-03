@@ -229,6 +229,11 @@ export default function Pengaturan() {
         <div className="page-head">
           <h1>Pengaturan cabang</h1>
           <p className="muted">Ringkasan hari ini, harga emas, petugas, counter, dan pemasangan edge.</p>
+          {me.staff.role === 'superadmin' && (
+            <a className="btn ghost sm" href="/admin/latih-air" style={{ marginTop: 12 }}>
+              Foto latih timbangan air
+            </a>
+          )}
         </div>
 
         {ov && (

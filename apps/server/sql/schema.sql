@@ -513,3 +513,19 @@ UPDATE transactions t SET
 
 -- v29: status kirim WhatsApp dari Dial by ACS dicocokkan lewat refId di audit log.
 CREATE INDEX IF NOT EXISTS audit_wa_ref_idx ON audit_log ((data->>'refId')) WHERE action = 'tx.whatsapp';
+
+-- v30: foto layar timbangan air + angkanya, bahan latih pembaca layar di edge (airlatih.ts).
+-- status: belum = baru bacaan AI · cs = sama dengan angka yang dicatat CS · benar = dicek admin pusat · buang
+CREATE TABLE IF NOT EXISTS air_latih (
+  id bigserial PRIMARY KEY,
+  counter_id uuid NOT NULL REFERENCES counters(id) ON DELETE CASCADE,
+  foto text NOT NULL,
+  roi jsonb,                                 -- area layar saat foto diambil
+  ai jsonb NOT NULL,                         -- bacaan AI, tidak diubah
+  label jsonb NOT NULL,                      -- {layar, besar, persen, stabil}
+  status text NOT NULL DEFAULT 'belum',
+  dicek_oleh text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS air_latih_status_idx ON air_latih (status, id DESC);
+CREATE INDEX IF NOT EXISTS air_latih_counter_idx ON air_latih (counter_id, created_at);

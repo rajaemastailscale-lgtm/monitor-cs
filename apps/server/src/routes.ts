@@ -75,6 +75,7 @@ import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
+import { STATUS_LATIH, cleanLabel, cocokkanLatih, daftarLatih, labelDariJawaban, simpanLatih, unduhLatih } from './airlatih.ts';
 import { airReadById, keepAirRead, readAirFrame } from './airvision.ts';
 import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, pembelianContent, persetujuanContent } from './documents.ts';
@@ -807,7 +808,8 @@ export async function routes(app: FastifyInstance) {
     if (airBusy.has(cid)) throw bad('AI masih membaca layar — tunggu sebentar');
     airBusy.add(cid);
     try {
-      const read = await readAirFrame(frame, c.air_roi);
+      const { read, jawaban } = await readAirFrame(frame, c.air_roi);
+      if (jawaban != null) await simpanLatih(cid, frame, c.air_roi, labelDariJawaban(jawaban));
       return { id: read.note ? null : keepAirRead(cid, frame, read), ...read, foto: `data:image/jpeg;base64,${frame.toString('base64')}` };
     } finally {
       airBusy.delete(cid);
@@ -1660,6 +1662,7 @@ export async function routes(app: FastifyInstance) {
       ...(foto ? { foto } : {}),
     };
     await q(`UPDATE items SET ${col}_air = $1 WHERE id = $2`, [JSON.stringify([...list, air]), id]);
+    if (src.sumber === 'kamera') await cocokkanLatih(it.counter_id, src);
     await audit(it.tx_id, s.nama, 'item.air', { itemId: id, phase, no: list.length + 1, densitas: air.densitas, kadar: air.kadar, sumber: air.sumber, alat: air.alat });
     await publishTx(it.counter_id);
     return { ok: true, air };
@@ -2075,6 +2078,38 @@ export async function routes(app: FastifyInstance) {
     if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
     await audit(null, me.nama, 'admin.branch', { branchId: b.id, branch: b.nama });
     return { token: issueStaffToken({ sid: me.id, branchId: b.id, nama: me.nama, role: 'superadmin' }), branch: b.nama };
+  });
+
+  // ---------- Bahan latih pembaca layar timbangan air (admin pusat) ----------
+  const pusat = (req: FastifyRequest) => {
+    const s = staffOf(req);
+    if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    return s;
+  };
+  app.get('/api/admin/latih-air', async (req) => {
+    pusat(req);
+    const { status = 'belum', before } = req.query as { status?: string; before?: string };
+    if (!(STATUS_LATIH as readonly string[]).includes(status)) throw bad('Status tidak dikenal');
+    return daftarLatih(status, before && /^\d{1,18}$/.test(before) ? before : null);
+  });
+
+  app.post('/api/admin/latih-air/:id', async (req) => {
+    const s = pusat(req);
+    const { id } = req.params as { id: string };
+    if (!/^\d{1,18}$/.test(id)) throw bad('Foto tidak dikenal');
+    const b = (req.body ?? {}) as { status?: string; label?: unknown };
+    if (b.status !== 'benar' && b.status !== 'buang') throw bad('Status tidak dikenal');
+    const label = b.status === 'benar' ? cleanLabel(b.label) : null;
+    if (b.status === 'benar' && !label) throw bad('Angka tidak sesuai jenis layar. Berat perlu titik desimal (1.335), karat 1–24');
+    const r = await one('UPDATE air_latih SET status = $2, label = coalesce($3, label), dicek_oleh = $4 WHERE id = $1 RETURNING id', [id, b.status, label && JSON.stringify(label), s.nama]);
+    if (!r) throw new HttpError(404, 'Foto tidak ditemukan');
+    return { ok: true };
+  });
+
+  app.get('/api/admin/latih-air.tar', async (req, reply) => {
+    const s = pusat(req);
+    await audit(null, s.nama, 'latih.unduh');
+    return reply.type('application/x-tar').header('cache-control', 'no-store').header('content-disposition', 'attachment; filename="latih-timbangan-air.tar"').send(await unduhLatih());
   });
 
   // ---------- Panel edge (/edge): status & pengaturan edge Orange Pi dari website ----------

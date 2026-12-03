@@ -11,7 +11,7 @@ import { LiveImg } from '../../components/ui';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
 const ALAT: Record<string, string> = { 'alfa-mirage': 'Alfa Mirage', 'tws-153': 'Matsuhaku TWS-153', auto: 'timbangan air' };
-type Baca = { id: string | null; berat: number | null; tempat: 'udara' | 'air' | null; densitas: number | null; kadar: number | null; karat: number | null; note: string | null; foto: string };
+type Baca = { id: string | null; berat: number | null; tempat: 'udara' | 'air' | null; densitas: number | null; kadar: number | null; karat: number | null; karatDugaan: boolean; kadarDariKarat: boolean; note: string | null; foto: string };
 const KOSONG = { udara: '', air: '', densitas: '', kadar: '' };
 const teks = (n: number) => String(n).replace('.', ',');
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
@@ -65,7 +65,7 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai }: { 
         if (r.densitas != null || r.kadar != null) {
           next = { ...next, densitas: r.densitas != null ? teks(r.densitas) : '', kadar: r.kadar != null ? teks(r.kadar) : '' };
           if (r.densitas != null) isi.push(`densitas ${teks(r.densitas)} g/cm³`);
-          if (r.kadar != null) isi.push(`kadar ${persen(r.kadar)}${r.karat != null ? ` (layar: ${teks(r.karat)}K)` : ''}`);
+          if (r.kadar != null) isi.push(`kadar ${persen(r.kadar)}${r.karat != null ? ` (layar: ${teks(r.karat)}K${r.karatDugaan ? ', satuan tidak terbaca' : ''}${r.kadarDariKarat ? '; % tidak terbaca, dihitung dari karat dan bisa selisih ±2%' : ''})` : ''}`);
         }
         setBaca({ itemKey, r, isi: isi.join(' · ') });
         if (!isi.length) return;
