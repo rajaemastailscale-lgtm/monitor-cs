@@ -598,9 +598,8 @@ export function waMessage(tx: Transaction, origin: string): string {
 
 /**
  * WhatsApp templates (Meta / WhatsApp Business API, bahasa `id`). A business may start a chat only with
- * an approved template, so every automatic message has one. Submit them at api.co.id (Chat Gateway →
- * Templates) with exactly these names, categories and bodies; until Meta approves a template the server
- * sends the same text as a plain message (delivered only if the customer chatted within 24 h).
+ * an approved template, so every automatic message has one. Register them at Dial by ACS with exactly
+ * these names, categories and bodies; a template that is not approved yet is refused by the gateway.
  * The name can be overridden per template with WA_TEMPLATE_<KEY> (e.g. WA_TEMPLATE_DANA_TERKIRIM).
  */
 export type WaKind = 'dana_diproses' | 'dana_terkirim' | 'beli_selesai' | 'minta_ulasan';
@@ -644,8 +643,6 @@ export interface WaPesan {
   kind: WaKind;
   params: string[];
   text: string;
-  /** Variables for the older single template (WA_TEMPLATE: nama, no., total, link nota) — final messages only. */
-  legacy?: string[];
 }
 const isiTemplate = (body: string, params: string[]) => body.replace(/\{\{(\d+)\}\}/g, (_, i) => params[Number(i) - 1] ?? '');
 
@@ -667,13 +664,7 @@ export function waPesan(kind: WaKind, tx: Transaction, origin: string): WaPesan 
     params,
     // final messages keep the full text (every XRF report, every serial number) when sent as plain text
     text: final ? waMessage(tx, origin) : isiTemplate(WA_TEMPLATES[kind].body, params),
-    legacy: final ? waTemplateParams(tx, origin) : undefined,
   };
-}
-
-/** Body variables for the WhatsApp template: {{1}} nama, {{2}} no. transaksi, {{3}} total, {{4}} link nota. */
-export function waTemplateParams(tx: Transaction, origin: string): string[] {
-  return [tx.customer.nama, tx.no, rupiah(totalTx(tx, 'final')), tx.notaUrl ? `${origin}${tx.notaUrl}` : origin];
 }
 
 export const maskNorek = (n: string) => (n.length > 4 ? '•'.repeat(n.length - 4) + n.slice(-4) : n);

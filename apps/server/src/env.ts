@@ -20,11 +20,11 @@ export const env = {
   idvBaseUrl: (process.env.API_CO_ID_BASE_URL || process.env.IDV_BASE_URL || 'https://use.api.co.id').replace(/\/$/, ''),
   // api.co.id Bank Validation (cek rekening): own subscription, same account key unless set apart
   bankApiCoIdKey: process.env.BANK_API_CO_ID_KEY || process.env.API_CO_ID_KEY || '',
-  // WhatsApp via api.co.id Chat Gateway (separate key from KTP/IDV)
-  waApiCoIdKey: process.env.WA_API_CO_ID_KEY || '',
-  waApiCoIdBaseUrl: (process.env.WA_API_CO_ID_BASE_URL || 'https://chat.api.co.id').replace(/\/$/, ''),
-  waPhoneNumberId: process.env.WA_PHONE_NUMBER_ID || '',
-  waTemplate: process.env.WA_TEMPLATE || '',
+  // WhatsApp via Dial by ACS: full address of its "send message" endpoint + token
+  waDialUrl: process.env.WA_DIAL_URL || '',
+  waDialToken: process.env.WA_DIAL_TOKEN || '',
+  // Header that carries the token. Authorization → "Bearer <token>", any other name → the bare token.
+  waDialAuthHeader: process.env.WA_DIAL_AUTH_HEADER || 'Authorization',
   waTemplateLang: process.env.WA_TEMPLATE_LANG || 'id',
   waWebhookUrl: process.env.WA_WEBHOOK_URL || '',
   waWebhookToken: process.env.WA_WEBHOOK_TOKEN || '',
