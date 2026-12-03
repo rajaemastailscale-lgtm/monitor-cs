@@ -329,7 +329,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
           </div>
           <div className="card">
             <header>
-              Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'massa jenis'}</small>
+              Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'uji karat'}</small>
             </header>
             <div className="body">
               <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />

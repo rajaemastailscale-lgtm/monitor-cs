@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { XRF_POINTS, kadar, karat, persen, type AirReading, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
+import { XRF_POINTS, kadar, kadarDariDensitas, karat, persen, type AirReading, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
 import { LiveImg, SedangDiperiksa } from './ui';
 
@@ -189,11 +189,12 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
 /** feed: live pictures of the water-scale camera (edge camera "air"), if one is set up. */
 /** One line about the water scale under its camera picture. */
 const AIR_INFO = (fresh: AirLive | null, shownAir: AirReading | null, airs: AirReading[]) =>
-  fresh
-    ? `● Hasil terbaru dari timbangan air${fresh.densitas != null ? ` · densitas ${fresh.densitas.toLocaleString('id-ID')} g/cm³` : ''}${fresh.karat != null ? ` · ${fresh.karat}K` : ''}`
-    : shownAir
-      ? `Pengukuran ${airs.indexOf(shownAir) + 1}${shownAir.densitas != null ? ` · densitas ${shownAir.densitas.toLocaleString('id-ID')} g/cm³` : ''}`
-      : 'Menunggu pengukuran — emas ditimbang di udara lalu di dalam air.';
+  fresh ? '● Hasil terbaru dari timbangan air' : shownAir ? `Pengukuran ${airs.indexOf(shownAir) + 1}` : 'Menunggu pengukuran timbangan air.';
+/** The customer sees the karat only; weights and density are kept with the measurement. */
+const airKarat = (x: { kadar: number | null; densitas: number | null } | null) => {
+  const k = x ? (x.kadar ?? kadarDariDensitas(x.densitas)) : null;
+  return k != null ? `${karat(k)}K` : '–';
+};
 
 export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null; phase: Phase; live: AirLive | null; /** set while the water-scale camera sends pictures */ feed?: FrameFeed; cek?: boolean }) {
   const p = item?.[phase];
@@ -215,19 +216,13 @@ export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null;
         ) : (
           <div className="empty">
           {fresh ? (
-            <>
-              <span className="air-display-dev">
-                <span className="dot" /> Hasil terbaru dari timbangan air
-              </span>
-              <span>
-                {fresh.densitas != null && `densitas ${fresh.densitas.toLocaleString('id-ID')} g/cm³`}
-                {fresh.karat != null && ` · ${fresh.karat}K`}
-              </span>
-            </>
+            <span className="air-display-dev">
+              <span className="dot" /> Hasil terbaru dari timbangan air
+            </span>
           ) : shownAir ? (
-            `Pengukuran ${airs.indexOf(shownAir) + 1}${shownAir.densitas != null ? ` · densitas ${shownAir.densitas.toLocaleString('id-ID')} g/cm³` : ''}`
+            `Pengukuran ${airs.indexOf(shownAir) + 1}`
           ) : (
-            'Menunggu pengukuran. Emas ditimbang di udara lalu di dalam air untuk mengukur massa jenisnya.'
+            'Menunggu pengukuran timbangan air.'
           )}
         </div>
         )}
@@ -237,17 +232,7 @@ export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null;
           ) : (
             <div className="badge">
               <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? `✓ DIPAKAI UNTUK ${cek ? 'HASIL' : 'HARGA'}` : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
-              <b>
-                {fresh
-                  ? fresh.kadar != null
-                    ? persen(fresh.kadar)
-                    : fresh.densitas != null
-                      ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³`
-                      : '–'
-                  : shownAir?.kadar != null
-                    ? persen(shownAir.kadar)
-                    : '–'}
-              </b>
+              <b>{airKarat(fresh ?? shownAir)}</b>
             </div>
           )}
         </div>
@@ -259,13 +244,7 @@ export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null;
             <span>
               Pengukuran {i + 1} <small>{fmtTime(a.at)}</small>
             </span>
-            <b>Emas {persen(a.kadar)}</b>
-          </div>
-          <div className="air-meta">
-            {a.densitas != null && <>densitas {a.densitas.toLocaleString('id-ID')} g/cm³ · </>}
-            {a.kadar != null && `${karat(a.kadar)}K`}
-            {a.beratUdara != null && ` · udara ${a.beratUdara.toLocaleString('id-ID')} g`}
-            {a.beratAir != null && ` · air ${a.beratAir.toLocaleString('id-ID')} g`}
+            <b>{airKarat(a)}</b>
           </div>
           {chosen === a.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
         </div>

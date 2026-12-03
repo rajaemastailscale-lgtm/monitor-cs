@@ -1,5 +1,5 @@
 import type { BeliItem, Item, PhaseData, TimelineEntry, Transaction, XrfPoint } from '@rajaemas/shared';
-import { METODE_BAYAR_LABEL, gram, hasNota, maskNik, persen, rupiah, stepLabel } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, gram, hasNota, karat, maskNik, persen, rupiah, stepLabel } from '@rajaemas/shared';
 import { q } from './db.ts';
 import { fileUrl } from './storage.ts';
 import { notaSlug, reportSlug } from './auth.ts';
@@ -301,7 +301,7 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
       case 'item.air':
         push(
           'timbang',
-          `Timbangan air item ${noOf(d.itemId)}${fase(d.phase)}: ${d.densitas ? `densitas ${Number(d.densitas).toLocaleString('id-ID')} g/cm³ · ` : ''}kadar ${persen(d.kadar)}${d.sumber === 'manual' ? ' (dicatat petugas)' : ''}`,
+          `Timbangan air item ${noOf(d.itemId)}${fase(d.phase)}: ${d.kadar != null ? `${karat(Number(d.kadar))}K` : '–'}${d.sumber === 'manual' ? ' (dicatat petugas)' : ''}`,
         );
         break;
       case 'item.acuan':
