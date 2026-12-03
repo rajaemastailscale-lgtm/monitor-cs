@@ -156,6 +156,7 @@ export interface XrfPoint {
   method: string | null;
   measuredAt: string;
   pdfUrl: string | null;           // original PEDX PDF
+  fotoUrl: string | null;          // TrueX camera photo of this test point
 }
 
 /**

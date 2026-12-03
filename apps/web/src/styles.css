@@ -126,6 +126,10 @@ canvas.sign { width: 100%; height: 160px; border: 1px dashed var(--gold); border
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; font-size: 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-weight: 600; }
+.xrf-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin: 10px 0 20px; }
+.xrf-fotos figure { margin: 0; break-inside: avoid; }
+.xrf-fotos img { display: block; width: 100%; height: 170px; object-fit: contain; background: var(--gold-soft); border-radius: 10px; }
+.xrf-fotos figcaption { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .scale-bar { display: flex; gap: 2px; margin-top: 12px; }
 .scale-bar div { flex: 1; text-align: center; font-size: 10px; padding-top: 14px; color: var(--muted); border-top: 6px solid var(--gold-soft); }
 .scale-bar div.on { border-top-color: var(--maroon); color: var(--maroon); font-weight: 800; }

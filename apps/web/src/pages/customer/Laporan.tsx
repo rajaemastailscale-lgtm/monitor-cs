@@ -32,6 +32,7 @@ export default function Laporan() {
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
   };
   const pdfs = [...new Set(p.xrf.map((x) => x.pdfUrl).filter(Boolean))] as string[];
+  const fotos = p.xrf.filter((x) => x.fotoUrl);
   const code = `XRF-${d.item.reportCode}`;
 
   return (
@@ -167,6 +168,22 @@ export default function Laporan() {
           </tbody>
         </table>
 
+        {fotos.length > 0 && (
+          <>
+            <div className="eyebrow">Gambar hasil uji</div>
+            <div className="xrf-fotos">
+              {fotos.map((x) => (
+                <figure key={x.id}>
+                  <img src={x.fotoUrl!} alt={`Foto kamera alat XRF titik ${x.pointNo}`} />
+                  <figcaption>
+                    Titik {x.pointNo} · {fmtTime(x.measuredAt)} · Au {persen(x.au)}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </>
+        )}
+
         <div className="row">
           {p.beratFoto && (
             <figure style={{ margin: 0 }}>
@@ -183,10 +200,6 @@ export default function Laporan() {
               <dd>{XRF_INSTRUMENT.alat}</dd>
               <dt>Software</dt>
               <dd>{XRF_INSTRUMENT.software}</dd>
-              <dt>No. seri</dt>
-              <dd>{XRF_INSTRUMENT.noSeri}</dd>
-              <dt>Kalibrasi</dt>
-              <dd>{XRF_INSTRUMENT.kalibrasi}</dd>
             </dl>
             {pdfs.map((u, i) => (
               <div key={u} className="noprint">

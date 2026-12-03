@@ -45,7 +45,9 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
     ),
     q('SELECT * FROM items WHERE tx_id = ANY($1::uuid[]) ORDER BY no', [ids]),
     q(
-      `SELECT x.*, i.tx_id FROM xrf_measurements x JOIN items i ON i.id = x.item_id
+      `SELECT x.*, i.tx_id,
+              (SELECT r.photo_path FROM xrf_device_readings r WHERE r.measurement_id = x.id AND r.photo_path IS NOT NULL LIMIT 1) AS photo_path
+         FROM xrf_measurements x JOIN items i ON i.id = x.item_id
         WHERE i.tx_id = ANY($1::uuid[]) AND NOT x.excluded ORDER BY x.measured_at, x.created_at`,
       [ids],
     ),
@@ -94,6 +96,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
           method: x.method,
           measuredAt: x.measured_at.toISOString(),
           pdfUrl: fileUrl(x.pdf_path),
+          fotoUrl: fileUrl(x.photo_path),
         }));
     return {
       id: r.id,
