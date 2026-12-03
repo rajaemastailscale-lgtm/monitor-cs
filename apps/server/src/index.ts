@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { env } from './env.ts';
 import { applySchema } from './db.ts';
 import { bootstrap } from './bootstrap.ts';
+import { fileRoutes, startStorage } from './storage.ts';
 import { routes } from './routes.ts';
 import { crmRoutes } from './crm.ts';
 import { startHargaSync } from './harga.ts';
@@ -41,6 +42,8 @@ startMeterai();
 // Service status for the queue machine (ANTRIAN_API_KEY).
 startAntrian();
 fs.mkdirSync(env.storageDir, { recursive: true });
+// Evidence files: S3 (S3_*) or STORAGE_DIR.
+startStorage();
 
 await app.register(cors, { origin: true });
 await app.register(websocket, { options: { maxPayload: 8 * 1024 * 1024 } });
@@ -66,7 +69,7 @@ app.addHook('onRequest', async (req, reply) => {
   p = path.posix.normalize(p.replace(/\\/g, '/').replace(/\/+/g, '/')).toLowerCase();
   if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai')) return reply.code(404).send({ error: 'Not found' });
 });
-await app.register(fastifyStatic, { root: env.storageDir, prefix: '/files/' });
+await app.register(fileRoutes);
 await app.register(routes);
 // API CRM (read-only, kunci API) — dokumentasi: docs/CRM-API.md
 await app.register(crmRoutes, { prefix: '/api/crm/v1' });

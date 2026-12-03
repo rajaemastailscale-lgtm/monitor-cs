@@ -9,8 +9,6 @@
 //    recomputes it and shows whether the document is still the one that was signed;
 //  - signing time, IP and device are stored with it (not shown publicly).
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   DOC_TITLE,
   JENIS_TX_LABEL,
@@ -40,7 +38,7 @@ import {
 } from '@rajaemas/shared';
 import { one } from './db.ts';
 import { env } from './env.ts';
-import { saveFile, fileUrl } from './storage.ts';
+import { saveFile, readStored, fileUrl } from './storage.ts';
 import { sign, verify } from './auth.ts';
 
 export const docSlug = (id: string) => id + '.' + sign('dok:' + id);
@@ -227,9 +225,11 @@ export async function loadDocument(id: string) {
   if (!d) return null;
   let verified = false;
   try {
-    const sig = await fs.readFile(path.join(env.storageDir, d.signature_path));
+    const sig = await readStored(d.signature_path);
     verified = hashDoc(d.content, sig) === d.content_hash;
-  } catch {
+  } catch (err) {
+    // Storage that cannot be reached says nothing about the letter: never show it as "not verified".
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     verified = false;
   }
   return {

@@ -1019,7 +1019,10 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `PORT` | – | Port API (default `8787`) |
 | `DATABASE_URL` | ✓ | Connection string PostgreSQL; untuk Layerbase pakai `sslmode=verify-full` |
 | `APP_SECRET` | ✓ | String acak panjang; menandatangani sesi petugas & link nota/laporan. **Jangan diganti** setelah produksi (link lama jadi tidak berlaku) |
-| `STORAGE_DIR` | – | Folder foto/PDF/tanda tangan (default `./storage`) |
+| `STORAGE_DIR` | – | Folder foto/PDF/tanda tangan bila S3 tidak dipakai, dan tempat menunggu saat S3 putus (default `./storage`) |
+| `S3_BUCKET` | – | Nama bucket S3 untuk semua file bukti. Kosong = disimpan di `STORAGE_DIR`. Bila diisi, tiga variabel di bawah wajib diisi; kalau tidak, server menolak jalan |
+| `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | Alamat dan kunci S3, mis. `https://is3.cloudhost.id` (IDCloudHost) |
+| `S3_REGION` | – | Default `us-east-1` (berlaku untuk IDCloudHost) |
 | `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
 | `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
 | `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
@@ -1287,7 +1290,7 @@ bersamaan, server perlu ±60–120 Mbps masuk dan ±2× keluar (perkiraan kasar;
 - **Rahasia** (`.env`, `apps/agent/config.json`, `storage/`) tidak ikut git.
 - Batas ukuran body: 2 MB umum, 20 MB upload PDF, 5 MB tanda tangan BAST.
 - Catatan: file di `/files` saat ini bisa dibuka siapa pun yang tahu path-nya (nama acak).
-  Untuk produksi, pindahkan ke object storage dengan URL bertanda tangan.
+  KTP dan surat bermeterai tidak bisa dibuka lewat `/files`. Bucket S3 sendiri privat: file hanya keluar lewat server.
 
 ## 18. Deploy ke produksi
 
@@ -1362,7 +1365,10 @@ fallback ke `index.html` — rute halaman bukan file sungguhan.
 1. Isi `.env` produksi: `DATABASE_URL`, `APP_SECRET` baru, `PUBLIC_WEB_URL`, `AI_*`, `API_CO_ID_*`.
 2. Pilih region database terdekat dengan Jakarta — tiap pembaruan transaksi menjalankan beberapa
    query; database jauh terasa lambat (±1–2 detik pada uji development).
-3. Pindahkan `storage/` ke object storage (S3/R2) dan batasi aksesnya.
+3. Isi `S3_*` dengan bucket **privat**, dan tetap pasang volume di `/data`. Cara kerjanya:
+   - Foto dikecilkan lebih dulu: emas, timbangan, dan alat XRF maksimal 1280 px, KTP 2000 px, bukti transfer 2400 px. Tanda tangan dan PDF tidak diubah.
+   - Bila S3 putus, file disimpan dulu di `STORAGE_DIR` dan diunggah otomatis (dicoba tiap 5 menit). Tanpa volume, file yang sedang menunggu hilang bila server dideploy saat itu.
+   - File lama: salin isi folder `storage` lama ke `STORAGE_DIR`. Semua yang belum ada di bucket diunggah otomatis; salinan di server tidak dihapus.
 4. Isi `apps/web/src/config.ts`: alamat perusahaan, model/no. seri/kalibrasi XRF, dan salin logo
    ke `apps/web/public/`.
 5. Kirim beberapa PDF asli PEDX untuk menyetel parser `apps/server/src/xrfpdf.ts`.

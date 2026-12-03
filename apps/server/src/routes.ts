@@ -46,8 +46,6 @@ import {
   gramasi,
   kurangSerial,
 } from '@rajaemas/shared';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { cleanDob, readIdDoc, readKtp } from './ktp.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
@@ -67,7 +65,7 @@ import {
   type StaffSession,
 } from './auth.ts';
 import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
-import { saveFile, fileUrl } from './storage.ts';
+import { saveFile, readStored, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
@@ -709,7 +707,7 @@ export async function routes(app: FastifyInstance) {
     if (known && known.nama === nama && known.tgl_lahir === dob && known.idv_check_id) {
       return { result: 'verified', referenceNumber: known.idv_reference, cached: true, ref: idvRef(known.idv_check_id), checkedAt: known.verified_at };
     }
-    const buf = await fs.readFile(path.join(env.storageDir, ktpPath));
+    const buf = await readStored(ktpPath);
     try {
       const r = await verifyIdentity({ nik, name: nama, dob, image: buf, mime: ktpPath.endsWith('.png') ? 'image/png' : 'image/jpeg' });
       const row = await one(
@@ -856,7 +854,7 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     if (!t.ktp_path) throw new HttpError(404, 'Foto identitas tidak ada');
-    const buf = await fs.readFile(path.join(env.storageDir, t.ktp_path));
+    const buf = await readStored(t.ktp_path);
     return reply.type(t.ktp_path.endsWith('.png') ? 'image/png' : 'image/jpeg').header('cache-control', 'private, no-store').send(buf);
   });
 
@@ -2624,7 +2622,7 @@ export async function routes(app: FastifyInstance) {
     const id = parseDocSlug((req.params as { slug: string }).slug);
     const m = id ? await one('SELECT m.pdf_path, d.no FROM meterai m JOIN documents d ON d.id = m.doc_id WHERE m.doc_id = $1', [id]) : null;
     if (!m?.pdf_path) throw new HttpError(404, 'Surat bermeterai belum tersedia');
-    const buf = await fs.readFile(path.join(env.storageDir, m.pdf_path));
+    const buf = await readStored(m.pdf_path);
     return reply
       .type('application/pdf')
       .header('cache-control', 'private, no-store')

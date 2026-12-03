@@ -1,19 +1,169 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { AwsClient } from 'aws4fetch';
+import type { FastifyInstance } from 'fastify';
+import sharp from 'sharp';
 import { env } from './env.ts';
 
 /**
- * Saves a file under STORAGE_DIR and returns its relative path.
- * Swap for S3/R2 in production — callers only see the relative path + url().
+ * Evidence files (photos, signatures, transfer proofs, ID cards, PDFs). The database keeps only the relative
+ * path. With S3_* filled the files live in that (private) bucket; otherwise in STORAGE_DIR.
+ * When the bucket cannot be reached the counter keeps working: the file waits in STORAGE_DIR and
+ * unggahTertunda() uploads it later.
  */
-export async function saveFile(folder: string, buf: Buffer, ext = 'jpg'): Promise<string> {
+const s3 = env.s3 ? new AwsClient({ accessKeyId: env.s3.keyId, secretAccessKey: env.s3.secret, region: env.s3.region, service: 's3', retries: 2, initRetryMs: 200 }) : null;
+
+const TYPE: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
+const typeOf = (rel: string) => TYPE[path.extname(rel).slice(1).toLowerCase()] ?? 'application/octet-stream';
+/** Exactly what saveFile makes: <folder>/<date>/<name>.<ext>. Anything else (.., %, other case) is not ours. */
+const REL = /^[a-z][a-z-]*\/\d{4}-\d{2}-\d{2}\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp|pdf)$/;
+const abs = (rel: string) => path.join(env.storageDir, rel);
+
+async function s3Fetch(method: 'GET' | 'PUT' | 'HEAD', rel: string, body?: Buffer): Promise<Response> {
+  const res = await s3!.fetch(`${env.s3!.endpoint}/${env.s3!.bucket}/${rel}`, {
+    method,
+    body: body && new Uint8Array(body),
+    headers: body ? { 'content-type': typeOf(rel) } : undefined,
+    signal: AbortSignal.timeout(method === 'PUT' ? 8_000 : 15_000),
+  });
+  if (res.ok || (res.status === 404 && method !== 'PUT')) return res;
+  const kode = /<Code>(\w+)<\/Code>/.exec(await res.text().catch(() => ''))?.[1] ?? '';
+  throw new Error(`S3 ${method} ${res.status} ${kode}`.trim());
+}
+
+// Longest side in px and JPEG quality. ID cards and transfer proofs stay sharper: people read the small text.
+// Not listed = stored as it came (signatures and PDFs are hashed or signed, latih-air is training material).
+const KOMPRES: Record<string, { sisi: number; mutu: number }> = {
+  timbangan: { sisi: 1280, mutu: 80 },
+  air: { sisi: 1280, mutu: 80 },
+  baki: { sisi: 1280, mutu: 80 },
+  'xrf-device': { sisi: 1280, mutu: 80 },
+  ktp: { sisi: 2000, mutu: 88 },
+  bukti: { sisi: 2400, mutu: 88 },
+};
+
+/** Smaller JPEG of a photo; the original when that is not smaller or the picture cannot be read. */
+export async function kompres(folder: string, buf: Buffer, ext: string): Promise<{ buf: Buffer; ext: string }> {
+  const k = KOMPRES[folder];
+  if (!k || ext === 'pdf') return { buf, ext };
+  try {
+    const out = await sharp(buf)
+      .autoOrient()
+      .resize({ width: k.sisi, height: k.sisi, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#fff' })
+      .jpeg({ quality: k.mutu })
+      .toBuffer();
+    // A second JPEG round costs detail: only when it really saves space.
+    return out.length < buf.length * 0.8 ? { buf: out, ext: 'jpg' } : { buf, ext };
+  } catch {
+    return { buf, ext };
+  }
+}
+
+async function simpanLokal(rel: string, buf: Buffer) {
+  await fs.mkdir(path.dirname(abs(rel)), { recursive: true });
+  await fs.writeFile(abs(rel), buf);
+}
+
+/** Saves a file and returns its relative path. */
+export async function saveFile(folder: string, asli: Buffer, extAsli = 'jpg'): Promise<string> {
+  const { buf, ext } = await kompres(folder, asli, extAsli);
   const day = new Date().toISOString().slice(0, 10);
   const rel = path.posix.join(folder, day, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`);
-  const abs = path.join(env.storageDir, rel);
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, buf);
+  if (!s3) {
+    await simpanLokal(rel, buf);
+    return rel;
+  }
+  try {
+    await s3Fetch('PUT', rel, buf);
+  } catch (err) {
+    console.error(`[s3] ${rel} belum terunggah, disimpan dulu di server:`, err instanceof Error ? err.message : err);
+    await simpanLokal(rel, buf);
+  }
   return rel;
 }
 
+/** Content of a stored file. Throws when it is nowhere (code ENOENT) or S3 fails and there is no local copy. */
+export async function readStored(rel: string): Promise<Buffer> {
+  let gagal: unknown;
+  if (s3) {
+    try {
+      const res = await s3Fetch('GET', rel);
+      if (res.ok) return Buffer.from(await res.arrayBuffer());
+    } catch (err) {
+      gagal = err;
+    }
+  }
+  try {
+    return await fs.readFile(abs(rel)); // before S3 was used, or still waiting for its upload
+  } catch (err) {
+    throw gagal ?? err;
+  }
+}
+
 export const fileUrl = (rel: string | null | undefined) => (rel ? `/files/${rel}` : null);
+
+/** GET /files/<rel>. ID cards and stamped letters have their own guarded routes. */
+export async function fileRoutes(app: FastifyInstance) {
+  app.get('/files/*', async (req, reply) => {
+    const rel = (req.params as { '*': string })['*'];
+    if (!REL.test(rel) || /^(ktp|meterai)\//.test(rel)) return reply.code(404).send({ error: 'Not found' });
+    try {
+      const buf = await readStored(rel);
+      // Names are unique and files never change.
+      return reply.type(typeOf(rel)).header('cache-control', 'private, max-age=86400, immutable').send(buf);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return reply.code(404).send({ error: 'Not found' });
+      req.log.error({ err }, 'file tidak terbaca');
+      return reply.code(502).send({ error: 'Penyimpanan file sedang tidak bisa dihubungi' });
+    }
+  });
+}
+
+const sudah = new Set<string>();
+/**
+ * Uploads every file in STORAGE_DIR that the bucket does not have yet: files that waited for S3, and old files
+ * from before S3 (or restored from a backup). The local copies are kept.
+ */
+export async function unggahTertunda(): Promise<{ unggah: number; gagal: number }> {
+  const n = { unggah: 0, gagal: 0 };
+  if (!s3) return n;
+  const semua = await fs.readdir(env.storageDir, { recursive: true }).catch(() => [] as string[]);
+  for (const f of semua) {
+    const rel = f.split(path.sep).join('/');
+    if (sudah.has(rel) || !REL.test(rel)) continue;
+    try {
+      const buf = await fs.readFile(abs(rel));
+      const ada = await s3Fetch('HEAD', rel);
+      if (!ada.ok || Number(ada.headers.get('content-length')) !== buf.length) {
+        await s3Fetch('PUT', rel, buf);
+        n.unggah++;
+      }
+      sudah.add(rel);
+    } catch (err) {
+      n.gagal++;
+      console.error(`[s3] ${rel} gagal diunggah:`, err instanceof Error ? err.message : err);
+      if (n.gagal >= 3) break; // S3 is down: try again next round
+    }
+  }
+  if (n.unggah) console.log(`[s3] ${n.unggah} file dari ${env.storageDir} sudah diunggah ke bucket ${env.s3!.bucket}`);
+  return n;
+}
+
+export function startStorage() {
+  if (!s3) {
+    console.log(`[file] disimpan di ${env.storageDir} (S3 belum diatur)`);
+    return;
+  }
+  console.log(`[file] disimpan di S3, bucket ${env.s3!.bucket}`);
+  let jalan = false;
+  const putaran = async () => {
+    if (jalan) return;
+    jalan = true;
+    await unggahTertunda().catch((err) => console.error('[s3]', err));
+    jalan = false;
+  };
+  void putaran();
+  setInterval(putaran, 5 * 60_000).unref();
+}

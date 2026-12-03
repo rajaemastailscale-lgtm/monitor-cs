@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
-    "test": "tsx --test --test-concurrency=1 src/*.test.ts",
+    "test": "S3_BUCKET= tsx --test --test-concurrency=1 src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "seed:cabang": "tsx src/seed-cabang.ts"
   },
@@ -18,6 +18,7 @@
     "@fastify/websocket": "^11.0.0",
     "@fontsource/nunito": "^5.3.0",
     "@rajaemas/shared": "*",
+    "aws4fetch": "^1.0.20",
     "fastify": "^5.0.0",
     "pdfkit": "^0.21.0",
     "pg": "^8.13.0",

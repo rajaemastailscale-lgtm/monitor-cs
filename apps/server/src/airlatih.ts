@@ -1,10 +1,8 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { Readable } from 'node:stream';
 import type { ScaleRoi } from '@rajaemas/shared';
 import { one, q } from './db.ts';
 import { env } from './env.ts';
-import { fileUrl, saveFile } from './storage.ts';
+import { fileUrl, saveFile, readStored } from './storage.ts';
 
 /**
  * Training pictures for a small on-device reader of the water scale's display (Alfa Mirage GKS-300).
@@ -133,7 +131,7 @@ export async function unduhLatih(): Promise<Readable> {
   async function* tar() {
     const lines: string[] = [];
     for (const r of rows) {
-      const buf = await fs.readFile(path.join(env.storageDir, r.foto)).catch(() => null);
+      const buf = await readStored(r.foto).catch(() => null);
       if (!buf) continue;
       const gambar = `gambar/${r.id}.jpg`;
       lines.push(JSON.stringify({ gambar, ...r.label, roi: r.roi, dicek: r.status, counter: r.counter_id, at: r.created_at }));

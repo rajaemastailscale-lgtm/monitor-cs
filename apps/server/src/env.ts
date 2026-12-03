@@ -4,6 +4,21 @@ import { fileURLToPath } from 'node:url';
 
 if (fs.existsSync('.env')) process.loadEnvFile('.env');
 
+/** Object storage for the evidence files. All four or none: half a setting would quietly lose files again. */
+function s3Env() {
+  const v = {
+    endpoint: (process.env.S3_ENDPOINT || '').trim().replace(/\/+$/, ''),
+    bucket: (process.env.S3_BUCKET || '').trim(),
+    keyId: (process.env.S3_ACCESS_KEY_ID || '').trim(),
+    secret: (process.env.S3_SECRET_ACCESS_KEY || '').trim(),
+  };
+  // Without a bucket S3 is off
+  if (!v.bucket) return null;
+  if (!v.endpoint || !v.keyId || !v.secret) throw new Error('S3_BUCKET diisi, tetapi S3_ENDPOINT, S3_ACCESS_KEY_ID, atau S3_SECRET_ACCESS_KEY masih kosong');
+  if (!/^https?:\/\//.test(v.endpoint)) v.endpoint = `https://${v.endpoint}`;
+  return { ...v, region: (process.env.S3_REGION || '').trim() || 'us-east-1' };
+}
+
 export const env = {
   port: Number(process.env.PORT ?? 8787),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://rajaemas:rajaemas@localhost:5433/rajaemas',
@@ -11,6 +26,7 @@ export const env = {
   publicWebUrl: (process.env.PUBLIC_WEB_URL ?? 'http://localhost:5173').replace(/\/$/, ''),
   webDist: path.resolve(process.env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
   storageDir: path.resolve(process.env.STORAGE_DIR ?? './storage'),
+  s3: s3Env(),
   // Own names (not ANTHROPIC_*) so a machine-wide Anthropic config never overrides them.
   aiApiKey: process.env.AI_API_KEY ?? '',
   aiBaseUrl: process.env.AI_BASE_URL || undefined, // e.g. https://router.classai.id

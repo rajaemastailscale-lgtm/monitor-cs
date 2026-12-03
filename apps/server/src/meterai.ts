@@ -8,13 +8,11 @@
 // ezMeterai refuses a second request with the same external_id (409), so a timeout or a restart cannot pay twice.
 // Demo transactions are never queued.
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { Transaction } from '@rajaemas/shared';
 import { audit, one, q } from './db.ts';
 import { env } from './env.ts';
 import { publishTx } from './realtime.ts';
-import { saveFile } from './storage.ts';
+import { saveFile, readStored } from './storage.ts';
 import { suratKepemilikanPdf, type MeteraiBox } from './suratpdf.ts';
 
 const EMETERAI = 1; // product_id
@@ -66,7 +64,7 @@ export const bboxOf = (b: MeteraiBox) => ({
 const pdfOf = async (docId: string) => {
   const d = await one('SELECT content, signature_path, signed_at, content_hash FROM documents WHERE id = $1', [docId]);
   if (!d) throw new Error('Surat tidak ditemukan');
-  const sig = await fs.readFile(path.join(env.storageDir, d.signature_path));
+  const sig = await readStored(d.signature_path);
   return suratKepemilikanPdf(d.content, sig, d.signed_at, d.content_hash);
 };
 
