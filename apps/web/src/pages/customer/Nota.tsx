@@ -114,7 +114,9 @@ export default function Nota() {
           )}
           {tx.status === 'lunas' && tx.receivedAt
             ? ` Penjual telah menyatakan dana diterima dan menandatangani tanda terima pada ${new Date(tx.receivedAt).toLocaleString('id-ID')}.`
-            : ' Dokumen ini bukan bukti pembayaran sampai penjual menandatangani tanda terima dana.'}
+            : tx.status === 'lunas'
+              ? ` Dana dibayarkan${tx.paidAt ? ` pada ${new Date(tx.paidAt).toLocaleString('id-ID')}` : ''}.`
+              : ' Dokumen ini bukan bukti pembayaran sampai dana dibayarkan (status LUNAS).'}
         </p>
         {tx.paidProofUrl && (
           <div style={{ margin: '16px 0' }}>
@@ -139,19 +141,16 @@ export default function Nota() {
               <b>{tx.customer.nama}</b>
             </div>
           </div>
-          <div style={{ textAlign: 'center' }}>
-            <div>Dana diterima,</div>
-            {tx.receiptSignatureUrl ? (
+          {/* only transactions from before the Head Store flow have a signed receipt */}
+          {tx.receiptSignatureUrl && (
+            <div style={{ textAlign: 'center' }}>
+              <div>Dana diterima,</div>
               <img src={tx.receiptSignatureUrl} style={{ height: 70 }} alt="Tanda tangan tanda terima" />
-            ) : (
-              <div style={{ height: 70, display: 'grid', placeItems: 'center' }} className="muted">
-                belum
+              <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
+                <b>{tx.customer.nama}</b>
               </div>
-            )}
-            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
-              <b>{tx.customer.nama}</b>
             </div>
-          </div>
+          )}
           <div style={{ textAlign: 'center' }}>
             <div>Diterbitkan oleh,</div>
             <div style={{ height: 70 }} />
@@ -280,28 +279,28 @@ function NotaBeli({ tx }: { tx: Transaction }) {
           </div>
           <div style={{ textAlign: 'center' }}>
             <div>Pembeli (persetujuan),</div>
-            {tx.signatureUrl && <img src={tx.signatureUrl} style={{ height: 70 }} alt="Tanda tangan persetujuan" />}
-            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
+            {tx.signatureUrl && <img src={tx.signatureUrl} style={{ height: 70, maxWidth: 170, objectFit: 'contain' }} alt="Tanda tangan persetujuan" />}
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 150 }}>
               <b>{tx.customer.nama}</b>
             </div>
           </div>
           <div style={{ textAlign: 'center' }}>
             <div>Barang diterima,</div>
             {tx.receiptSignatureUrl ? (
-              <img src={tx.receiptSignatureUrl} style={{ height: 70 }} alt="Tanda tangan serah terima" />
+              <img src={tx.receiptSignatureUrl} style={{ height: 70, maxWidth: 170, objectFit: 'contain' }} alt="Tanda tangan serah terima" />
             ) : (
               <div style={{ height: 70, display: 'grid', placeItems: 'center' }} className="muted">
                 belum
               </div>
             )}
-            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 180 }}>
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 150 }}>
               <b>{tx.customer.nama}</b>
             </div>
           </div>
           <div style={{ textAlign: 'center' }}>
             <div>Diterbitkan oleh,</div>
             <div style={{ height: 70 }} />
-            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
+            <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 150 }}>
               <b>{tx.staff.nama}</b>
             </div>
           </div>
