@@ -64,6 +64,7 @@ import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
+import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, pembelianContent, persetujuanContent } from './documents.ts';
 import { hargaJual, hargaJualStatus } from './hargajual.ts';
 
@@ -2322,6 +2323,8 @@ export async function routes(app: FastifyInstance) {
       });
       await q('UPDATE transactions SET approved_at = now() WHERE id = $1', [tx.id]);
       await audit(tx.id, 'pelanggan', 'tx.approve', { estimasi: totalTx(tx, 'awal'), skk: doc.no, kepemilikan: own });
+      // E-meterai in the background; a problem there never stops the sale.
+      await antreMeterai(tx, doc).catch((e) => req.log.error(e, 'antrean e-meterai'));
     } else {
       await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [tx.id]);
       await audit(tx.id, 'pelanggan', 'tx.decline', { estimasi: totalTx(tx, 'awal') });
@@ -2488,6 +2491,55 @@ export async function routes(app: FastifyInstance) {
     const d = id ? await loadDocument(id) : null;
     if (!d) throw new HttpError(404, 'Dokumen tidak ditemukan');
     return d;
+  });
+
+  // The letter with its e-meterai (PDF from ezMeterai, unchanged: the stamp is a digital signature over the file).
+  app.get('/api/public/dokumen/:slug/pdf', async (req, reply) => {
+    const id = parseDocSlug((req.params as { slug: string }).slug);
+    const m = id ? await one('SELECT m.pdf_path, d.no FROM meterai m JOIN documents d ON d.id = m.doc_id WHERE m.doc_id = $1', [id]) : null;
+    if (!m?.pdf_path) throw new HttpError(404, 'Surat bermeterai belum tersedia');
+    const buf = await fs.readFile(path.join(env.storageDir, m.pdf_path));
+    return reply
+      .type('application/pdf')
+      .header('cache-control', 'private, no-store')
+      .header('content-disposition', `inline; filename="${m.no.replace(/[^A-Za-z0-9]+/g, '-')}.pdf"`)
+      .send(buf);
+  });
+
+  // ezMeterai → us: a letter is finished (or failed). Token from ezMeterai's integration page.
+  app.post('/api/webhooks/ezmeterai', async (req) => {
+    if (!webhookSah(req.headers['webhook-token'])) throw new HttpError(401, 'Webhook token salah');
+    await webhookMeterai((req.body as { external_id?: unknown } | null)?.external_id);
+    return { ok: true };
+  });
+
+  app.post('/api/tx/:id/meterai', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    await txForStaff(s, id);
+    const tx = await loadTx(id);
+    if (!tx) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    await ulangiMeterai(tx).catch((e) => {
+      throw bad(e.message);
+    });
+    await audit(id, s.nama, 'doc.meterai.ulang');
+    return { ok: true };
+  });
+
+  app.get('/api/admin/meterai', async (req) => {
+    const s = staffOf(req);
+    if (!isAdmin(s.role)) throw new HttpError(403, 'Khusus admin');
+    const n = await one<{ antre: number; gagal: number; selesai: number }>(
+      `SELECT count(*) FILTER (WHERE status IN ('antre','proses'))::int AS antre, count(*) FILTER (WHERE status = 'gagal')::int AS gagal,
+              count(*) FILTER (WHERE status = 'selesai')::int AS selesai FROM meterai`,
+    );
+    const base = { aktif: meteraiEnabled(), webhook: !!env.ezMeteraiWebhookToken, webhookUrl: env.publicWebUrl + '/api/webhooks/ezmeterai', ...n };
+    if (!base.aktif) return { ...base, kuota: null, error: null };
+    try {
+      return { ...base, kuota: await kuotaMeterai(), error: null };
+    } catch (e: any) {
+      return { ...base, kuota: null, error: e.message as string };
+    }
   });
 
   app.get('/api/public/nota/:slug', async (req) => {

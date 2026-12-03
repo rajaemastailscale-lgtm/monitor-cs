@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
-    "test": "tsx --test src/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "seed:cabang": "tsx src/seed-cabang.ts"
   },
@@ -16,8 +16,10 @@
     "@fastify/cors": "^10.0.0",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.0.0",
+    "@fontsource/nunito": "^5.3.0",
     "@rajaemas/shared": "*",
     "fastify": "^5.0.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.13.0",
     "sharp": "^0.35.6",
     "tsx": "^4.19.0",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.11.0",
     "@types/ws": "^8.5.0",
     "typescript": "^5.6.0"

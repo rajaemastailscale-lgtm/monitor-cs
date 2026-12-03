@@ -19,6 +19,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 
 | Fitur | Ringkas | Bagian |
 |---|---|---|
+| E-meterai | Surat Keterangan Kepemilikan dibubuhi e-meterai lewat ezMeterai setelah pelanggan tanda tangan | [5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai) |
 | Cek Emas | Pemeriksaan berat & kadar seperti Jual tanpa harga; hasil dikirim ke WhatsApp | [6b](#6b-alur-cek-emas) |
 | WhatsApp Dial by ACS | Menggantikan api.co.id untuk WhatsApp (KTP, Dukcapil, cek rekening tetap api.co.id) | [5.11](#511-template-whatsapp) |
 | Beli LM Raja Emas | Harga jual dari Google Sheet, nomor seri wajib & unik, surat pembelian, serah terima | [6a](#6a-alur-beli-lm-raja-emas) |
@@ -574,6 +575,25 @@ surat kepemilikan, surat persetujuan/pembelian, dan di API CRM (`address`).
    penimbangan, hasil XRF, koreksi, persetujuan, dan tanda tangan beserta jamnya.
 5. CS menutup counter → server mengirim `active:false` → kamera di edge berhenti.
 
+### 5.9a E-meterai surat kepemilikan (ezMeterai)
+
+Aktif bila `EZMETERAI_API_KEY` diisi. Kode: `apps/server/src/meterai.ts` (antrean & API) dan `suratpdf.ts` (PDF surat).
+
+1. Pelanggan menandatangani Surat Keterangan Kepemilikan di tablet → surat masuk antrean (tabel `meterai`). Transaksi
+   langsung lanjut; gangguan ezMeterai tidak pernah menahan penjualan.
+2. Server membuat PDF surat dari isi yang dibekukan, mengunggahnya, lalu meminta e-meterai di kiri tanda tangan pelanggan.
+3. ezMeterai memanggil `POST /api/webhooks/ezmeterai` (header `webhook-token`). Webhook hanya pemicu: hasilnya selalu
+   dibaca dari API. Tanpa webhook, status diperiksa berkala.
+4. PDF bermeterai disimpan di `storage/meterai/` dan dibuka lewat halaman surat (*Buka PDF bermeterai*), konsol CS, dan Head
+   Store. File itu sendiri yang sah; hasil cetak halaman web tidak memuat e-meterai.
+
+Setiap surat memakai **1 kuota**. Satu surat memakai satu `external_id`, yang ditolak ezMeterai bila dikirim ulang, jadi
+putus koneksi atau restart tidak membayar dua kali. Akun demo tidak pernah dibubuhi. Kuota habis, kunci salah, atau IP belum
+terdaftar: surat tetap antre dan dicoba lagi tiap 15 menit. Bila ezMeterai menyatakan gagal, petugas menekan *Coba lagi*.
+
+Yang harus diatur di ezmeterai.id → Integrasi: **Whitelist IP** = IP keluar server produksi (tanpa ini semua permintaan
+ditolak) dan **Webhook URL** = `<PUBLIC_WEB_URL>/api/webhooks/ezmeterai`. Sisa kuota dan masalahnya tampil di **Pengaturan**.
+
 ### 5.11 Template WhatsApp
 
 WhatsApp Business hanya mengizinkan bisnis **memulai** chat dengan template yang sudah disetujui Meta.
@@ -973,6 +993,9 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `WA_TEMPLATE_LANG` | `id` | Bahasa semua template |
 | `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_DIAL_URL` / `WA_DIAL_TOKEN` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
+| `EZMETERAI_API_KEY`, `EZMETERAI_CLIENT_ID` | – | E-meterai surat kepemilikan ([5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai)). Kosong = surat tanpa e-meterai |
+| `EZMETERAI_WEBHOOK_TOKEN` | – | Webhook token dari ezMeterai; tanpa ini webhook ditolak dan status diperiksa berkala |
+| `EZMETERAI_BASE_URL` | `https://api.ezmeterai.id` | Ganti untuk sandbox |
 | `HARGA_API_URL` | – | Harga beli emas (default `https://api-harga.rajaemasindonesia.co.id`; kosong = harga manual) |
 | `HARGA_JUAL_CSV_URL` | – | Google Sheet harga jual LM Raja Emas (CSV terbit). Default sheet resmi; kosong = fitur beli tidak punya harga |
 
@@ -1134,6 +1157,7 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `harga_api` / `harga_jual_api` | Salinan terakhir harga beli (api-harga) / harga jual LM (Google Sheet) |
 | `documents` | Surat bertanda tangan: `kepemilikan` (SKK), `persetujuan` (SPT), `pembelian` (SPB) + hash isi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
+| `meterai` | Antrean & hasil e-meterai per surat kepemilikan (status, external_id, PDF bermeterai) |
 | `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
 | `idv_checks` | Riwayat setiap panggilan verifikasi Dukcapil (hasil, nomor referensi, alasan tolak) |
 | `customers` | Data pelanggan per NIK: nama, tgl lahir, HP, status & referensi verifikasi, jumlah transaksi |

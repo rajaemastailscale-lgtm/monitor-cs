@@ -28,6 +28,11 @@ export const env = {
   waTemplateLang: process.env.WA_TEMPLATE_LANG || 'id',
   waWebhookUrl: process.env.WA_WEBHOOK_URL || '',
   waWebhookToken: process.env.WA_WEBHOOK_TOKEN || '',
+  // E-meterai for the Surat Kepemilikan (ezmeterai.id → Integrasi). Without EZMETERAI_API_KEY the letter has no e-meterai.
+  ezMeteraiUrl: (process.env.EZMETERAI_BASE_URL || 'https://api.ezmeterai.id').replace(/\/$/, ''),
+  ezMeteraiClientId: process.env.EZMETERAI_CLIENT_ID || '',
+  ezMeteraiKey: process.env.EZMETERAI_API_KEY || '',
+  ezMeteraiWebhookToken: process.env.EZMETERAI_WEBHOOK_TOKEN || '',
   aiModel: process.env.AI_MODEL || 'claude-opus-5-5',
   // Per task model; each falls back to AI_MODEL. Test before choosing a smaller model: on test
   // photos of a 7-segment scale display, Haiku 5.5 read 5/14 and Sonnet 5.5 6/14, Opus 5.5 13/14.

@@ -3,7 +3,7 @@ import { METODE_BAYAR_LABEL, gram, hasNota, maskNik, persen, rupiah, stepLabel }
 import { q } from './db.ts';
 import { fileUrl } from './storage.ts';
 import { notaSlug, reportSlug } from './auth.ts';
-import { docUrl } from './documents.ts';
+import { docUrl, meteraiRef } from './documents.ts';
 
 function phase(row: any, prefix: 'awal' | 'val', xrf: XrfPoint[]): PhaseData {
   return {
@@ -50,7 +50,11 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
       [ids],
     ),
     q('SELECT tx_id, action, data, at FROM audit_log WHERE tx_id = ANY($1::uuid[]) ORDER BY at, id', [ids]),
-    q('SELECT id, tx_id, kind, no, signed_at FROM documents WHERE tx_id = ANY($1::uuid[]) ORDER BY signed_at', [ids]),
+    q(
+      `SELECT d.id, d.tx_id, d.kind, d.no, d.signed_at, m.status AS m_status, m.selesai_at AS m_selesai, m.error AS m_error
+         FROM documents d LEFT JOIN meterai m ON m.doc_id = d.id WHERE d.tx_id = ANY($1::uuid[]) ORDER BY d.signed_at`,
+      [ids],
+    ),
     q('SELECT * FROM beli_items WHERE tx_id = ANY($1::uuid[]) ORDER BY no', [ids]),
   ]);
   const byId = new Map(txRows.map((t) => [t.id, t]));
@@ -139,7 +143,10 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
       requestedAt: t.google_review_requested_at?.toISOString() ?? null,
       reviewedAt: t.google_reviewed_at?.toISOString() ?? null,
     },
-    documents: docRows.map((d) => ({ kind: d.kind, no: d.no, url: docUrl(d.id), signedAt: d.signed_at.toISOString() })),
+    documents: docRows.map((d) => {
+      const m = meteraiRef(d.id, d.m_status, d.m_selesai);
+      return { kind: d.kind, no: d.no, url: docUrl(d.id), signedAt: d.signed_at.toISOString(), meterai: m && { ...m, error: d.m_error } };
+    }),
     items,
     beli,
     hargaJual: t.harga_jual ?? null,
@@ -155,7 +162,8 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
 
 /** What the customer tablet receives: same data, NIK masked. */
 export function forDisplay(tx: Transaction): Transaction {
-  return { ...tx, customer: { ...tx.customer, nik: maskNik(tx.customer.nik), idNomor: tx.customer.idNomor && maskNik(tx.customer.idNomor) } };
+  const documents = tx.documents.map((d) => (d.meterai ? { ...d, meterai: { ...d.meterai, error: null } } : d));
+  return { ...tx, documents, customer: { ...tx.customer, nik: maskNik(tx.customer.nik), idNomor: tx.customer.idNomor && maskNik(tx.customer.idNomor) } };
 }
 
 /**
@@ -242,6 +250,9 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
           break;
         }
         push('pelanggan', d.skk ? `Anda menyetujui estimasi harga dan menandatangani Surat Keterangan Kepemilikan Emas (${d.skk})` : 'Anda menyetujui estimasi harga');
+        break;
+      case 'doc.meterai':
+        push('info', `E-meterai dibubuhkan pada Surat Keterangan Kepemilikan Emas (${d.no})`);
         break;
       case 'tx.jenis':
         if (d.to === 'cek') push('info', 'Diubah menjadi Cek Emas — pemeriksaan saja, tanpa penjualan');

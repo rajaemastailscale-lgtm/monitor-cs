@@ -465,3 +465,21 @@ ALTER TABLE customers ADD COLUMN IF NOT EXISTS alamat text;
 
 -- v25: timbangan air dibaca dari kamera ("air") di edge: area layar alat yang diatur di Console.
 ALTER TABLE counters ADD COLUMN IF NOT EXISTS air_roi jsonb;
+
+-- v26: e-meterai (ezMeterai) pada Surat Keterangan Kepemilikan. Satu baris per surat; antrean dikerjakan meterai.ts.
+CREATE TABLE IF NOT EXISTS meterai (
+  doc_id uuid PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  external_id text UNIQUE NOT NULL,          -- ID kita di ezMeterai; ID yang sama tidak pernah dibubuhkan (dan dibayar) dua kali
+  status text NOT NULL DEFAULT 'antre',      -- antre | proses | selesai | gagal
+  percobaan int NOT NULL DEFAULT 0,
+  next_at timestamptz NOT NULL DEFAULT now(),
+  file_key text,
+  reference_id text,
+  ditolak boolean NOT NULL DEFAULT false,    -- pembubuhan dinyatakan gagal oleh ezMeterai: ulangi dengan external_id baru
+  error text,
+  pdf_path text,                             -- PDF bermeterai (folder meterai/, tidak dibuka lewat /files)
+  created_at timestamptz NOT NULL DEFAULT now(),
+  proses_at timestamptz,
+  selesai_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS meterai_antrean ON meterai (next_at) WHERE status IN ('antre', 'proses');

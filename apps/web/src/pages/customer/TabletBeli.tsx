@@ -81,8 +81,8 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
   const [setuju, setSetuju] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-      <div className="card grow" style={{ flex: 1.1, minWidth: 320 }}>
+    <div className="row split letter-row">
+      <div className="card grow letter">
         <header>{DOC_TITLE.pembelian}</header>
         <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
           <dl className="kv">
@@ -111,7 +111,7 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
           </ol>
         </div>
       </div>
-      <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 300 }}>
+      <div className="grow review-side">
         <Total tx={tx} label="Total yang Anda bayar" />
         <div className="card">
           <header>
@@ -137,7 +137,7 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
             <SignaturePad onChange={setSig} />
             <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
               <input type="checkbox" checked={setuju} onChange={(e) => setSetuju(e.target.checked)} />
-              Saya telah memeriksa nomor seri dan menyetujui surat pembelian di samping.
+              Saya telah memeriksa nomor seri dan menyetujui surat pembelian ini.
             </label>
             <div className="row">
               <button className="btn ghost lg" onClick={() => confirm('Batalkan pembelian?') && post('approve', { setuju: false })}>
@@ -178,9 +178,11 @@ export function BeliPayment({ tx, rating }: { tx: Transaction; rating: ReactNode
             <Total tx={tx} label="Jumlah dibayar" />
           </div>
         </div>
-        <Timeline entries={tx.timeline} limit={6} />
       </div>
-      <div className="grow status-side">{rating}</div>
+      <div className="grow status-side">
+        {rating}
+        <Timeline entries={tx.timeline} limit={5} />
+      </div>
     </div>
   );
 }
@@ -191,21 +193,21 @@ export function BeliReceipt({ tx, post, SignaturePad, rating }: { tx: Transactio
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'stretch', flexWrap: 'wrap' }}>
-      <div className="card grow" style={{ minWidth: 300 }}>
+    <div className="row split letter-row">
+      <div className="card grow letter">
         <header>
           Cocokkan logam mulia Anda <small>nomor seri di kemasan</small>
         </header>
-        <BeliTable tx={tx} />
         <div className="body">
-          <p className="muted" style={{ marginTop: 0 }}>
+          <BeliTable tx={tx} />
+          <p className="muted">
             ✓ Pembayaran {METODE_BAYAR_LABEL[tx.pembayaran?.metode ?? 'tunai'].toLowerCase()} {rupiah(totalTx(tx, 'final'))} sudah diterima
             {tx.pembayaran?.diterima && tx.pembayaran.diterima > totalTx(tx, 'final') ? ` · kembalian ${rupiah(tx.pembayaran.diterima - totalTx(tx, 'final'))}` : ''}.
           </p>
           {rating}
         </div>
       </div>
-      <div className="card grow" style={{ minWidth: 300 }}>
+      <div className="card grow">
         <header>
           Serah terima logam mulia <small>tahap terakhir</small>
         </header>

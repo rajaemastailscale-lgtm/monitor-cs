@@ -12,6 +12,7 @@ import { crmRoutes } from './crm.ts';
 import { startHargaSync } from './harga.ts';
 import { startHargaJualSync } from './hargajual.ts';
 import { startCrmStaffSync } from './crmsource.ts';
+import { startMeterai } from './meterai.ts';
 
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
 
@@ -34,6 +35,8 @@ await startHargaSync();
 await startHargaJualSync();
 // CS data from the RajaEmas CRM (CRM_API_URL / CRM_API_KEY): every 30 minutes.
 await startCrmStaffSync();
+// E-meterai queue for signed ownership letters (EZMETERAI_API_KEY).
+startMeterai();
 fs.mkdirSync(env.storageDir, { recursive: true });
 
 await app.register(cors, { origin: true });
@@ -49,6 +52,7 @@ app.addHook('onSend', async (_req, reply, payload) => {
   return payload;
 });
 // KTP photos are private: only served through GET /api/tx/:id/ktp (staff login).
+// Stamped letters carry the full ID number: only through GET /api/public/dokumen/:slug/pdf (signed link).
 app.addHook('onRequest', async (req, reply) => {
   let p = req.url.split('?')[0];
   try {
@@ -57,7 +61,7 @@ app.addHook('onRequest', async (req, reply) => {
     return reply.code(400).send({ error: 'Bad request' });
   }
   p = path.posix.normalize(p.replace(/\\/g, '/').replace(/\/+/g, '/')).toLowerCase();
-  if (p.startsWith('/files/ktp')) return reply.code(404).send({ error: 'Not found' });
+  if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai')) return reply.code(404).send({ error: 'Not found' });
 });
 await app.register(fastifyStatic, { root: env.storageDir, prefix: '/files/' });
 await app.register(routes);

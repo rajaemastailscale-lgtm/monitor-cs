@@ -1796,3 +1796,88 @@ td .rek-badge { white-space: nowrap; }
 /* Finance & Head Store: no bottom menu, so no room reserved for it */
 body.has-appnav.no-menu .page.page { padding-bottom: calc(var(--s6) + env(safe-area-inset-bottom)); }
 body.has-appnav.no-menu .toast { bottom: calc(var(--s6) + env(safe-area-inset-bottom)); }
+
+/* =====================================================================
+   Tablet pelanggan · kerapian: kartu sebaris sama tinggi, judul kolom angka
+   segaris dengan isinya, tabel muat di layar 1024 px, potret satu kolom.
+   ===================================================================== */
+/* numeric column titles sit above their numbers (all tables) */
+table.items th.num { text-align: right; }
+
+/* welcome: both cards the same height, the button at the bottom */
+.display .welcome { align-items: stretch; }
+.display .welcome .survey { display: flex; flex-direction: column; }
+.display .welcome .survey .body { flex: 1; display: flex; flex-direction: column; }
+.display .welcome .survey .btn.block { margin-top: auto; }
+.display .welcome .survey .chips:last-of-type { margin-bottom: var(--s5); }
+.display .row.qty { align-items: center; }
+.display .served-by { align-self: flex-start; margin: 0; }
+
+/* two columns side by side: same top, same bottom */
+.display .letter-row { gap: var(--s5); align-items: stretch; }
+.display .letter-row > * { flex: 1 1 0; min-width: 0; }
+.display .sign-sticky { align-self: flex-start; }
+.display .approve .body { padding: var(--s5); justify-content: center; }
+.display .approve .body > p { margin: 0; }
+.review-side { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.review-side > .card { margin: 0 !important; }
+.review-side > .card:last-child { flex: 1 0 auto; }
+/* transfer: signature under the letter, beside the long account form; cash: under the payment choice */
+.review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s4) var(--s5); }
+.review-grid > .card { margin: 0 !important; }
+.review-grid.transfer > .letter { grid-area: 1 / 1; }
+.review-grid.transfer > .review-side { grid-area: 1 / 2 / span 2; }
+.review-grid.transfer > .review-sign { grid-area: 2 / 1; }
+.review-grid.tunai > .letter { grid-area: 1 / 1 / span 2; }
+.review-grid.tunai > .review-side { grid-area: 1 / 2; }
+.review-grid.tunai > .review-sign { grid-area: 2 / 2; }
+.display div.in { border: 1px solid var(--c-border); border-radius: var(--r-md); background: var(--c-surface); }
+.display label > input[type='checkbox'] { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--c-primary); }
+
+/* tables inside a letter: half a screen wide, nothing may be cut off */
+.display .letter table.items th, .display .letter table.items td { padding-left: 8px; padding-right: 8px; }
+.display .letter table.items th { letter-spacing: .4px; white-space: normal; }
+@container (max-width: 1120px) {
+  .display table.items th, .display table.items td { padding-left: 8px; padding-right: 8px; }
+  .display table.items th { letter-spacing: .4px; }
+  .display table.items td { font-size: 13px; letter-spacing: 0; }
+}
+
+/* status screens: status left; rating + timeline right */
+.display .status-row { align-items: stretch; flex-wrap: nowrap; }
+.display .status-col, .display .status-side { min-width: 0; flex: 1 1 0; }
+.status-side { display: flex; flex-direction: column; gap: var(--s4); }
+.status-side > .card { margin: 0 !important; }
+.status-side > .card:last-child, .status-col > .card:last-child { flex: 1 0 auto; }
+
+/* timeline text starts where the card title starts */
+.display ul.timeline { padding: var(--s2) var(--s5) var(--s4); }
+/* document tiles: equal width, centred when there are few */
+.display .doc-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 210px)); justify-content: center; }
+/* water scale: text under the picture is on the dark panel */
+.air-reveal .air-caption { color: rgba(255, 255, 255, .75); }
+
+/* portrait tablet: one column, full width */
+@media (max-width: 900px) {
+  .display .row.split, .display .status-row { flex-direction: column; align-items: stretch; }
+  .display .row.split > *, .display .status-row > * { flex: none; width: 100%; }
+  .review-grid { display: flex; flex-direction: column; }
+  .display .finish-docs { flex: none; }
+}
+@container (max-width: 900px) {
+  .display table.items.stackable td.m-title { order: -1; }
+  .display table.items.stackable tr.sel { background: transparent; }
+  .display table.items.stackable td, .display .letter table.items.stackable td { padding: 0; }
+}
+@container (min-width: 600px) and (max-width: 900px) {
+  .display table.items.stackable tr { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; padding: 16px var(--s5); }
+  .display .letter table.items.stackable tr { padding: 16px 0; }
+}
+
+/* ---------- E-meterai di halaman surat ---------- */
+.doc-meterai { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; max-width: 800px; margin: 16px auto 0; padding: 14px 18px; border-radius: var(--r-lg, 16px); background: var(--c-gold-soft); color: var(--c-on-gold); font-size: 14px; line-height: 1.5; }
+.doc-meterai .grow { flex: 1 1 260px; }
+.doc-meterai .btn { text-decoration: none; }
+
+/* Tombol di samping kolom isian tidak boleh menyusut ("Simpan" terpotong) */
+.settings .row > .btn { flex: none; }

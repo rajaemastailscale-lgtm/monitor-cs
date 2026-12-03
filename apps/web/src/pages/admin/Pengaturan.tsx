@@ -101,6 +101,64 @@ const ROLE_NAMA: Record<string, string> = {
   finance: 'Finance pusat',
 };
 
+interface MeteraiStatusInfo {
+  aktif: boolean;
+  webhook: boolean;
+  webhookUrl: string;
+  antre: number;
+  gagal: number;
+  selesai: number;
+  kuota: number | null;
+  error: string | null;
+}
+
+/** E-meterai (ezMeterai): is it on, quota left, and what still has to be set up there. */
+function MeteraiCard() {
+  const [d, setD] = useState<MeteraiStatusInfo | null>(null);
+  useEffect(() => {
+    api<MeteraiStatusInfo>('/api/admin/meterai').then(setD, () => {});
+  }, []);
+  return (
+    <div className="card">
+      <header>
+        E-meterai surat kepemilikan
+        {d && <span className={`pill ${!d.aktif ? 'wait' : d.error ? 'bad' : 'ok'}`}>{!d.aktif ? 'belum aktif' : d.error ? 'bermasalah' : 'aktif'}</span>}
+      </header>
+      <div className="body">
+        {!d && <div className="muted">Memeriksa ezMeterai…</div>}
+        {d && !d.aktif && (
+          <p className="muted" style={{ margin: 0 }}>
+            Isi <code>EZMETERAI_CLIENT_ID</code>, <code>EZMETERAI_API_KEY</code>, dan <code>EZMETERAI_WEBHOOK_TOKEN</code> di server. Tanpa itu surat terbit
+            tanpa e-meterai.
+          </p>
+        )}
+        {d?.aktif && (
+          <>
+            <dl className="kv">
+              <dt>Sisa kuota</dt>
+              <dd>{d.kuota == null ? '–' : `${d.kuota.toLocaleString('id-ID')} e-meterai`}</dd>
+              <dt>Sudah dibubuhkan</dt>
+              <dd>{d.selesai.toLocaleString('id-ID')} surat</dd>
+              <dt>Dalam antrean</dt>
+              <dd>{d.antre.toLocaleString('id-ID')} surat</dd>
+              <dt>Gagal</dt>
+              <dd>{d.gagal.toLocaleString('id-ID')} surat</dd>
+              <dt>Webhook URL</dt>
+              <dd style={{ overflowWrap: 'anywhere' }}>{d.webhookUrl}</dd>
+            </dl>
+            {d.error && <p style={{ color: 'var(--c-error)', marginBottom: 0 }}>{d.error}</p>}
+            {!d.webhook && (
+              <p className="muted" style={{ marginBottom: 0 }}>
+                Webhook token belum diisi. E-meterai tetap berjalan; hasilnya diperiksa berkala.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Pengaturan() {
   const nav = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
@@ -293,6 +351,8 @@ export default function Pengaturan() {
               </p>
             </div>
           </div>
+
+          <MeteraiCard />
 
           <div className="card">
             <header>Tambah petugas</header>

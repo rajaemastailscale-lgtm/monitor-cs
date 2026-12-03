@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { gram, persen, rupiah } from '@rajaemas/shared';
+import { gram, persen, rupiah, type DocRef } from '@rajaemas/shared';
 import { api } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -14,6 +14,7 @@ interface Doc {
   signedAt: string;
   contentHash: string;
   verified: boolean;
+  meterai?: DocRef['meterai'];
   content: {
     title: string;
     no: string;
@@ -54,6 +55,9 @@ interface Doc {
 const waktu = (iso: string) =>
   new Date(iso).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB';
 
+/** Opened inside the tablet's document viewer: Android cannot show a PDF there. */
+const inFrame = window.self !== window.top;
+
 export default function Dokumen() {
   const { slug = '' } = useParams();
   const [d, setD] = useState<Doc | null>(null);
@@ -70,6 +74,29 @@ export default function Dokumen() {
   return (
     <>
       <PrintBar />
+      {d.meterai && d.meterai.status !== 'gagal' && (
+        <div className="doc-meterai noprint">
+          <span className="ms" aria-hidden>
+            {d.meterai.status === 'selesai' ? 'verified_user' : 'history'}
+          </span>
+          <div className="grow">
+            {d.meterai.status === 'selesai' ? (
+              <>
+                <b>Surat ini sudah dibubuhi e-meterai</b>
+                {d.meterai.at && <> pada {waktu(d.meterai.at)}</>}.{' '}
+                {inFrame ? 'Pindai QR surat ini dengan HP Anda untuk mengunduh PDF-nya.' : 'File PDF inilah yang memuat e-meterai.'}
+              </>
+            ) : (
+              'E-meterai surat ini sedang diproses. Buka lagi halaman ini nanti untuk mengunduh PDF-nya.'
+            )}
+          </div>
+          {d.meterai.pdfUrl && !inFrame && (
+            <a className="btn" href={d.meterai.pdfUrl} target="_blank" rel="noreferrer">
+              Buka PDF bermeterai
+            </a>
+          )}
+        </div>
+      )}
       <div className="doc">
         <div className="head">
           <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>

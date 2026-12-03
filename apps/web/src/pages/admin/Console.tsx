@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
 import BranchSwitch from '../../components/BranchSwitch';
+import MeteraiInfo from '../../components/Meterai';
 import {
   GOOGLE_REVIEW_LABEL,
   JENIS_OPTIONS,
@@ -2059,6 +2060,7 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
           {DOC_SHORT[d.kind]} ↗
         </a>
       ))}
+      <MeteraiInfo tx={tx} run={run} />
     </div>
   );
 }

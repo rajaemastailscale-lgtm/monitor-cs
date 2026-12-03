@@ -32,6 +32,8 @@ import {
   terbilang,
   totalTx,
   type DocKind,
+  type DocRef,
+  type MeteraiStatus,
   type Ownership,
   type Transaction,
   identitas,
@@ -49,6 +51,10 @@ export function parseDocSlug(slug: string): string | null {
   return verify('dok:' + id, slug.slice(i + 1)) ? id : null;
 }
 export const docUrl = (id: string) => `/dokumen/${docSlug(id)}`;
+
+/** E-meterai state of a letter as customers may see it (the reason of a failure is staff-only). null = not stamped. */
+export const meteraiRef = (id: string, status: MeteraiStatus | null, selesai: Date | null): DocRef['meterai'] =>
+  status ? { status, at: selesai?.toISOString() ?? null, pdfUrl: status === 'selesai' ? `/api/public/dokumen/${docSlug(id)}/pdf` : null } : null;
 
 /** JSON with sorted keys — jsonb does not keep key order, so the hash must not depend on it. */
 function canonical(v: unknown): string {
@@ -214,7 +220,10 @@ export async function createDocument(
 
 /** Public view of a document + whether its content and signature still match the hash made at signing. */
 export async function loadDocument(id: string) {
-  const d = await one('SELECT * FROM documents WHERE id = $1', [id]);
+  const d = await one(
+    'SELECT d.*, m.status AS m_status, m.selesai_at AS m_selesai FROM documents d LEFT JOIN meterai m ON m.doc_id = d.id WHERE d.id = $1',
+    [id],
+  );
   if (!d) return null;
   let verified = false;
   try {
@@ -232,5 +241,6 @@ export async function loadDocument(id: string) {
     signedAt: d.signed_at.toISOString(),
     contentHash: d.content_hash,
     verified,
+    meterai: meteraiRef(id, d.m_status, d.m_selesai),
   };
 }

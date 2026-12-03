@@ -7,6 +7,7 @@ import { STATUS_LABEL, finalPhase, identitas, rupiah, totalTx, type Transaction,
 import { api, getToken } from '../../api';
 import { ItemTable, RekeningBadge, TopBar, useToast } from '../../components/ui';
 import BranchSwitch from '../../components/BranchSwitch';
+import MeteraiInfo from '../../components/Meterai';
 import AdminLinks from './AdminLinks';
 
 const fmtDate = (iso: string) =>
@@ -159,9 +160,8 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
   const [tx, setTx] = useState<HsTx | null>(null);
   const [catatan, setCatatan] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<HsTx>(`/api/headstore/tx/${id}`).then(setTx, (e) => onError(e.message));
-  }, [id]);
+  const muat = () => void api<HsTx>(`/api/headstore/tx/${id}`).then(setTx, (e) => onError(e.message));
+  useEffect(muat, [id]);
   if (!tx) return <div className="card"><div className="body muted">Memuat…</div></div>;
 
   const total = totalTx(tx, 'final');
@@ -222,7 +222,7 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
             {tx.counter.nama} · dilayani {tx.staff.nama} · {fmtDate(tx.createdAt)}
             {tx.survey && <> · {tx.survey.kepemilikan ?? '–'}</>}
           </div>
-          <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+          <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
             {tx.documents.map((d) => (
               <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" rel="noreferrer">
                 {d.kind === 'kepemilikan' ? 'Surat kepemilikan' : d.kind === 'persetujuan' ? 'Surat persetujuan (BAST)' : d.no} ↗
@@ -233,6 +233,7 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
                 Nota ↗
               </a>
             )}
+            <MeteraiInfo tx={tx} run={(fn, ok) => fn().then(() => (ok && onError(ok), muat()), (e) => onError(e.message))} />
           </div>
         </div>
       </div>
@@ -284,7 +285,7 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
               <textarea className="in" rows={2} value={catatan} maxLength={300} onChange={(e) => setCatatan(e.target.value)} style={{ width: '100%' }} />
               <div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
                 <button
-                  className="btn danger"
+                  className="btn danger lg"
                   disabled={busy}
                   onClick={() => {
                     const alasan = prompt('Alasan menolak transaksi ini? (transaksi dibatalkan)');

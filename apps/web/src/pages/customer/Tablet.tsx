@@ -251,8 +251,8 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
               </button>
             ))}
           </div>
-          <button className="btn gold lg block" style={{ marginTop: 8 }} disabled={siap} onClick={() => (post('survey', s), setSiap(true))}>
-            {siap ? `✓ Terima kasih — petugas segera ${beli ? 'menyiapkan logam mulia Anda' : 'memulai pemeriksaan'}` : beli ? 'Siap memilih logam mulia' : 'Mulai pemeriksaan'}
+          <button className="btn gold lg block" disabled={siap} onClick={() => (post('survey', s), setSiap(true))}>
+            {siap ? '✓ Terima kasih, mohon tunggu petugas' : beli ? 'Siap memilih logam mulia' : 'Mulai pemeriksaan'}
             {!siap && (
               <span className="ms" aria-hidden>
                 arrow_forward
@@ -364,7 +364,7 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
   return (
     <>
       <h1>Hasil pemeriksaan & penawaran</h1>
-      <div className="row card-row">
+      <div className="row card-row split">
         <div className="total-card grow">
           <div className="eyebrow">Estimasi harga emas Anda</div>
           <div className="big">{rupiah(total)}</div>
@@ -426,8 +426,8 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
   const keluarga = own.status === 'Milik keluarga';
   const filled = !!own.asal && (!keluarga || ((own.pemilik ?? '').trim().length >= 3 && !!own.hubungan));
   return (
-    <div className="row" style={{ gap: 20, alignItems: 'flex-start' }}>
-      <div className="card grow" style={{ flex: 1.1 }}>
+    <div className="row split letter-row">
+      <div className="card grow letter">
         <header>{DOC_TITLE.kepemilikan}</header>
         <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
           <p style={{ marginTop: 0 }}>Yang bertanda tangan di bawah ini:</p>
@@ -487,7 +487,7 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
           </ol>
         </div>
       </div>
-      <div className="card grow sign-sticky">
+      <div className={`card grow ${tx.items.length > 6 ? 'sign-sticky' : ''}`}>
         <header>
           Lengkapi & tanda tangani <small>ketuk pilihan Anda</small>
         </header>
@@ -524,7 +524,7 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
           </div>
           <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '14px 0', fontSize: 15 }}>
             <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} style={{ width: 22, height: 22 }} />
-            Saya telah membaca dan menyatakan isi surat di samping benar.
+            Saya telah membaca dan menyatakan isi surat ini benar.
           </label>
           <label className="f">Tanda tangan Anda</label>
           <SignaturePad onChange={setSig} />
@@ -648,8 +648,8 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
   const [busy, setBusy] = useState(false);
   const key = (k: string) => setNorek((n) => (k === 'del' ? n.slice(0, -1) : k === 'clr' ? '' : (n + k).slice(0, 20)));
   return (
-    <div className="row" style={{ gap: 20 }}>
-      <div className="card grow" style={{ flex: 1.1 }}>
+    <div className={`review-grid ${metode}`}>
+      <div className="card letter">
         <header>{DOC_TITLE.persetujuan}</header>
         <div className="body" style={{ fontSize: 14, lineHeight: 1.6 }}>
           <dl className="kv">
@@ -699,7 +699,7 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
           </ol>
         </div>
       </div>
-      <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="review-side">
         <div className="total-card">
           <div className="eyebrow">Total dibayarkan ke Anda</div>
           <div className="big">{rupiah(total)}</div>
@@ -755,7 +755,7 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
                 ))}
               </select>
             )}
-            <div className="in" style={{ margin: '10px 0', fontSize: 22, fontWeight: 700, minHeight: 48, letterSpacing: 2 }}>
+            <div className="in" style={{ margin: '10px 0', padding: '0 16px', display: 'flex', alignItems: 'center', fontSize: 22, fontWeight: 700, minHeight: 48, letterSpacing: 2 }}>
               {norek || <span className="muted" style={{ fontSize: 15, letterSpacing: 0 }}>Nomor rekening</span>}
             </div>
             <div className="keypad">
@@ -787,33 +787,33 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
           </div>
         </div>
         )}
-        <div className="card">
-          <header>Tanda tangan</header>
-          <div className="body">
-            <label className="f">Tanda tangan Anda</label>
-            <SignaturePad onChange={setSig} />
-            <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
-              <input type="checkbox" checked={setuju} onChange={(e) => setSetuju(e.target.checked)} />
-              Saya telah membaca dan menyetujui surat persetujuan transaksi di samping.
-            </label>
-            <button
-              className="btn gold lg"
-              style={{ width: '100%' }}
-              disabled={busy || (metode === 'transfer' && (!bankReady || !rekeningOk)) || !sig || !setuju}
-              onClick={async () => {
-                setBusy(true);
-                await post('finalize', { metode, bank: bankName, bankCode, norek, signature: sig, setuju });
-                setBusy(false);
-              }}
-            >
-              Setujui & tanda tangani
-            </button>
-            {metode === 'transfer' && bankReady && !rekeningOk && (
-              <div className="muted" style={{ fontSize: 13, marginTop: 8, textAlign: 'center' }}>
-                Tekan <b>Cek rekening</b> dulu — rekening harus atas nama Anda sendiri.
-              </div>
-            )}
-          </div>
+      </div>
+      <div className="card review-sign">
+        <header>Tanda tangan</header>
+        <div className="body">
+          <label className="f">Tanda tangan Anda</label>
+          <SignaturePad onChange={setSig} />
+          <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>
+            <input type="checkbox" checked={setuju} onChange={(e) => setSetuju(e.target.checked)} />
+            Saya telah membaca dan menyetujui surat persetujuan transaksi ini.
+          </label>
+          <button
+            className="btn gold lg"
+            style={{ width: '100%' }}
+            disabled={busy || (metode === 'transfer' && (!bankReady || !rekeningOk)) || !sig || !setuju}
+            onClick={async () => {
+              setBusy(true);
+              await post('finalize', { metode, bank: bankName, bankCode, norek, signature: sig, setuju });
+              setBusy(false);
+            }}
+          >
+            Setujui & tanda tangani
+          </button>
+          {metode === 'transfer' && bankReady && !rekeningOk && (
+            <div className="muted" style={{ fontSize: 13, marginTop: 8, textAlign: 'center' }}>
+              Tekan <b>Cek rekening</b> dulu — rekening harus atas nama Anda sendiri.
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -870,10 +870,8 @@ function CekSelesai({ tx, post }: { tx: Transaction; post: (p: string, b: unknow
         </div>
         <div className="grow status-side">
           <RatingCard tx={tx} post={post} />
+          <Timeline entries={tx.timeline} limit={5} />
         </div>
-      </div>
-      <div style={{ marginTop: 16 }}>
-        <Timeline entries={tx.timeline} />
       </div>
     </>
   );
@@ -900,10 +898,10 @@ function HeadStoreWait({ tx, post }: { tx: Transaction; post: (p: string, b: unk
             </div>
           </div>
         </div>
-        <Timeline entries={tx.timeline} limit={6} />
       </div>
       <div className="grow status-side">
         <RatingCard tx={tx} post={post} />
+        <Timeline entries={tx.timeline} limit={5} />
       </div>
     </div>
   );
@@ -944,10 +942,10 @@ function Payment({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
             )}
           </div>
         </div>
-        <Timeline entries={tx.timeline} limit={6} />
       </div>
       <div className="grow status-side">
         <RatingCard tx={tx} post={post} />
+        <Timeline entries={tx.timeline} limit={5} />
       </div>
     </div>
   );
@@ -1067,7 +1065,7 @@ function Finished({ tx }: { tx: Transaction }) {
           </div>
         )}
       </div>
-      <div style={{ maxWidth: 720, margin: '20px auto', textAlign: 'left' }}>
+      <div style={{ marginTop: 20, textAlign: 'left' }}>
         <Timeline entries={tx.timeline} limit={30} />
       </div>
     </div>

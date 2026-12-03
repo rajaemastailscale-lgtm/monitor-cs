@@ -269,11 +269,15 @@ export const DOC_TITLE: Record<DocKind, string> = {
   pembelian: 'Surat Persetujuan Pembelian Logam Mulia',
 };
 export const DOC_SHORT: Record<DocKind, string> = { kepemilikan: 'Surat kepemilikan', persetujuan: 'Surat persetujuan', pembelian: 'Surat pembelian' };
+/** antre = waiting to be sent, proses = at ezMeterai, selesai = stamped PDF stored, gagal = needs staff */
+export type MeteraiStatus = 'antre' | 'proses' | 'selesai' | 'gagal';
 export interface DocRef {
   kind: DocKind;
   no: string;
   url: string; // public, unguessable page (/dokumen/<slug>)
   signedAt: string;
+  /** E-meterai on the letter; null when it gets none. `error` only for staff. */
+  meterai?: { status: MeteraiStatus; at: string | null; pdfUrl: string | null; error?: string | null } | null;
 }
 
 export interface Transaction {
