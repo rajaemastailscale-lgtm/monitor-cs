@@ -24,7 +24,7 @@ if (TEST_DATABASE_URL) {
   process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
   // No outbound WhatsApp / AI calls from tests, whatever the developer's .env says.
   process.env.WA_DIAL_URL = '';
-  process.env.WA_DIAL_TOKEN = '';
+  process.env.WA_DIAL_PASSWORD = '';
   process.env.WA_WEBHOOK_URL = '';
   process.env.AI_API_KEY = '';
   process.env.API_CO_ID_KEY = '';

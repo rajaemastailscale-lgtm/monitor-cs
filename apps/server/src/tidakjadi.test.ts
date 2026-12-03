@@ -13,7 +13,7 @@ if (TEST_DATABASE_URL) {
   process.env.APP_SECRET = 'test-secret';
   process.env.PUBLIC_WEB_URL = 'http://test.local';
   process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
-  for (const k of ['WA_DIAL_URL', 'WA_DIAL_TOKEN', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY']) process.env[k] = '';
+  for (const k of ['WA_DIAL_URL', 'WA_DIAL_PASSWORD', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY']) process.env[k] = '';
 } else process.env.DATABASE_URL ??= 'postgres://x@127.0.0.1:1/x';
 
 const CSV = `SKU,Product,Weight (g),Sell price,Buyback price

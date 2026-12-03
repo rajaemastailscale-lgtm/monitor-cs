@@ -20,11 +20,16 @@ export const env = {
   idvBaseUrl: (process.env.API_CO_ID_BASE_URL || process.env.IDV_BASE_URL || 'https://use.api.co.id').replace(/\/$/, ''),
   // api.co.id Bank Validation (cek rekening): own subscription, same account key unless set apart
   bankApiCoIdKey: process.env.BANK_API_CO_ID_KEY || process.env.API_CO_ID_KEY || '',
-  // WhatsApp via Dial by ACS: full address of its "send message" endpoint + token
-  waDialUrl: process.env.WA_DIAL_URL || '',
-  waDialToken: process.env.WA_DIAL_TOKEN || '',
-  // Header that carries the token. Authorization → "Bearer <token>", any other name → the bare token.
-  waDialAuthHeader: process.env.WA_DIAL_AUTH_HEADER || 'Authorization',
+  // WhatsApp via Dial by ACS (API v1.6): base URL + the credentials from ACS / Dial's phone number menu
+  waDialUrl: (process.env.WA_DIAL_URL || '').trim().replace(/\/+$/, ''),
+  waDialClientSid: process.env.WA_DIAL_CLIENT_SID || '',
+  waDialKey: process.env.WA_DIAL_KEY || '',
+  waDialPassword: process.env.WA_DIAL_PASSWORD || '',
+  // How Authorization is made from refId+key+password (hex). Not in the document; sha256 was
+  // accepted by devapi.dial.id on 2026-12-03, md5 and sha1 were refused
+  waDialHash: (process.env.WA_DIAL_HASH || 'sha256').trim().toLowerCase().replace('-', ''),
+  // Secret part of the delivery-status address given to ACS
+  waDialStatusToken: process.env.WA_DIAL_STATUS_TOKEN || '',
   waTemplateLang: process.env.WA_TEMPLATE_LANG || 'id',
   waWebhookUrl: process.env.WA_WEBHOOK_URL || '',
   waWebhookToken: process.env.WA_WEBHOOK_TOKEN || '',

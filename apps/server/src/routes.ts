@@ -49,7 +49,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { cleanDob, readIdDoc, readKtp } from './ktp.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
-import { sendWhatsApp, waEnabled } from './wa.ts';
+import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q } from './db.ts';
 import {
   checkPin,
@@ -237,7 +237,7 @@ async function autoWhatsApp(txId: string, kind?: WaKind) {
   const r = await sendWhatsApp(to, waPesan(k, tx, env.publicWebUrl));
   if (r.ok) {
     if (k === finalKind(tx)) await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [txId]);
-    await audit(txId, 'sistem', 'tx.whatsapp', { to, kind: k });
+    await audit(txId, 'sistem', 'tx.whatsapp', { to, kind: k, refId: r.refId });
   } else {
     await audit(txId, 'sistem', 'tx.whatsapp_gagal', { to, kind: k, error: r.error });
   }
@@ -1407,7 +1407,7 @@ export async function routes(app: FastifyInstance) {
         [id],
       );
     } else await q('UPDATE transactions SET wa_sent_at = now() WHERE id = $1', [id]);
-    await audit(id, s.nama, 'tx.whatsapp', { to, kind });
+    await audit(id, s.nama, 'tx.whatsapp', { to, kind, refId: r.refId });
     await publishTx(tx.counter.id);
     return { ok: true };
   });
@@ -2589,6 +2589,14 @@ export async function routes(app: FastifyInstance) {
   app.post('/api/webhooks/ezmeterai', async (req) => {
     if (!webhookSah(req.headers['webhook-token'])) throw new HttpError(401, 'Webhook token salah');
     await webhookMeterai((req.body as { external_id?: unknown } | null)?.external_id);
+    return { ok: true };
+  });
+
+  // Dial by ACS → us: delivery status of a WhatsApp message.
+  app.post('/api/webhooks/dial/:token', async (req) => {
+    if (!dialStatusSah((req.params as { token: string }).token)) throw new HttpError(401, 'Token salah');
+    const counterId = await dialStatus(req.body);
+    if (counterId) await publishTx(counterId);
     return { ok: true };
   });
 

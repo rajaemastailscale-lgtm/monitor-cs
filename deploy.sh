@@ -60,7 +60,7 @@ make_env() {
     read -rsp "Password admin pertama (min. 8 karakter): " ap; echo
     [ -n "$au" ] && envset ADMIN_USERNAME "$au"
     [ -n "$ap" ] && envset ADMIN_PASSWORD "$ap"
-    echo "Kunci API lain (AI_API_KEY, API_CO_ID_KEY, WA_DIAL_URL, WA_DIAL_TOKEN, …) bisa diisi di .env kapan saja."
+    echo "Kunci API lain (AI_API_KEY, API_CO_ID_KEY, WA_DIAL_*, …) bisa diisi di .env kapan saja."
   else
     say "Isi .env (DATABASE_URL, PUBLIC_WEB_URL, ADMIN_USERNAME/ADMIN_PASSWORD, kunci API) lalu jalankan ulang ./deploy.sh"
     exit 0

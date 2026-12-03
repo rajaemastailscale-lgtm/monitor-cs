@@ -519,7 +519,7 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 2. **Pelanggan tidak lagi menandatangani tanda terima dana.** Selama menunggu validasi / pembayaran,
    pelanggan bisa memberi **rating ★1–5 + komentar** di tablet. Transaksi jual lama yang masih menunggu
    tanda terima (`dibayar`) otomatis dianggap selesai saat server versi ini pertama kali jalan.
-3. Jika `WA_DIAL_URL` + `WA_DIAL_TOKEN` (atau `WA_WEBHOOK_URL`) diisi, pelanggan menerima WhatsApp di setiap momen penting
+3. Jika `WA_DIAL_*` lengkap (atau `WA_WEBHOOK_URL`) diisi, pelanggan menerima WhatsApp di setiap momen penting
    (lihat [5.11](#511-template-whatsapp)). Konsol juga punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil (atau SIM / paspor)
@@ -603,14 +603,19 @@ ditolak) dan **Webhook URL** = `<PUBLIC_WEB_URL>/api/webhooks/ezmeterai`. Sisa k
 
 WhatsApp Business hanya mengizinkan bisnis **memulai** chat dengan template yang sudah disetujui Meta.
 Setiap pesan otomatis punya template sendiri (didefinisikan di `WA_TEMPLATES`, `packages/shared/src/index.ts`).
-Pesan dikirim lewat **Dial by ACS** (`WA_DIAL_URL`, `WA_DIAL_TOKEN`). Daftarkan kelimanya di Dial dengan nama,
+Pesan dikirim lewat **Dial by ACS** (`WA_DIAL_*`). Daftarkan kelimanya di Dial dengan nama,
 kategori, bahasa **Indonesian (`id`)**, dan isi persis seperti di bawah (isi contoh variabel memakai kolom
 *Contoh*). Template yang belum disetujui ditolak gateway; kegagalannya tercatat di audit log dan CS bisa memakai
 *Buka di WhatsApp*. Nama bisa diganti per template lewat `WA_TEMPLATE_<KUNCI>`
 (mis. `WA_TEMPLATE_DANA_TERKIRIM=nama_lain`).
 
-> **Belum dicocokkan dengan dokumentasi API Dial.** Isi permintaan memakai format pesan template WhatsApp
-> Cloud API. Bila Dial memakai format lain, ubah `dialRequest()` dan `dialError()` di `apps/server/src/wa.ts`.
+Format permintaan mengikuti dokumentasi **Dial WhatsApp Business API v1.6** (`POST {base_url}/waba/v2/message`,
+`apps/server/src/wa.ts`). `Authorization` =
+SHA-256 (hex) dari `refId+key+password`; dokumen tidak menyebut algoritmanya, tetapi sudah dicek ke `devapi.dial.id`.
+
+**Alamat status kirim.** Jawaban `rc: 1` hanya berarti Dial menerima pesan. Buat rahasia acak di
+`WA_DIAL_STATUS_TOKEN`, lalu berikan ke ACS `<PUBLIC_WEB_URL>/api/webhooks/dial/<rahasia>`. Bila WhatsApp
+melaporkan gagal, kegagalan masuk audit log dan transaksi kembali berstatus belum terkirim.
 
 | Kunci | Nama template | Kategori | Terkirim saat |
 |---|---|---|---|
@@ -1007,11 +1012,12 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
 | `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |
 | `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
-| `WA_DIAL_URL`, `WA_DIAL_TOKEN` | – | WhatsApp lewat Dial by ACS: alamat lengkap endpoint kirim pesan dan tokennya |
-| `WA_DIAL_AUTH_HEADER` | `Authorization` | Header pembawa token. `Authorization` = `Bearer <token>`; nama lain = token apa adanya |
+| `WA_DIAL_URL`, `WA_DIAL_CLIENT_SID`, `WA_DIAL_KEY`, `WA_DIAL_PASSWORD` | – | WhatsApp lewat Dial by ACS: base URL dan kredensial dari ACS |
+| `WA_DIAL_HASH` | `sha256` | Cara membuat `Authorization` (`md5` / `sha1` / `sha256` / `sha512`); hanya diubah bila ACS menggantinya |
+| `WA_DIAL_STATUS_TOKEN` | – | Rahasia di alamat status kirim `/api/webhooks/dial/<rahasia>` |
 | `WA_TEMPLATE_DANA_DIPROSES`, `WA_TEMPLATE_DANA_TERKIRIM`, `WA_TEMPLATE_BELI_SELESAI`, `WA_TEMPLATE_HASIL_CEK`, `WA_TEMPLATE_MINTA_ULASAN` | `re_dana_diproses`, `re_dana_terkirim`, `re_beli_selesai`, `re_hasil_cek`, `re_minta_ulasan` | Nama template WhatsApp per pesan (isi & cara pengajuan: [5.11](#511-template-whatsapp)) |
 | `WA_TEMPLATE_LANG` | `id` | Bahasa semua template |
-| `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_DIAL_URL` / `WA_DIAL_TOKEN` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
+| `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_DIAL_*` belum lengkap); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
 | `EZMETERAI_API_KEY`, `EZMETERAI_CLIENT_ID` | – | E-meterai surat kepemilikan ([5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai)). Kosong = surat tanpa e-meterai |
 | `EZMETERAI_WEBHOOK_TOKEN` | – | Webhook token dari ezMeterai; tanpa ini webhook ditolak dan status diperiksa berkala |

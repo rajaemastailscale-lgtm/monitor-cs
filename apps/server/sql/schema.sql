@@ -510,3 +510,6 @@ UPDATE transactions t SET
   FROM (SELECT DISTINCT ON (tx_id) tx_id, action, actor, data FROM audit_log
          WHERE action IN ('tx.decline', 'tx.cancel', 'hs.tolak') ORDER BY tx_id, at DESC, id DESC) a
  WHERE a.tx_id = t.id AND t.status = 'batal' AND t.batal_oleh IS NULL;
+
+-- v29: status kirim WhatsApp dari Dial by ACS dicocokkan lewat refId di audit log.
+CREATE INDEX IF NOT EXISTS audit_wa_ref_idx ON audit_log ((data->>'refId')) WHERE action = 'tx.whatsapp';
