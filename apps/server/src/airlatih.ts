@@ -8,7 +8,7 @@ import { fileUrl, saveFile } from './storage.ts';
 
 /**
  * Training pictures for a small on-device reader of the water scale's display (Alfa Mirage GKS-300).
- * Every "Baca layar dengan AI" keeps its picture with what the AI read. A label counts as checked only
+ * Every AI reading keeps its picture with what the AI read. A label counts as checked only
  * after CS recorded the same number ('cs') or the head-office admin confirmed it ('benar').
  */
 export const LAYAR = ['berat', 'hasil', 'hi', 'lo', 'kosong'] as const;

@@ -14,6 +14,7 @@ import {
   stepsFor,
   subNo,
   XRF_POINTS,
+  itemSelesai,
   waMessage,
   waPesan,
   waNumber,
@@ -623,10 +624,12 @@ function NewTx({
                 <div className="error">{camError}</div>
               ) : (
                 <>
+                  {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
                   {devices.length > 1 && (
                     <select
                       className="in"
-                      style={{ marginBottom: 8 }}
+                      aria-label="Kamera perangkat"
+                      style={{ marginTop: 10 }}
                       value={deviceId}
                       onChange={(e) => {
                         setDeviceId(e.target.value);
@@ -640,7 +643,6 @@ function NewTx({
                       ))}
                     </select>
                   )}
-                  {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
                   <button
                     className="btn sm"
                     style={{ marginTop: 10 }}
@@ -849,11 +851,7 @@ function ActiveTx({
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
-  // An item is done for this phase once it has a weight and a kadar (enough XRF points or a water-scale reading).
-  const selesai = (it: Transaction['items'][number]) => {
-    const q = it[phase];
-    return q.berat != null && (q.xrf.length >= XRF_POINTS[phase] || !!q.airs?.length);
-  };
+  const selesai = (it: Transaction['items'][number]) => itemSelesai(it[phase], phase);
   // Without a choice by CS: the first item that is not done yet.
   const item = useMemo(() => tx.items.find((i) => i.id === sel) ?? tx.items.find((i) => !selesai(i)) ?? tx.items[0] ?? null, [tx, sel, phase]);
   // When the item being checked becomes done, move on to the next unfinished one (after it, then from the
@@ -1090,7 +1088,7 @@ function ActiveTx({
               Timbangan air <small>{(p.airs ?? []).length} pengukuran</small>
             </header>
             <div className="body">
-              <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} />
+              <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} roi={airRoi} />
               {(!!live.airCam || (scaleOcr && !!live.frames.air)) && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
             </div>
           </div>
@@ -1155,10 +1153,12 @@ function GoldPhoto({
           <div className="error">{camError}</div>
         ) : (
           <>
+            {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
             {devices.length > 1 && (
               <select
                 className="in"
-                style={{ marginBottom: 6 }}
+                aria-label="Kamera perangkat"
+                style={{ marginTop: 10 }}
                 value={deviceId}
                 onChange={(e) => {
                   setDeviceId(e.target.value);
@@ -1172,7 +1172,6 @@ function GoldPhoto({
                 ))}
               </select>
             )}
-            {devices.length > 0 && <DeviceVideo deviceId={deviceId} videoRef={videoRef} />}
           </>
         ))}
       {source === 'file' && saved && <img src={saved} alt="Foto emas" style={{ width: '100%', borderRadius: 12, maxHeight: 260, objectFit: 'contain', background: '#17110f' }} />}

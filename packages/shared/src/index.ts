@@ -184,7 +184,7 @@ export interface AirReading {
  * Which single measurement CS chose as the kadar for the price of one item in one phase:
  * one XRF point, one water-scale reading, or (null = default) the average of the XRF points.
  */
-export type AcuanPilihan = { sumber: 'xrf'; id: string } | { sumber: 'air'; id: string } | null;
+export type AcuanPilihan = { sumber: 'xrf'; id: string } | { sumber: 'air'; id: string } | { sumber: 'rata' } | null;
 
 /** Density of water at ~25 °C, used when the density is computed from the two weights. */
 export const RHO_AIR = 0.997;
@@ -216,7 +216,7 @@ export interface PhaseData {
   xrf: XrfPoint[];
   /** Water-scale measurements for this phase (the test can be repeated). */
   airs?: AirReading[];
-  /** The measurement CS chose for the price; null = average of the XRF points. */
+  /** The measurement CS chose for the price ("rata" = the XRF average); null = not chosen, the XRF average counts. */
   acuan?: AcuanPilihan;
 }
 
@@ -474,15 +474,28 @@ export function finalPhase(item: Item): PhaseData {
  */
 export function kadarAcuan(p: PhaseData): number | null {
   const a = p.acuan;
-  if (!a) return kadar(p);
+  if (!a || a.sumber === 'rata') return kadar(p);
   if (a.sumber === 'xrf') return p.xrf.find((x) => x.id === a.id)?.au ?? null;
   return p.airs?.find((x) => x.id === a.id)?.kadar ?? null;
+}
+
+/** A water-scale result is in but CS has not chosen yet which measurement counts. */
+export const perluPilihKadar = (p: PhaseData): boolean => !!p.airs?.length && (!p.acuan || kadarAcuan(p) == null);
+
+/**
+ * An item is done for a phase once it has a weight and its kadar is settled: XRF only → all points are in (the
+ * average counts by itself); with a water-scale result → CS chose the kadar. The console moves on to the next
+ * item at this moment, and the customer tablet follows the same rule.
+ */
+export function itemSelesai(p: PhaseData, phase: Phase): boolean {
+  if (p.berat == null) return false;
+  return p.airs?.length ? !perluPilihKadar(p) : p.xrf.length >= XRF_POINTS[phase] && kadarAcuan(p) != null;
 }
 
 /** Short label of the chosen measurement, e.g. "XRF titik 2", "Timbangan air #1", "Rata-rata XRF (3 titik)". */
 export function labelAcuan(p: PhaseData): string {
   const a = p.acuan;
-  if (!a) return p.xrf.length ? `Rata-rata XRF (${p.xrf.length} titik)` : 'Rata-rata XRF';
+  if (!a || a.sumber === 'rata') return p.xrf.length ? `Rata-rata XRF (${p.xrf.length} titik)` : 'Rata-rata XRF';
   if (a.sumber === 'xrf') {
     const i = p.xrf.findIndex((x) => x.id === a.id);
     return i >= 0 ? `XRF titik ${i + 1}` : 'XRF (titik dihapus — pilih ulang)';

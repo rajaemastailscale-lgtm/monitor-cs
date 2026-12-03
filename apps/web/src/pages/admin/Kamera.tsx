@@ -147,14 +147,6 @@ export default function Kamera() {
                 <small>{map[key] ? (sent[key] ? `terkirim ${Math.max(0, Math.round((Date.now() - sent[key]) / 1000))} dtk lalu` : 'siap') : 'tidak dipakai'}</small>
               </header>
               <div className="body">
-                <select className="in" value={map[key]} onChange={(e) => updateMap(key, e.target.value)} style={{ marginBottom: 8 }}>
-                  <option value="">— Tidak dipakai (pakai edge/Tapo) —</option>
-                  {devices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
                 {map[key] ? (
                   <DeviceVideo
                     deviceId={map[key]}
@@ -172,6 +164,14 @@ export default function Kamera() {
                     <div className="empty">Pilih kamera perangkat untuk peran ini</div>
                   </div>
                 )}
+                <select className="in" value={map[key]} onChange={(e) => updateMap(key, e.target.value)} style={{ marginTop: 10 }}>
+                  <option value="">— Tidak dipakai (pakai edge/Tapo) —</option>
+                  {devices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           ))}

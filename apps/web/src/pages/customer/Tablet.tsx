@@ -9,6 +9,7 @@ import {
   KEPEMILIKAN_OPTIONS,
   SUMBER_OPTIONS,
   XRF_POINTS,
+  itemSelesai,
   beratBersih,
   gram,
   persen,
@@ -267,7 +268,7 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
 }
 
 function currentItem(tx: Transaction, phase: Phase): Item | null {
-  return tx.items.find((it) => it[phase].berat == null || it[phase].xrf.length < XRF_POINTS[phase]) ?? tx.items[tx.items.length - 1] ?? null;
+  return tx.items.find((it) => !itemSelesai(it[phase], phase)) ?? tx.items[tx.items.length - 1] ?? null;
 }
 
 /** Step 4 without re-measuring: CS reviews the first check, the customer sees its results. */
@@ -294,7 +295,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
   const proc = live.xrfProcessing;
   const item = (proc && tx.items.find((i) => i.id === proc.itemId)) || currentItem(tx, phase);
   const p = item?.[phase] ?? null;
-  const done = tx.items.filter((it) => it[phase].berat != null && it[phase].xrf.length >= XRF_POINTS[phase]).length;
+  const done = tx.items.filter((it) => itemSelesai(it[phase], phase)).length;
   return (
     <>
       <div className="row" style={{ alignItems: 'baseline' }}>

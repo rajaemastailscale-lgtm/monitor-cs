@@ -7,7 +7,7 @@ import { prepareFrame } from './scale.ts';
  * Reads the water scale's display (Alfa Mirage GKS-300 / GKS-3000, Matsuhaku TWS-153) from the "air" camera with
  * AI. The same display shows a weight in grams while weighing and the gold content (karat / %) or the
  * density afterwards, so the model reports the number together with the unit it sees and the server
- * decides what the number is. Only on request (one press = one reading); CS checks the numbers next to
+ * decides what the number is. The console asks whenever the display changed (airAuto.ts); CS checks the numbers next to
  * the picture they were read from before recording them.
  */
 const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl, timeout: 45_000, maxRetries: 1 }) : null;
@@ -144,14 +144,16 @@ export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<
   }
 }
 
-/** Last AI reading per counter with its picture: the proof photo when CS records the numbers. */
-const lastRead = new Map<string, { id: string; at: number; frame: Buffer; read: AirRead }>();
+/** Latest AI readings per counter with their pictures: the proof photo when CS records the numbers. Several, because
+ *  the display is read again (gold taken off) before CS has recorded the result. */
+const SIMPAN = 8;
+const lastReads = new Map<string, { id: string; at: number; frame: Buffer; read: AirRead }[]>();
 export function keepAirRead(counterId: string, frame: Buffer, read: AirRead): string {
   const id = crypto.randomUUID();
-  lastRead.set(counterId, { id, at: Date.now(), frame, read });
+  lastReads.set(counterId, [{ id, at: Date.now(), frame, read }, ...(lastReads.get(counterId) ?? [])].slice(0, SIMPAN));
   return id;
 }
 export function airReadById(counterId: string, id: unknown) {
-  const r = lastRead.get(counterId);
-  return r && r.id === id && Date.now() - r.at < 10 * 60_000 ? r : null;
+  const r = lastReads.get(counterId)?.find((x) => x.id === id);
+  return r && Date.now() - r.at < 10 * 60_000 ? r : null;
 }

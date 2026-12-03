@@ -4,6 +4,7 @@ import { LOGO_URL } from '../config';
 import type { FrameFeed } from '../api';
 import {
   XRF_POINTS,
+  itemSelesai,
   stepsFor,
   beratBersih,
   gram,
@@ -132,10 +133,10 @@ export function useToast(): [ReactNode, (msg: string) => void] {
   return [msg ? <div className="toast">{msg}</div> : null, setMsg];
 }
 
-function status(p: Item['awal'], phase: Phase) {
-  const need = XRF_POINTS[phase];
-  if (p.berat != null && p.xrf.length >= need) return <span className="pill ok">✓ Selesai</span>;
-  if (p.berat != null || p.xrf.length) return <span className="pill live">● Diperiksa</span>;
+function status(p: Item['awal'], phase: Phase, terkunci: boolean) {
+  // After the phase is closed the result stands, however it was chosen.
+  if (terkunci ? p.berat != null && kadarAcuan(p) != null : itemSelesai(p, phase)) return <span className="pill ok">✓ Selesai</span>;
+  if (p.berat != null || p.xrf.length || p.airs?.length) return <span className="pill live">● Diperiksa</span>;
   return <span className="pill wait">Menunggu</span>;
 }
 
@@ -168,6 +169,7 @@ export function ItemTable({
   renderNonEmas?: (it: Item) => ReactNode;
 }) {
   const cek = tx.jenis === 'cek'; // Cek Emas: no price columns
+  const terkunci = phase === 'awal' ? tx.step !== 'welcome' && tx.step !== 'cek' : tx.step !== 'validasi';
   if (!tx.items.length) return <div className="body muted">Belum ada item. Petugas sedang menyiapkan emas Anda.</div>;
   return (
     <table className="items stackable">
@@ -216,7 +218,7 @@ export function ItemTable({
               <td data-label="Item" className="m-title">
                 <b>{it.nama}</b>
               </td>
-              <td data-label="Status">{pakaiAwal ? <span className="pill ok">✓ Hasil cek awal</span> : status(p, phase)}</td>
+              <td data-label="Status">{pakaiAwal ? <span className="pill ok">✓ Hasil cek awal</span> : status(p, phase, terkunci)}</td>
               {phase === 'awal' ? (
                 <>
                   <td className="num" data-label="Berat">{gram(p.berat)}</td>

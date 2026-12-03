@@ -393,15 +393,17 @@ Hasilnya kadar Au % (dari alat, atau dihitung dari massa jenis) sebagai pembandi
    (`Au 75.20%`, `Purity: 75.2 %`), karat (`18.0K`), berat (`In Air 5.123 g`, `In Water 4.795 g`, `W1`/`W2`).
    Format kedua alat tidak dipublikasikan — cek **Data mentah dari timbangan air** di `/edge` pada alat asli.
 3. Server menyimpan hasil terakhir per counter dan menyiarkannya (`air_live`). Di kartu **Timbangan air**
-   konsol, CS menekan **Catat sebagai pengukuran #N** untuk item terpilih. Satu hasil alat hanya bisa
+   konsol, CS menekan **Ambil Data** untuk mengunci hasil item terpilih; hasilnya muncul di *Kadar untuk harga* bersama titik XRF. Satu hasil alat hanya bisa
    dicatat sekali; ukur ulang untuk pengukuran berikutnya (maks. 10 per item per fase).
 4. Tanpa kabel: **Isi manual** — berat di udara + di air, atau massa jenis, atau kadar Au % yang tampil di alat.
-   **Baca layar dengan AI** (perlu `AI_API_KEY` dan kamera peran *Timbangan air*, `apps/server/src/airvision.ts`):
-   sekali tekan membaca berat (g) atau hasil (karat, %, massa jenis) dan mengisi kolomnya. Karat layar diubah
+   **Baca layar otomatis dengan AI** (perlu `AI_API_KEY` dan kamera peran *Timbangan air*, `apps/server/src/airvision.ts`):
+   setiap angka di layar berubah lalu diam ±1,5 detik, AI membaca berat (g) atau hasil (karat, %, massa jenis) dan mengisi kolomnya.
+   Tanpa tombol; hanya selama kartu *Timbangan air* tampil di layar CS, dan layar yang sama tidak dibaca dua kali (`apps/web/src/pages/admin/airAuto.ts`).
+   Layar yang belum terbaca / belum stabil dicoba 2 kali lagi. Berhenti saat CS mengetik angka sendiri. Karat layar diubah
    ke persen (`K / 24`). Berat 75–97 % dari berat di udara dianggap berat di air. Angka besar yang
    satuannya tidak terbaca dianggap karat, kecuali bila berdesimal 3 (format berat GKS-300): itu ditolak.
    Layar GKS-300: `1.335 g` + tanda `o` = berat stabil (tanpa `o` ditolak); `64.7%` + `Gold 16` = kadar 64,7 % dan
-   16 K (karat dibulatkan alat, jadi % yang dipakai; selisih lebih dari 1 K ditolak); `Gold Hi` / `Gold Lo` = tidak ada kadar. CS mencocokkan dengan gambar lalu mencatat; gambar itu disimpan sebagai bukti.
+   16 K (karat dibulatkan alat, jadi % yang dipakai; selisih lebih dari 1 K ditolak); `Gold Hi` / `Gold Lo` = tidak ada kadar. CS mencocokkan dengan gambar lalu menekan **Ambil Data**; gambar itu disimpan sebagai bukti.
    **Foto latih** (`apps/server/src/airlatih.ts`): setiap bacaan AI menyimpan gambar + angkanya di `air_latih`, bahan untuk
    model kecil yang nanti membaca layar ini di edge tanpa internet. Bila CS mencatat angka yang sama, foto ditandai
    *cocok dengan CS*; sisanya dicek admin pusat di `/admin/latih-air` (juga tempat mengunduh `.tar`: `gambar/` +
@@ -417,7 +419,7 @@ Batu atau barang berongga membuat hasil salah — karena itu CS yang memilih pen
 **Kamera timbangan air (layar dibaca di edge)** dan pilih kamera *Timbangan air*. Edge membaca angka di layar alat dari
 gambar kamera itu sendiri (pembaca layar yang sama dengan timbangan digital, tanpa AI, 4 gambar/detik) dan
 mengirimkannya ke konsol. Di kartu *Timbangan air*, CS melihat angka itu (● STABIL · KAMERA) dan menekan
-**Berat di udara**, **Berat di air**, atau **Kadar Au %** untuk memasukkannya ke formulir, lalu *Catat pengukuran*.
+**Berat di udara**, **Berat di air**, atau **Kadar Au %** untuk memasukkannya ke formulir, lalu **Ambil Data**.
 Hasil tersimpan dengan sumber `kamera` beserta foto bukti dari kamera. Bila angka di layar alat tidak ditemukan
 otomatis, atur area layarnya di kartu yang sama (*Atur area layar timbangan air*; disimpan di `counters.air_roi`).
 CS tetap memeriksa angka sebelum mencatat — titik desimal pada layar tertentu bisa terbaca keliru.
@@ -703,6 +705,8 @@ dan QR ke laporan XRF. Item yang sudah dicetak ditandai (`items.label_printed_at
 
 ## 6. Alur kerja di counter (8 tahap)
 
+Lebih dari satu item: kapan konsol pindah ke item berikutnya dijelaskan di [docs/ALUR-MULTI-ITEM.md](docs/ALUR-MULTI-ITEM.md).
+
 | Tahap | CS (konsol) | Pelanggan (tablet) |
 |---|---|---|
 | Sebelum mulai | Foto KTP (kamera baki / kamera perangkat / unggah) → nama, NIK, tgl lahir **terisi otomatis** → **verifikasi Dukcapil** | – |
@@ -800,7 +804,7 @@ Semua rumus ada di `packages/shared/src/index.ts` dan dipakai bersama oleh serve
 | Harga per gram | dari **daftar harga resmi** (tabel *Harga per Karat*, wilayah cabang) untuk kelas itu |
 | Logam mulia | item berjenis *Logam mulia* dengan kadar ≥ 99,5%: CS memilih produk (LM Antam Baru / Lama / Non Sertif), harga per gram dari tabel *Harga Kami Beli*. Tanpa pilihan produk belum ada harga. Kadar < 99,5% → dihargai seperti perhiasan |
 | Nilai item | `berat bersih × harga per gram`, dibulatkan ke rupiah |
-| **Kadar untuk harga** | dipilih CS per item per fase di kartu *Kadar untuk harga*: **rata-rata XRF** (bawaan), **satu titik XRF**, atau **satu hasil timbangan air**. Pilihan terkunci setelah pelanggan menyetujui fase itu; bila pengukuran pilihan dihapus, kembali ke rata-rata XRF. Tablet, surat (`kadar_dari`), nota, label checker, dan API CRM memakai kadar pilihan ini |
+| **Kadar untuk harga** | dipilih CS per item per fase di kartu *Kadar untuk harga*: **rata-rata XRF** (bawaan), **satu titik XRF**, atau **satu hasil timbangan air**. Bila ada hasil timbangan air, item baru selesai (dan konsol pindah item) setelah kadar dipilih. Pilihan terkunci setelah pelanggan menyetujui fase itu; bila pengukuran pilihan dihapus, kembali ke rata-rata XRF. Tablet, surat (`kadar_dari`), nota, label checker, dan API CRM memakai kadar pilihan ini |
 | Fase final | hasil **validasi** jika sudah ada berat dan XRF/timbangan air, selain itu hasil cek awal |
 
 **Sumber harga: `api-harga.rajaemasindonesia.co.id`** (sheet harga pusat). Server mengambilnya tiap

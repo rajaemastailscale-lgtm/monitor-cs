@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import {
   XRF_POINTS,
+  type AcuanPilihan,
   BANK_CODES,
   type BankValidasi,
   normSerial,
@@ -798,7 +799,7 @@ export async function routes(app: FastifyInstance) {
     return reply.type('image/jpeg').header('cache-control', 'no-store').send(await prepareFrame(frame, c.air_roi));
   });
 
-  // AI reads the water-scale display (weight, or the gold content after the test) from its camera, once per press.
+  // AI reads the water-scale display (weight, or the gold content after the test) from its camera. The console asks whenever the display changed.
   const airBusy = new Set<string>();
   app.post('/api/counters/:cid/air-baca', async (req) => {
     const s = staffOf(req);
@@ -1683,17 +1684,20 @@ export async function routes(app: FastifyInstance) {
     if (!phaseOpen(it.step, phase)) throw bad('Pilihan pengukuran terkunci setelah pelanggan menyetujui hasil fase ini');
     const tx = (await loadTx(it.tx_id))!;
     const p = tx.items.find((x) => x.id === id)![phase];
-    let acuan: { sumber: 'xrf' | 'air'; id: string } | null = null;
+    let acuan: NonNullable<AcuanPilihan>;
     if (b.sumber === 'xrf') {
       if (!p.xrf.some((x) => x.id === b.id)) throw bad('Titik XRF tidak ditemukan');
       acuan = { sumber: 'xrf', id: String(b.id) };
     } else if (b.sumber === 'air') {
       if (!p.airs?.some((x) => x.id === b.id)) throw bad('Hasil timbangan air tidak ditemukan');
       acuan = { sumber: 'air', id: String(b.id) };
-    } else if (b.sumber !== 'rata') throw bad('Pilihan tidak dikenal');
-    await q(`UPDATE items SET ${phaseCols(phase)}_acuan = $1 WHERE id = $2`, [acuan && JSON.stringify(acuan), id]);
+    } else if (b.sumber === 'rata') {
+      if (!p.xrf.length) throw bad('Belum ada titik XRF');
+      acuan = { sumber: 'rata' };
+    } else throw bad('Pilihan tidak dikenal');
+    await q(`UPDATE items SET ${phaseCols(phase)}_acuan = $1 WHERE id = $2`, [JSON.stringify(acuan), id]);
     const chosen = { ...p, acuan };
-    await audit(it.tx_id, s.nama, 'item.acuan', { itemId: id, phase, ...(acuan ?? { sumber: 'rata' }), label: labelAcuan(chosen), kadar: kadarAcuan(chosen) });
+    await audit(it.tx_id, s.nama, 'item.acuan', { itemId: id, phase, ...acuan, label: labelAcuan(chosen), kadar: kadarAcuan(chosen) });
     await publishTx(it.counter_id);
     return { ok: true };
   });
