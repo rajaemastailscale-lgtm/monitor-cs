@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { XRF_POINTS, kadar, karat, persen, type AirReading, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
-import { LiveImg } from './ui';
+import { LiveImg, SedangDiperiksa } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
 const ELEMENT_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
@@ -232,20 +232,24 @@ export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null;
         </div>
         )}
         <div className="overlay">
-          <div className="badge">
-            <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? `✓ DIPAKAI UNTUK ${cek ? 'HASIL' : 'HARGA'}` : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
-            <b>
-              {fresh
-                ? fresh.kadar != null
-                  ? persen(fresh.kadar)
-                  : fresh.densitas != null
-                    ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³`
-                    : '–'
-                : shownAir?.kadar != null
-                  ? persen(shownAir.kadar)
-                  : '–'}
-            </b>
-          </div>
+          {feed && !fresh && !shownAir ? (
+            <SedangDiperiksa />
+          ) : (
+            <div className="badge">
+              <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? `✓ DIPAKAI UNTUK ${cek ? 'HASIL' : 'HARGA'}` : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
+              <b>
+                {fresh
+                  ? fresh.kadar != null
+                    ? persen(fresh.kadar)
+                    : fresh.densitas != null
+                      ? `${fresh.densitas.toLocaleString('id-ID')} g/cm³`
+                      : '–'
+                  : shownAir?.kadar != null
+                    ? persen(shownAir.kadar)
+                    : '–'}
+              </b>
+            </div>
+          )}
         </div>
       </div>
       {(feed || (!fresh && shownAir?.foto)) && <div className="air-caption">{AIR_INFO(fresh, shownAir, airs)}</div>}

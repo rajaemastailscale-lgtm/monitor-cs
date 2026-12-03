@@ -417,6 +417,21 @@ export function ScaleBadge({
   );
 }
 
+/** Corner box of a camera picture while the item on it is still being measured. */
+export function SedangDiperiksa() {
+  return (
+    <div className="badge periksa" role="status">
+      <span className="periksa-ring" aria-hidden />
+      <span>Sedang Diperiksa</span>
+      <span className="periksa-dots" aria-hidden>
+        <i />
+        <i />
+        <i />
+      </span>
+    </div>
+  );
+}
+
 export function XrfPoints({ p, phase }: { p: Item['awal'] | null; phase: Phase }) {
   const need = XRF_POINTS[phase];
   const n = Math.max(need, p?.xrf.length ?? 0);

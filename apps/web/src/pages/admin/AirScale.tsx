@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { densitasDariBerat, gram, kadar, kadarAcuan, kadarDariDensitas, karat, labelAcuan, perluPilihKadar, persen, type Item, type Phase, type ScaleRoi } from '@rajaemas/shared';
 import { api, fmtTime, type CounterLive } from '../../api';
-import { LiveImg } from '../../components/ui';
+import { LiveImg, SedangDiperiksa } from '../../components/ui';
 import { tandaiDicatat, useBacaOtomatis } from './airAuto';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
@@ -174,11 +174,16 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
         </div>
         )}
         <div className="overlay">
-          {cam ? (
-            <div className="badge">
-              <small>{camFresh ? (cam.stable ? '● STABIL · KAMERA' : '● BERGERAK · KAMERA') : 'LAYAR ALAT'}</small>
-              <b>{camFresh ? cam.value!.toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '–'}</b>
-            </div>
+          {(cam || live.frames.air) && !(alatBaru && Date.now() - new Date(d!.at).getTime() < 120_000) ? (
+            // Camera: the numbers are in the picture itself; the box says whether this item is still being measured.
+            airs.length && !terisi && !otomatis.membaca ? (
+              <div className="badge">
+                <small>✓ Pengukuran {airs.length}</small>
+                <b>{persen(airs[airs.length - 1].kadar)}</b>
+              </div>
+            ) : (
+              <SedangDiperiksa />
+            )
           ) : (
             <div className="badge">
               <small>{d ? (d.kadar != null ? '● KADAR ALAT' : '● DENSITAS') : 'TIMBANGAN AIR'}</small>
@@ -239,7 +244,7 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
       )}
       {cam && (
         <div className="air-cam-take">
-          <span className="muted">Angka di layar alat dipakai sebagai:</span>
+          <span className="muted">Angka di layar alat{camFresh && <> <b>{cam.value!.toLocaleString('id-ID', { maximumFractionDigits: 4 })}</b> ({cam.stable ? 'stabil' : 'masih bergerak'})</>} dipakai sebagai:</span>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <button className="btn ghost sm" disabled={!camFresh} onClick={() => ambil('udara')}>
               Berat di udara
