@@ -11,3 +11,11 @@ apps/agent
 apps/edge-android
 apps/web/dist
 apps/customer-android
+# Tidak dipakai server: jangan ikut dikirim ke build
+apps/cs-android
+design
+docs
+screenshot-sistem
+uji-coba-*
+backups
+akun-*
