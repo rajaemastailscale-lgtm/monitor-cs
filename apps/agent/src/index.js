@@ -19,9 +19,9 @@ import { Camera, ffmpegPath } from './camera.js';
 import { XrfPuller, DEFAULT_XRF_PATH } from './xrf.js';
 import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
-import { LcdReader } from './lcdreader.js';
+import { LcdThread } from './lcdthread.js';
 
-const VERSION = '1.5.9';
+const VERSION = '1.6.0';
 // cameras: tray, scale, XRF device, water scale (density meter)
 const ROLES = ['baki', 'timbangan', 'xrf', 'air'];
 const argi = process.argv.indexOf('--config');
@@ -72,7 +72,7 @@ function configFromLink(link, old) {
     serverUrl: server,
     agentToken: q('token'),
     cameras: { baki: cam('baki'), timbangan: cam('timbangan'), xrf: cam('xrf'), air: cam('air') },
-    fps: Number(q('fps')) || old.fps || 1,
+    fps: clampFps(q('fps') ?? old.fps),
     width: Number(q('width')) || old.width || 960,
     xrf: xd
       ? { mode: xd.startsWith('wifi') ? 'wifi' : xd === 'usb' ? 'usb' : 'off', host: xd.startsWith('wifi:') ? xd.slice(5) : '', path: q('xrfpath') || DEFAULT_XRF_PATH }
@@ -81,6 +81,11 @@ function configFromLink(link, old) {
     airScale: old.airScale ?? DEFAULT_AIR_SCALE,
     statusPort: old.statusPort ?? 8090,
   };
+}
+
+/** Pictures per second per camera: 0.2 – 20. */
+function clampFps(v) {
+  return Math.min(20, Math.max(0.2, Number(v) || 1));
 }
 
 /** Timbangan air (density meter) RS232: same serial settings + which device. */
@@ -127,7 +132,7 @@ function configFromForm(b, old) {
     serverUrl,
     agentToken,
     cameras,
-    fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
+    fps: clampFps(b.fps),
     width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
     xrf: { mode, host, path: String(b.xrf?.path ?? '').trim() || old.xrf?.path || DEFAULT_XRF_PATH },
     scale,
@@ -216,20 +221,39 @@ const LCD_FPS = 4;
 const readLcdOnEdge = paired && !!cfg.cameras?.timbangan && cfg.scale?.mode !== 'rs232';
 // Water scale without RS232: its display is read from the water-scale camera the same way.
 const readAirLcdOnEdge = paired && !!cfg.cameras?.air && cfg.airScale?.mode === 'kamera';
-const sendEveryMs = 1000 / Math.min(5, Math.max(0.2, Number(cfg.fps) || 1)) - 40;
+const FPS = clampFps(cfg.fps);
+// Only a camera that runs faster than FPS for the LCD reading is thinned out here; otherwise ffmpeg
+// already delivers FPS pictures a second and a time check would drop pictures that arrive in bursts.
+const sendEveryMs = FPS >= LCD_FPS ? 0 : 1000 / FPS - 40;
+const lcdNext = {};
+/** At most LCD_FPS readings a second, also when the camera runs at 10 or 20 (CPU of the Orange Pi). */
+function lcdDue(role) {
+  const now = Date.now();
+  const next = lcdNext[role] ?? 0;
+  if (now < next - 20) return false;
+  lcdNext[role] = Math.max(next + 1000 / LCD_FPS, now);
+  return true;
+}
 
 function onFrame(role, buf) {
+  // ffmpeg repeats a picture when the camera itself is slower than FPS: do not upload it again
+  // (still once a second, so the server knows the camera is alive)
+  const repeated = FPS > 1 && !!latest[role]?.buf.equals(buf);
   latest[role] = { buf, at: Date.now() };
   // Only to the server while serving a customer or testing; a local preview never leaves this box.
   if (!(active || testing())) return;
-  if (role === 'timbangan' && readLcdOnEdge) setImmediate(() => lcd.frame(buf));
-  if (role === 'air' && readAirLcdOnEdge) setImmediate(() => airLcd.frame(buf));
-  if (lastSent[role] && Date.now() - lastSent[role] < sendEveryMs) return;
-  // Drop frames instead of queueing when the branch uplink is slow.
-  if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2_000_000) {
-    ws.send(JSON.stringify({ type: 'frame', cam: role, data: buf.toString('base64') }));
-    lastSent[role] = Date.now();
-  }
+  if (role === 'timbangan' && readLcdOnEdge && lcdDue(role)) lcd.frame(buf);
+  if (role === 'air' && readAirLcdOnEdge && lcdDue(role)) airLcd.frame(buf);
+  if (lastSent[role] && Date.now() - lastSent[role] < (repeated ? 1000 : sendEveryMs)) return;
+  // Drop frames instead of queueing when the branch uplink is slow: a camera sends its next picture only
+  // when the previous one has left this box, so the picture stays current and the rate adapts by itself.
+  const sock = ws;
+  if (sock?.readyState !== WebSocket.OPEN || sock.bufferedAmount > 2_000_000) return;
+  const sending = (sock.sendingCams ??= new Set());
+  if (sending.has(role)) return;
+  sending.add(role);
+  sock.send(JSON.stringify({ type: 'frame', cam: role, data: buf.toString('base64') }), () => sending.delete(role));
+  lastSent[role] = Date.now();
 }
 
 if (paired && pinCamerasToPorts(cfg)) {
@@ -247,8 +271,8 @@ const cameras = paired
           new Camera(role, url, {
             fps:
               (role === 'timbangan' && cfg.scale?.mode !== 'rs232') || (role === 'air' && readAirLcdOnEdge)
-                ? Math.max(cfg.fps ?? 1, LCD_FPS)
-                : (cfg.fps ?? 1),
+                ? Math.max(FPS, LCD_FPS)
+                : FPS,
             width: cfg.width ?? 960,
             log,
             onFrame: (b) => onFrame(role, b),
@@ -366,12 +390,12 @@ function sendScale(r) {
 // Timbangan RS232 (exact)
 const scale = new ScaleReader(cfg.scale, { log, onReading: (r) => sendScale({ ...r, source: 'rs232' }) });
 // …or the scale LCD read from the camera on this edge
-const lcd = new LcdReader({ decimals: cfg.scaleDecimals != null ? Number(cfg.scaleDecimals) : null, log, onReading: (r) => sendScale(r) });
+const lcd = new LcdThread({ decimals: cfg.scaleDecimals != null ? Number(cfg.scaleDecimals) : null, log, onReading: (r) => sendScale(r) });
 
 // …or the water scale's display read from its camera: every reading goes to the console, where CS
 // takes the number shown as the weight in air, the weight in water, or the device's Au %.
 let lastAirSent = { key: '', at: 0 };
-const airLcd = new LcdReader({
+const airLcd = new LcdThread({
   decimals: null,
   log,
   onReading: (r) => {

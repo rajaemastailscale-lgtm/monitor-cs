@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { LOGO_URL } from '../config';
+import type { FrameFeed } from '../api';
 import {
   XRF_POINTS,
   stepsFor,
@@ -293,12 +294,46 @@ export function ItemTable({
   );
 }
 
-export function CamPanel({ src, empty, children }: { src?: string; empty: string; children?: ReactNode }) {
+/** Live camera picture at the full rate of the edge, drawn without rendering React for every picture. */
+export function LiveImg({ feed, cam, alt }: { feed: FrameFeed; cam: string; alt: string }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const img = ref.current!;
+    let busy = false;
+    let next: string | null = null;
+    // wait until a picture is shown before giving the next one: replacing it earlier cancels it, and a
+    // slow tablet would then never show anything
+    const show = (src: string) => {
+      if (busy) return void (next = src);
+      busy = true;
+      img.src = src;
+    };
+    const done = (ok: boolean) => {
+      img.style.visibility = ok ? '' : 'hidden';
+      busy = false;
+      const n = next;
+      next = null;
+      if (n) show(n);
+    };
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+    if (feed.latest[cam]) show(feed.latest[cam]);
+    const off = feed.subscribe(cam, show);
+    return () => {
+      off();
+      img.onload = img.onerror = null;
+    };
+  }, [feed, cam]);
+  return <img ref={ref} alt={alt} />;
+}
+
+/** src: a still photo, or the last picture of a camera; with `live` that camera's moving picture is drawn. */
+export function CamPanel({ src, live, empty, children }: { src?: string; live?: { feed: FrameFeed; cam: string }; empty: string; children?: ReactNode }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
     // has-overlay: plain class, not :has() — the Huawei / older Android WebViews do not support :has()
     <div className={children ? 'panel has-overlay' : 'panel'}>
-      {src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : <div className="empty">{empty}</div>}
+      {src && live ? <LiveImg feed={live.feed} cam={live.cam} alt="" /> : src && broken !== src ? <img src={src} alt="" onError={() => setBroken(src)} /> : <div className="empty">{empty}</div>}
       {children && <div className="overlay">{children}</div>}
     </div>
   );

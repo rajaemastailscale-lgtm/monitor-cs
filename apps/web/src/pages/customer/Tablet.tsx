@@ -313,7 +313,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Foto emas <small>Item {item.no}</small>
             </header>
             <div className="body">
-              <CamPanel src={p?.foto ?? live.frames.baki} empty="Menunggu foto" />
+              <CamPanel src={p?.foto ?? live.frames.baki} live={p?.foto ? undefined : { feed: live.feed, cam: 'baki' }} empty="Menunggu foto" />
             </div>
           </div>
           <div className="card">
@@ -321,7 +321,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan digital <small>{p?.berat != null ? gram(p.berat) : ''}</small>
             </header>
             <div className="body">
-              <CamPanel src={p?.berat != null && !live.weighing ? p.beratFoto ?? undefined : live.frames.timbangan} empty="Menunggu emas ditaruh">
+              <CamPanel src={p?.berat != null && !live.weighing ? p.beratFoto ?? undefined : live.frames.timbangan} live={p?.berat != null && !live.weighing ? undefined : { feed: live.feed, cam: 'timbangan' }} empty="Menunggu emas ditaruh">
                 <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} source={live.scaleSource} />
               </CamPanel>
             </div>
@@ -331,7 +331,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'massa jenis'}</small>
             </header>
             <div className="body">
-              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} frame={live.frames.air} />
+              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />
             </div>
           </div>
           <div className="card">

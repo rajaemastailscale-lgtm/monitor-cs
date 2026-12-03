@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { densitasDariBerat, gram, kadar, kadarAcuan, kadarDariDensitas, karat, labelAcuan, persen, type Item, type Phase } from '@rajaemas/shared';
 import { api, fmtTime, type CounterLive } from '../../api';
+import { LiveImg } from '../../components/ui';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
 const ALAT: Record<string, string> = { 'alfa-mirage': 'Alfa Mirage', 'tws-153': 'Matsuhaku TWS-153', auto: 'timbangan air' };
@@ -36,7 +37,7 @@ export function AirScalePanel({ item, phase, live, run, cek }: { item: Item; pha
       <div className="panel air-display has-overlay">
         {/* with a water-scale camera (edge camera "air"): its live picture; the device text goes under it */}
         {live.frames.air ? (
-          <img src={live.frames.air} alt="Kamera timbangan air" />
+          <LiveImg feed={live.feed} cam="air" alt="Kamera timbangan air" />
         ) : (
           <div className="empty">
           {d ? (

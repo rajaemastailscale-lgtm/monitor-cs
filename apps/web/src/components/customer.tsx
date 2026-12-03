@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { XRF_POINTS, kadar, karat, persen, type AirReading, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
-import { fmtTime } from '../api';
+import { fmtTime, type FrameFeed } from '../api';
+import { LiveImg } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
 const ELEMENT_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
@@ -185,7 +186,7 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
  * Customer view of the water-scale (density) test: every measurement of this item, the device's latest
  * result while it is being measured, and which measurement the officer chose for the price.
  */
-/** frame: live picture of the water-scale camera (edge camera "air"), if one is set up. */
+/** feed: live pictures of the water-scale camera (edge camera "air"), if one is set up. */
 /** One line about the water scale under its camera picture. */
 const AIR_INFO = (fresh: AirLive | null, shownAir: AirReading | null, airs: AirReading[]) =>
   fresh
@@ -194,7 +195,7 @@ const AIR_INFO = (fresh: AirLive | null, shownAir: AirReading | null, airs: AirR
       ? `Pengukuran ${airs.indexOf(shownAir) + 1}${shownAir.densitas != null ? ` · densitas ${shownAir.densitas.toLocaleString('id-ID')} g/cm³` : ''}`
       : 'Menunggu pengukuran — emas ditimbang di udara lalu di dalam air.';
 
-export function AirReveal({ item, phase, live, frame, cek }: { item: Item | null; phase: Phase; live: AirLive | null; frame?: string; cek?: boolean }) {
+export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null; phase: Phase; live: AirLive | null; /** set while the water-scale camera sends pictures */ feed?: FrameFeed; cek?: boolean }) {
   const p = item?.[phase];
   const airs = p?.airs ?? [];
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
@@ -207,8 +208,10 @@ export function AirReveal({ item, phase, live, frame, cek }: { item: Item | null
       {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
       <div className="panel air-display has-overlay">
         {/* with a water-scale camera: its live picture (or the photo of the shown measurement); the text goes under it */}
-        {frame || (!fresh && shownAir?.foto) ? (
-          <img src={frame ?? shownAir?.foto ?? undefined} alt="Kamera timbangan air" />
+        {feed ? (
+          <LiveImg feed={feed} cam="air" alt="Kamera timbangan air" />
+        ) : !fresh && shownAir?.foto ? (
+          <img src={shownAir.foto} alt="Kamera timbangan air" />
         ) : (
           <div className="empty">
           {fresh ? (
@@ -245,7 +248,7 @@ export function AirReveal({ item, phase, live, frame, cek }: { item: Item | null
           </div>
         </div>
       </div>
-      {(frame || (!fresh && shownAir?.foto)) && <div className="air-caption">{AIR_INFO(fresh, shownAir, airs)}</div>}
+      {(feed || (!fresh && shownAir?.foto)) && <div className="air-caption">{AIR_INFO(fresh, shownAir, airs)}</div>}
       {airs.map((a, i) => (
         <div key={a.id} className={`xrf-point ${chosen === a.id ? 'chosen' : ''}`}>
           <div className="xrf-head">

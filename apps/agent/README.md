@@ -125,12 +125,12 @@ Update: `git pull && sudo bash apps/agent/linux/install.sh` (config tidak beruba
 | `serverUrl` | `https://monitor-cs.rajaemas.cloud` | Alamat server |
 | `agentToken` | dari *Pengaturan* admin | Token counter (rahasia) |
 | `cameras.baki` / `timbangan` / `xrf` / `air` | `rtsp://…/stream1`, `v4l2:/dev/video0` | Kosong = mati; `lavfi:…` kamera tiruan; `avf:0` webcam macOS. `air` = kamera timbangan air (edge 1.5.4+): tampil di kartu Timbangan air konsol & tablet, fotonya disimpan saat pengukuran dicatat |
-| (webcam USB) | `v4l2:/dev/v4l/by-path/…-video-index0` | Edge 1.5.6+: webcam disimpan per **port USB** (tidak berubah bila webcam terputus lalu tersambung lagi; `/dev/videoN` lama otomatis dipindah). Format dicoba MJPEG 1280×720 → 640×480 → 320×240 → bawaan webcam, selalu dengan permintaan 5 fps (1.5.7+) supaya webcam tidak memesan bandwidth USB untuk 30 fps. "Bandwidth USB penuh" = terlalu banyak webcam di satu bus: cek `lsusb -t`, pindahkan webcam ke bus lain atau pakai kamera Tapo. Webcam sering terputus = daya kurang: pakai hub USB berdaya |
-| `fps`, `width` | `1`, `960` | Gambar per detik per kamera, lebar gambar |
+| (webcam USB) | `v4l2:/dev/v4l/by-path/…-video-index0` | Edge 1.5.6+: webcam disimpan per **port USB** (tidak berubah bila webcam terputus lalu tersambung lagi; `/dev/videoN` lama otomatis dipindah). Format dicoba MJPEG 1280×720 → 640×480 → 320×240 → bawaan webcam, dengan permintaan 5 fps (1.5.7+; lebih tinggi hanya bila `fps` di atas 5) supaya webcam tidak memesan bandwidth USB untuk 30 fps. "Bandwidth USB penuh" = terlalu banyak webcam di satu bus: cek `lsusb -t`, pindahkan webcam ke bus lain atau pakai kamera Tapo. Webcam sering terputus = daya kurang: pakai hub USB berdaya |
+| `fps`, `width` | `1`, `960` | Gambar per detik per kamera (0,2 – 20; edge sebelum 1.6: maks. 5), lebar gambar. 10 gambar/detik × 4 kamera butuh upload ±17 Mbps; lihat README utama bagian *Jaringan & bandwidth* |
 | `xrf.mode` | `usb` \| `wifi` \| `off` | Sambungan ke alat XRF TrueX |
 | `xrf.host` | `192.168.1.50:5555` | Untuk `wifi` (alat dalam mode `adb tcpip 5555`) |
 | `xrf.path` | `/mnt/media_rw/extsd/TrueX` | Folder TrueX di kartu SD alat |
-| `scale.mode` | `rs232` \| `off` | Timbangan lewat kabel data RS232 (USB-serial); `off` = layar dibaca dari kamera timbangan di edge (kamera itu 4 fps, gambar ke server tetap `fps`) |
+| `scale.mode` | `rs232` \| `off` | Timbangan lewat kabel data RS232 (USB-serial); `off` = layar dibaca dari kamera timbangan di edge (dibaca 4× per detik di thread terpisah, gambar ke server tetap `fps`) |
 | `scaleDecimals` | kosong (otomatis) | Angka di belakang titik di layar timbangan. Kosong = dipelajari dari titik desimal di layar (FSR-B1200: 2). Isi `2`/`3` bila titik sering tidak terlihat |
 | `scale.port` | `auto`, `/dev/ttyUSB0` | Port serial; `auto` = adaptor USB-serial pertama |
 | `scale.baud`, `scale.parity` | `9600`, `none` | Samakan dengan menu komunikasi timbangan (`none` = 8N1, `even`, `odd`) |

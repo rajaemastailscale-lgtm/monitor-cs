@@ -2106,7 +2106,8 @@ export async function routes(app: FastifyInstance) {
     const mode = ['usb', 'wifi', 'off'].includes(b.xrf?.mode) ? b.xrf.mode : 'off';
     const config = {
       cameras: { baki: cam(b.cameras?.baki), timbangan: cam(b.cameras?.timbangan), xrf: cam(b.cameras?.xrf), air: cam(b.cameras?.air) },
-      fps: Math.min(5, Math.max(0.2, Number(b.fps) || 1)),
+      // an edge Android tablet and an edge Linux before 1.6 limit this to 5 themselves
+      fps: Math.min(20, Math.max(0.2, Number(b.fps) || 1)),
       width: Math.min(1920, Math.max(320, Math.round(Number(b.width) || 960))),
       xrf: { mode, host: String(b.xrf?.host ?? '').trim().slice(0, 100) },
     };

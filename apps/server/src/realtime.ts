@@ -65,12 +65,32 @@ export function startXrfWatch() {
 export type CamRole = 'baki' | 'timbangan' | 'xrf' | 'air';
 type Kind = 'staff' | 'display';
 
+interface Client {
+  ws: WebSocket;
+  kind: Kind;
+  /** Cameras whose picture is still on its way to this screen → a newer one arrived meanwhile. */
+  sending: Map<CamRole, boolean>;
+}
+
+/** Newest picture of a camera; decoded only when the server itself needs it (AI reading, photo proof). */
+class Frame {
+  readonly at = Date.now();
+  readonly data: string;
+  private decoded?: Buffer;
+  constructor(data: string) {
+    this.data = data;
+  }
+  get buf(): Buffer {
+    return (this.decoded ??= Buffer.from(this.data, 'base64'));
+  }
+}
+
 interface Room {
-  clients: Set<{ ws: WebSocket; kind: Kind }>;
+  clients: Set<Client>;
   agent: WebSocket | null;
   /** Browser cameras (laptop/tablet webcam via /admin/kamera); they add frames next to the edge. */
   deviceCams: Set<WebSocket>;
-  frames: Map<CamRole, { buf: Buffer; at: number }>;
+  frames: Map<CamRole, Frame>;
   scale: ScaleReading | null;
   weighing: boolean;
   previewUntil: number; // cameras on without a transaction (e.g. KTP photo)
@@ -133,7 +153,7 @@ export function setPreview(counterId: string, seconds: number) {
 
 export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   const r = room(counterId);
-  const entry = { ws, kind };
+  const entry: Client = { ws, kind, sending: new Map() };
   r.clients.add(entry);
   ws.on('close', () => r.clients.delete(entry));
   send(ws, { type: 'agent', online: camsOnline(r) });
@@ -148,7 +168,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
     startXrfWatch();
   }
   await publishTx(counterId); // transaction first, camera frames after
-  for (const [cam, f] of r.frames) send(ws, { type: 'frame', cam, data: f.buf.toString('base64'), at: f.at });
+  for (const cam of r.frames.keys()) sendFrame(r, entry, cam);
 }
 
 const XRF_RUN_IDLE_MS = 5 * 60_000; // stops by itself when CS forgets "Selesai"
@@ -342,9 +362,34 @@ function onFrameMessage(counterId: string, raw: unknown) {
   if (!msg) return;
   if (msg.type === 'frame' && ['baki', 'timbangan', 'xrf', 'air'].includes(msg.cam) && typeof msg.data === 'string') {
     const r = room(counterId);
-    r.frames.set(msg.cam, { buf: Buffer.from(msg.data, 'base64'), at: Date.now() });
-    broadcast(counterId, { type: 'frame', cam: msg.cam, data: msg.data, at: Date.now() });
+    const f = new Frame(msg.data);
+    r.frames.set(msg.cam, f);
+    if (!r.clients.size) return;
+    const text = frameText(msg.cam, f);
+    for (const c of r.clients) sendFrame(r, c, msg.cam, text);
   }
+}
+
+const frameText = (cam: CamRole, f: Frame) => JSON.stringify({ type: 'frame', cam, data: f.data, at: f.at });
+
+/**
+ * One picture per camera at a time to each screen: a screen on a slow connection skips pictures (and gets
+ * the newest one next) instead of falling further and further behind at 10–20 pictures a second.
+ */
+function sendFrame(r: Room, c: Client, cam: CamRole, text?: string) {
+  if (c.ws.readyState !== c.ws.OPEN) return;
+  if (c.sending.has(cam)) {
+    c.sending.set(cam, true);
+    return;
+  }
+  const f = r.frames.get(cam);
+  if (!f) return;
+  c.sending.set(cam, false);
+  c.ws.send(text ?? frameText(cam, f), () => {
+    const newer = c.sending.get(cam);
+    c.sending.delete(cam);
+    if (newer) sendFrame(r, c, cam);
+  });
 }
 
 export function latestFrame(counterId: string, cam: CamRole, maxAgeMs = 10_000): Buffer | null {

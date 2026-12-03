@@ -610,7 +610,7 @@ function NewTx({
 
           {source === 'baki' && (
             <>
-              {!ktp && <CamPanel src={live.frames.baki} empty={live.agentOnline ? 'Menyalakan kamera baki…' : 'Kamera baki offline — pakai kamera perangkat atau unggah file'} />}
+              {!ktp && <CamPanel src={live.frames.baki} live={{ feed: live.feed, cam: 'baki' }} empty={live.agentOnline ? 'Menyalakan kamera baki…' : 'Kamera baki offline — pakai kamera perangkat atau unggah file'} />}
               <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !live.frames.baki} onClick={() => readKtp({ fromCamera: true })}>
                 📷 {ktp ? 'Foto ulang dari kamera baki' : 'Ambil dari kamera baki'}
               </button>
@@ -1077,7 +1077,7 @@ function ActiveTx({
               <small>{scaleSourceText(live.scaleSource, live.scaleLive, scaleOcr)}</small>
             </header>
             <div className="body">
-              <CamPanel src={live.frames.timbangan} empty="Kamera timbangan belum mengirim gambar">
+              <CamPanel src={live.frames.timbangan} live={{ feed: live.feed, cam: 'timbangan' }} empty="Kamera timbangan belum mengirim gambar">
                 <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} source={live.scaleSource} />
               </CamPanel>
               <WeighControls item={item} phase={phase} counterId={counterId} live={live} run={run} />
@@ -1149,7 +1149,7 @@ function GoldPhoto({
 
   return (
     <>
-      {source === 'baki' && <CamPanel src={live.frames.baki} empty="Kamera baki belum mengirim gambar" />}
+      {source === 'baki' && <CamPanel src={live.frames.baki} live={{ feed: live.feed, cam: 'baki' }} empty="Kamera baki belum mengirim gambar" />}
       {source === 'device' &&
         (camError ? (
           <div className="error">{camError}</div>

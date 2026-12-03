@@ -78,7 +78,7 @@ export class Camera {
         ? // MJPEG keeps USB bandwidth and CPU low: 1280x720, then 640x480 (several webcams on one USB 2.0
           // bus run out of bandwidth), and only a webcam without MJPEG gets its own default format
           // -framerate: a UVC webcam reserves USB bandwidth for its frame rate (30 fps by default) although
-          // the edge needs 1–4 pictures a second; asking for 5 lets several webcams share one USB 2.0 bus
+          // the edge usually needs 1–4 pictures a second; asking for 5 (or the rate that is set, up to 20) lets several webcams share one USB 2.0 bus
           ['-f', 'v4l2', '-framerate', String(Math.max(5, Math.ceil(this.fps))), ...V4L2_STEPS[Math.min(this.v4l2Step ?? 0, V4L2_STEPS.length - 1)], '-i', u.slice(5)]
         : u.startsWith('avf:')
           ? ['-f', 'avfoundation', '-framerate', '30', '-i', u.slice(4)]

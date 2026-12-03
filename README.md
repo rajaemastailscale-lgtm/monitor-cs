@@ -145,7 +145,7 @@ flowchart LR
     CS["Laptop CS<br/>konsol /admin"]
     TAB["Tablet pelanggan<br/>aplikasi Raja Emas Pelanggan<br/>/tablet/&lt;token&gt;"]
   end
-  E -- "WebSocket /ws/agent<br/>JPEG ±1 fps per kamera" --> S
+  E -- "WebSocket /ws/agent<br/>JPEG 1–20 fps per kamera" --> S
   CS -- "HTTPS REST + WS /ws/staff" --> S
   TAB -- "HTTPS REST + WS /ws/display" --> S
   subgraph Cloud["Server"]
@@ -175,7 +175,7 @@ Prinsip desain:
 |---|---|---|
 | Kamera | TP-Link Tapo C200C, **RTSP** port 554, video **H.264** (`stream1` 1080p, `stream2` resolusi rendah) | Sumber video baki, timbangan, XRF |
 | Transport kamera → edge | **RTP lewat TCP** (RTSP interleaved) | Lebih stabil dari UDP di Wi-Fi cabang yang padat |
-| Edge (opsi 1) | **Node.js 22+**, **ffmpeg** (`ffmpeg-static`), `ws` | Decode RTSP → JPEG ±1 fps → WebSocket |
+| Edge (opsi 1) | **Node.js 22+**, **ffmpeg** (`ffmpeg-static`), `ws` | Decode RTSP → JPEG 1–20 fps → WebSocket |
 | Edge (opsi 2) | **Android (Kotlin)**, **Jetpack Compose**, **Media3 ExoPlayer** (RTSP), **CameraX**, **OkHttp** WebSocket | Tablet edge khusus, bisa memakai kamera tablet sendiri |
 | Transport edge → server | **WebSocket** (`/ws/agent`), JSON, gambar JPEG base64, token di header `x-agent-token` | Satu koneksi tetap per counter, sambung ulang otomatis |
 | Server | **Node.js**, **Fastify 5**, `@fastify/websocket`, `@fastify/static`, `pg` | REST API, realtime per counter, file statis |
@@ -1216,6 +1216,20 @@ Perkiraan per counter **saat melayani pelanggan** (1 fps, lebar 960 px):
 | Edge → server (upload cabang) | ±20–45 KB/detik per kamera (JPEG + base64) → ±0,5–1 Mbps untuk 3 kamera |
 | Server → konsol CS + tablet | ±2× angka di atas (dua penonton) |
 
+**Gambar per detik** diatur per counter di `/edge` → *Atur* (atau di aplikasi edge): 0,5 – 20 untuk edge Linux
+1.6+, paling banyak 5 untuk edge Linux yang lebih lama dan tablet edge Android. Kebutuhan internet naik sebanding.
+Hasil ukur di komputer lokal dengan kamera tiruan (4 kamera, lebar 960 px, gambar penuh detail):
+
+| Gambar/detik | Upload cabang (4 kamera) | Server → tiap layar yang terbuka |
+|---|---|---|
+| 1 | ±1,7 Mbps | ±1,7 Mbps |
+| 5 | ±8 Mbps | ±8 Mbps |
+| 10 | ±17 Mbps (lebar 640 px: ±10 Mbps) | ±17 Mbps |
+| 20 | ±34 Mbps | ±34 Mbps |
+
+Bila internet atau layar tidak sanggup, gambar dilewati (bukan diantre), jadi jumlahnya turun sendiri dan yang
+tampil tetap gambar terbaru. Kamera yang aslinya 15 gambar/detik tidak menjadi lebih lancar di angka 20.
+
 Di luar transaksi, gambar kamera tidak dikirim sama sekali. Untuk 120 cabang yang melayani
 bersamaan, server perlu ±60–120 Mbps masuk dan ±2× keluar (perkiraan kasar; ukur saat uji coba).
 
@@ -1372,7 +1386,7 @@ pane pengujian memblokir kamera).
 
 - Antrean pelanggan dikerjakan tim lain (di luar repo ini).
 - Admin belum bisa mengelola banyak cabang dari pusat (cabang dibuat lewat `seed.ts`/database).
-- Video dikirim sebagai JPEG ±1 fps melalui server. Untuk video lebih lancar, edge (mini PC/tablet)
+- Video dikirim sebagai JPEG melalui server (bawaan 1 gambar/detik, bisa sampai 20 di edge Linux 1.6+). Untuk video lebih lancar, edge (mini PC/tablet)
   bisa menyalurkan video langsung ke tablet lewat LAN (mis. WebRTC dengan go2rtc).
 - Format data Alfa Mirage / Matsuhaku TWS-153 dan Fujitsu FSR-B1200 belum diuji pada alat asli; parser
   mengenali format umum — cek data mentah di `/edge` lalu setel parser bila perlu.

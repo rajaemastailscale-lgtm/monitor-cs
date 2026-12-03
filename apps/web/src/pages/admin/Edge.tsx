@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, getToken, useCounterLive } from '../../api';
 import BranchSwitch from '../../components/BranchSwitch';
-import { Qr, TopBar, useToast } from '../../components/ui';
+import { LiveImg, Qr, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
 
 const ROLES = [
@@ -367,7 +367,7 @@ function EdgePreview({ cid }: { cid: string }) {
     <div className="edge-preview">
       {ROLES.map((r) => (
         <figure key={r.key}>
-          {live.frames[r.key] ? <img src={live.frames[r.key]} alt={r.label} /> : <div className="empty">Menunggu gambar…</div>}
+          {live.frames[r.key] ? <LiveImg feed={live.feed} cam={r.key} alt={r.label} /> : <div className="empty">Menunggu gambar…</div>}
           <figcaption>{r.label}</figcaption>
         </figure>
       ))}
@@ -396,6 +396,8 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
   const [scale, setScale] = useState<ScaleCfg>({ mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '', ...(e.config.scale ?? {}) });
   const [airScale, setAirScale] = useState<ScaleCfg & { alat: string }>({ mode: 'off', port: 'auto', baud: 9600, parity: 'none', poll: '', alat: 'auto', ...(e.config.airScale ?? {}) } as ScaleCfg & { alat: string });
   const canScale = !e.tabletCamera; // RS232 only on the Linux edge
+  const [major = 0, minor = 0] = e.version.split('.').map(Number);
+  const fast = !e.tabletCamera && (major > 1 || (major === 1 && minor >= 6)); // edge Linux ≥ 1.6: up to 20 pictures a second
   // Edge Linux: webcam USB yang terdeteksi; tablet edge Android: kamera belakang tablet.
   const devices = e.tabletCamera ? [] : e.videoDevices.length ? e.videoDevices : ['/dev/video0'];
 
@@ -438,7 +440,15 @@ function EdgeConfig({ c, e, run, done }: { c: EdgeCounter; e: EdgeStatus; run: (
       <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
         <label className="grow">
           <span className="f">Gambar per detik</span>
-          <input className="in" type="number" min={e.tabletCamera ? 1 : 0.2} max={5} step={e.tabletCamera ? 1 : 0.5} value={fps} onChange={(ev) => setFps(Number(ev.target.value))} />
+          <select className="in" value={fps} onChange={(ev) => setFps(Number(ev.target.value))}>
+            {[...new Set([...(e.tabletCamera ? [1, 2, 3, 4, 5] : fast ? [0.5, 1, 2, 5, 10, 15, 20] : [0.5, 1, 2, 5]), fps])]
+              .sort((a, b) => a - b)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n.toLocaleString('id-ID')}
+                </option>
+              ))}
+          </select>
         </label>
         <label className="grow">
           <span className="f">Lebar gambar (px)</span>

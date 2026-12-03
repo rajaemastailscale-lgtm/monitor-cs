@@ -37,11 +37,31 @@ export interface UnassignedXrf {
   serialNumber: string;
 }
 
+/**
+ * Every camera picture, outside React state: at 10–20 pictures a second per camera, rendering the whole
+ * console or tablet for each one would be far too heavy. <LiveImg> draws straight from here.
+ */
+export class FrameFeed {
+  latest: Record<string, string> = {};
+  private subs = new Map<string, Set<(src: string) => void>>();
+  push(cam: string, src: string) {
+    this.latest[cam] = src;
+    this.subs.get(cam)?.forEach((fn) => fn(src));
+  }
+  subscribe(cam: string, fn: (src: string) => void) {
+    const set = this.subs.get(cam) ?? new Set();
+    this.subs.set(cam, set.add(fn));
+    return () => void set.delete(fn);
+  }
+}
+
 export interface CounterLive {
   connected: boolean;
   ready: boolean; // first transaction state received
   tx: Transaction | null;
-  frames: Record<string, string>; // cam -> data URL
+  /** cam -> data URL, refreshed about once a second; every picture goes through `feed` (see LiveImg) */
+  frames: Record<string, string>;
+  feed: FrameFeed;
   scale: ScaleReading | null;
   /** Live weight from the scale's RS232 cable (edge Linux), shown on the scale camera frame; null = none. */
   scaleLive: ScaleReading | null;
@@ -60,7 +80,9 @@ export interface CounterLive {
 
 /** Live counter state over WebSocket (reconnects automatically). */
 export function useCounterLive(path: string | null): CounterLive {
+  const [feed] = useState(() => new FrameFeed());
   const [s, setS] = useState<CounterLive>({
+    feed,
     connected: false,
     ready: false,
     tx: null,
@@ -81,6 +103,7 @@ export function useCounterLive(path: string | null): CounterLive {
     if (!path) return;
     let stop = false;
     let timer: number | undefined;
+    let shownAt: Record<string, number> = {}; // cam -> last time its picture went into React state
     let liveTimer: number | undefined; // the RS232 weight disappears when the cable goes quiet
     const open = () => {
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`);
@@ -96,12 +119,22 @@ export function useCounterLive(path: string | null): CounterLive {
           clearTimeout(liveTimer);
           if (m.reading) liveTimer = window.setTimeout(() => setS((p) => ({ ...p, scaleLive: null })), 3500);
         }
+        if (m.type === 'frame') {
+          const src = `data:image/jpeg;base64,${m.data}`;
+          feed.push(m.cam, src);
+          if (Date.now() - (shownAt[m.cam] ?? 0) < 900) return;
+          shownAt[m.cam] = Date.now();
+          setS((p) => ({ ...p, frames: { ...p.frames, [m.cam]: src } }));
+          return;
+        }
+        if (m.type === 'agent' && !m.online) {
+          shownAt = {};
+          feed.latest = {};
+        }
         setS((p) => {
           switch (m.type) {
             case 'tx':
               return { ...p, tx: m.tx, ready: true };
-            case 'frame':
-              return { ...p, frames: { ...p.frames, [m.cam]: `data:image/jpeg;base64,${m.data}` } };
             case 'scale':
               return { ...p, scale: m.reading, weighing: m.weighing };
             case 'scale_live':
