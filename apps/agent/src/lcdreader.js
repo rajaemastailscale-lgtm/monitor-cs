@@ -740,10 +740,55 @@ export function locateLcd(input, { decimals = 3, maxCandidates = 8, rotations = 
   return best && { roi: best.roi, reading: best.reading };
 }
 
-function locateIn(src, rot, decimals, maxCandidates) {
+/** Exact crop of a gray picture (box in pixels of `src`), no scaling. */
+function cropGray(src, x0, y0, x1, y1) {
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0));
+  x1 = Math.min(src.w, Math.ceil(x1)); y1 = Math.min(src.h, Math.ceil(y1));
+  const w = x1 - x0, h = y1 - y0;
+  const gray = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) gray.set(src.gray.subarray((y0 + y) * src.w + x0, (y0 + y) * src.w + x0 + w), y * w);
+  return { w, h, gray };
+}
+
+function locateIn(src, rot, decimals, maxCandidates, depth = 0) {
   const small = downscale(src, 480);
   const cands = candidateRows(small).slice(0, maxCandidates);
   let best = null;
+  // A box much larger than its digits (a whole device panel: display + keys + labels, or a camera
+  // further away) is searched again inside, at a higher resolution. Seen on the Alfa Mirage GKS-300:
+  // its small slanted digits merge with the "Gold" text and the keys into one block.
+  const inside = (c) => {
+    if (depth > 0) return null;
+    const f = src.w / small.w;
+    const x0 = c.x0 * f, y0 = c.y0 * f, x1 = (c.x1 + 1) * f, y1 = (c.y1 + 1) * f;
+    const padX = (x1 - x0) * 0.06, padY = (y1 - y0) * 0.12;
+    const sub = cropGray(src, x0 - padX, y0 - padY, x1 + padX, y1 + padY);
+    if (sub.w < 40 || sub.h < 16 || sub.w * sub.h > src.w * src.h * 0.8) return null;
+    const r = locateIn(sub, rot, decimals, maxCandidates, depth + 1);
+    if (!r) return null;
+    const ox = Math.max(0, Math.floor(x0 - padX)), oy = Math.max(0, Math.floor(y0 - padY));
+    const found = { x: (ox + r.roi.x * sub.w) / src.w, y: (oy + r.roi.y * sub.h) / src.h, w: (r.roi.w * sub.w) / src.w, h: (r.roi.h * sub.h) / src.h };
+    // The box found in the crop is read again in the whole picture, as the per-frame reader will.
+    // Small displays carry text or a unit letter right above/below the digits ("Gold", the "g"
+    // descender): try the box a little tighter and keep the first that reads with a point and
+    // 2–3 decimals (a gold scale's weight).
+    let best2 = null;
+    for (const [top, bottom, side] of [[0, 0, 0], [0.1, 0.25, 0], [0.12, 0.35, 0.05], [0.2, 0.2, 0], [0.05, 0.4, 0.08], [0.25, 0.3, 0.05]]) {
+      const roi = { x: found.x + found.w * side, y: found.y + found.h * top, w: found.w * (1 - 2 * side), h: found.h * (1 - top - bottom), ...(rot ? { rot } : {}) };
+      let rr;
+      try {
+        rr = readLcd(src, { ...roi, rot: 0 }, { decimals });
+      } catch {
+        continue;
+      }
+      if (rr.value == null || !rr.dotHint || !(rr.decimals >= 2 && rr.decimals <= 3)) continue;
+      // score in the whole picture: digit height relative to the full frame
+      const score = (rr.rowPx / src.h) * 10 + (rr.confidence ?? 0) + Math.min(rr.digits ?? 0, 6) * 0.05;
+      best2 = { roi, reading: rr, score };
+      break;
+    }
+    return best2;
+  };
   for (const c of cands) {
     // room around the digits: a little above/below, a digit's width left/right (camera at the side)
     const padX = c.rowH * 0.7, padY = c.rowH * 0.35;
@@ -754,6 +799,11 @@ function locateIn(src, rot, decimals, maxCandidates) {
     try {
       r = readLcd(src, { ...roi, rot: 0 }, { decimals });
     } catch {
+      continue;
+    }
+    if (r.value == null && /terlalu kecil|tidak terlihat/.test(r.note ?? '')) {
+      const deeper = inside(c);
+      if (deeper && (!best || deeper.score > best.score)) best = deeper;
       continue;
     }
     // a display reading: a point seen, and digit-shaped columns (a 7-segment digit is ~1.4–2.6× as
