@@ -24,8 +24,10 @@ interface Row {
   batal_oleh: string | null;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
+  xrf: { no: number; nama: string; url: string }[];
 }
 
+const OLEH: Record<string, string> = { pelanggan: 'Pelanggan', petugas: 'Petugas', head_store: 'Head Store' };
 
 export default function Riwayat() {
   const nav = useNavigate();
@@ -56,6 +58,7 @@ export default function Riwayat() {
                 <th>Pelanggan</th>
                 <th>Petugas</th>
                 <th>Status</th>
+                <th>Alasan tidak jadi</th>
                 <th className="num">Total</th>
                 <th>Rating</th>
                 <th>Ulasan Google</th>
@@ -74,10 +77,15 @@ export default function Riwayat() {
                   <td data-label="Petugas">{r.staff}</td>
                   <td data-label="Status">
                     <span className={`pill ${r.status === 'lunas' || r.status === 'dicek' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
-                    {r.status === 'batal' && (
-                      <div className="muted" style={{ fontSize: 12, marginTop: 4, maxWidth: 220 }}>
-                        {teksPembatalan({ kode: r.batal_kode, alasan: r.batal_alasan, catatan: r.batal_catatan }) ?? (r.batal_oleh === 'pelanggan' ? 'Pelanggan tidak jadi' : '')}
-                      </div>
+                  </td>
+                  <td data-label="Alasan tidak jadi" className="alasan">
+                    {r.status === 'batal' ? (
+                      <>
+                        {teksPembatalan({ kode: r.batal_kode, alasan: r.batal_alasan, catatan: r.batal_catatan }) ?? <span className="muted">Tidak dicatat</span>}
+                        {r.batal_oleh && <div className="muted" style={{ fontSize: 12 }}>Oleh {OLEH[r.batal_oleh] ?? r.batal_oleh}</div>}
+                      </>
+                    ) : (
+                      <span className="muted">–</span>
                     )}
                   </td>
                   <td className="num" data-label="Total">{r.jenis === 'cek' ? <span className="muted">–</span> : rupiah(r.total)}</td>
@@ -112,6 +120,11 @@ export default function Riwayat() {
                           Hasil cek
                         </a>
                       )}
+                      {r.xrf.map((x) => (
+                        <a key={x.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={x.url} target="_blank" title={`Laporan uji XRF item ${x.no}: ${x.nama}`}>
+                          {r.xrf.length > 1 ? `Uji XRF ${x.no}` : 'Uji XRF'}
+                        </a>
+                      ))}
                       {r.documents.map((d) => (
                         <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" title={d.no}>
                           {d.kind === 'kepemilikan' ? 'Kepemilikan' : d.kind === 'pembelian' ? 'Pembelian' : 'Persetujuan'}

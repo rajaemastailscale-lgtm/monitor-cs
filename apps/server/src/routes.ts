@@ -61,6 +61,7 @@ import {
   parseNotaSlug,
   parseReportSlug,
   readStaffToken,
+  reportSlug,
   sign,
   verify,
   type StaffSession,
@@ -985,16 +986,19 @@ export async function routes(app: FastifyInstance) {
       `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
               t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
-                          FROM documents d WHERE d.tx_id = t.id), '[]') AS docs
+                          FROM documents d WHERE d.tx_id = t.id), '[]') AS docs,
+              COALESCE((SELECT json_agg(json_build_object('id', i.id, 'no', i.no, 'nama', i.nama) ORDER BY i.no)
+                          FROM items i WHERE i.tx_id = t.id AND EXISTS (SELECT 1 FROM xrf_measurements x WHERE x.item_id = i.id AND NOT x.excluded)), '[]') AS xrf
          FROM transactions t JOIN staff s ON s.id = t.staff_id
         WHERE t.branch_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
       [s.branchId],
     );
-    return rows.map(({ docs, ...r }) => ({
+    return rows.map(({ docs, xrf, ...r }) => ({
       ...r,
       notaUrl: notaUrlOf(r.id, r.status),
       hasilUrl: hasilUrlOf(r.id, r.status),
       documents: docs.map((d: any) => ({ kind: d.kind, no: d.no, url: docUrl(d.id) })),
+      xrf: xrf.map((i: any) => ({ no: i.no, nama: i.nama, url: `/laporan/${reportSlug(i.id)}` })), // items with an XRF result
     }));
   });
 

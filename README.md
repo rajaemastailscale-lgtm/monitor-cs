@@ -634,6 +634,10 @@ melaporkan gagal, kegagalan masuk audit log dan transaksi kembali berstatus belu
 | `hasil_cek` | `re_hasil_cek` | Utility | Cek Emas: CS menyelesaikan pemeriksaan; tombol *Kirim ulang WhatsApp* |
 | `minta_ulasan` | `re_minta_ulasan` | Marketing | Tombol *Minta ulasan (WA)* di konsol setelah transaksi selesai |
 
+Daftar template di ACS per 3 Desember 2026: `re_dana_diproses`, `re_dana_terkirim`, `re_beli_selesai`, `re_minta_ulasan`, serta
+`nomordipanggil` dan `tiketditerbitkan` yang tidak dikirim aplikasi ini. **`re_hasil_cek` belum terdaftar**: sampai didaftarkan,
+hasil Cek Emas ditolak Dial dan CS memakai *Buka di WhatsApp*.
+
 **`re_dana_diproses`** (Utility)
 
 ```
@@ -788,8 +792,9 @@ pada tahap persetujuan; CS memilihnya di konsol lewat tombol **Tidak jadi**. Pil
 alasan: `ALASAN_BATAL` di `packages/shared`.
 
 Tersimpan di `transactions`: `batal_kode`, `batal_alasan`, `batal_catatan`, `batal_oleh` (`pelanggan` / `petugas` /
-`head_store`), `batal_nama`. Penolakan Head Store tercatat dengan kode `ditolak_head_store`. Tampil di Riwayat, dan
-ditarik CRM lewat `GET /api/crm/v1/visits` (`deal`, `outcome`, `cancellation`).
+`head_store`), `batal_nama`. Penolakan Head Store tercatat dengan kode `ditolak_head_store`. Tampil di kolom
+*Alasan tidak jadi* di Riwayat, dan ditarik CRM lewat `GET /api/crm/v1/visits` (`deal`, `outcome`, `cancellation`) serta
+`GET /api/crm/v1/customers` (`last_cancellation`: yang terakhir per pelanggan).
 
 ## 7. Aturan bisnis: berat, kadar, karat, harga
 

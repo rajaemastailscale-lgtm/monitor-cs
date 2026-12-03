@@ -634,9 +634,15 @@ label.f { margin: var(--s3) 0 var(--s1); }
   .card .body { padding: var(--s2) var(--s4) var(--s4); }
   body.has-appnav .page { padding-bottom: calc(var(--nav-h) + var(--s6) + env(safe-area-inset-bottom)); }
 }
+table.items.riwayat td .btn { white-space: nowrap; }
+@container (max-width: 1150px) {
+  table.items.riwayat th, table.items.riwayat td { padding-left: 7px; padding-right: 7px; }
+  table.items.riwayat td .pill { white-space: normal; }
+}
 /* Riwayat: "No" is the transaction number here, keep it visible on the stacked cards */
 @container (max-width: 900px) {
   table.items.stackable.riwayat td[data-label="No"] { display: flex; }
+  table.items.stackable.riwayat td.alasan { grid-column: 1 / -1; min-width: 0; }
   table.items.stackable.riwayat td[data-label="Nota"]:empty { display: none; }
 }
 

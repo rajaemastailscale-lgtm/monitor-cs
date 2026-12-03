@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Raja Emas — API CRM
-  version: 1.4.0
+  version: 1.5.0
   description: |
     API read-only untuk menarik data pelanggan yang datang ke toko Raja Emas Indonesia
     beserta setiap kunjungannya (transaksi jual emas di counter).
@@ -295,6 +295,26 @@ components:
         branches_visited: { type: array, items: { $ref: '#/components/schemas/BranchRef' } }
         last_staff: { nullable: true, allOf: [{ $ref: '#/components/schemas/StaffRef' }] }
         acquisition_source: { type: string, nullable: true, description: 'Jawaban survei "tahu Raja Emas dari mana" pada kunjungan pertama yang mengisi', example: Instagram }
+        last_cancellation:
+          type: object
+          nullable: true
+          description: Transaksi terakhir pelanggan yang tidak jadi, beserta alasannya. Null bila belum pernah. Kode `salah_input` tidak dihitung.
+          properties:
+            visit_id: { type: string, format: uuid }
+            visit_number: { type: string, example: RE/2026/00012 }
+            transaction_type: { type: string, enum: [jual, cek, beli, tukar] }
+            branch: { $ref: '#/components/schemas/BranchRef' }
+            cancel_reason: { type: string, nullable: true, description: 'Alasan dalam satu kalimat (alasan — catatan)' }
+            reason_code:
+              type: string
+              nullable: true
+              description: Null untuk transaksi lama yang ditolak pelanggan tanpa alasan
+              enum: [harga_tidak_cocok, banding_tempat_lain, hasil_tidak_sesuai, stok_tidak_ada, dana_belum_cukup, cara_bayar, pikir_dulu, berubah_pikiran, proses_lama, dokumen_kurang, emas_tidak_memenuhi, salah_input, lainnya, ditolak_head_store, null]
+            reason: { type: string, nullable: true, example: Harga belum cocok }
+            note: { type: string, nullable: true, example: Minta Rp 2.350.000/g }
+            by: { type: string, nullable: true, enum: [customer, staff, head_store, null] }
+            by_name: { type: string, nullable: true, description: Nama petugas / Head Store }
+            at: { type: string, format: date-time, nullable: true }
         stats:
           type: object
           properties:

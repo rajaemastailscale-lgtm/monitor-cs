@@ -4,7 +4,7 @@ Panduan untuk tim CRM yang ingin menarik data pelanggan yang datang ke toko Raja
 
 | | |
 |---|---|
-| **Versi** | 1.4.0 |
+| **Versi** | 1.5.0 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/crm/v1` |
 | **Spesifikasi mesin** | [`/api/crm/v1/openapi.yaml`](https://monitor-cs.rajaemas.cloud/api/crm/v1/openapi.yaml) (OpenAPI 3.0). Bisa diimpor ke Postman, Insomnia, atau generator klien. |
 | **Sifat** | Hanya baca (GET). API ini tidak bisa mengubah data toko. |
@@ -72,7 +72,7 @@ curl -s https://monitor-cs.rajaemas.cloud/api/crm/v1/me \
 {
   "key": { "id": "2f89efd3-…", "name": "CRM — Tim Marketing" },
   "scope": { "branch": null, "all_branches": true },
-  "api_version": "1.4.0",
+  "api_version": "1.5.0",
   "server_time": "2026-11-27T16:58:08.154Z",
   "rate_limit_per_minute": 300
 }
@@ -137,6 +137,7 @@ Lanjutkan dengan `cursor` sampai `has_more` = `false`, lalu simpan lagi `next_up
 |---|---|
 | Profil dan segmentasi pelanggan (frekuensi, nilai, kanal akuisisi, rating) | `/customers` saja. Bagian `stats` sudah berisi ringkasan. |
 | Riwayat transaksi per pelanggan, detail item emas | `/customers` **dan** `/visits`, lalu tautkan lewat `visits[].customer_nik` |
+| Alasan terakhir pelanggan tidak jadi bertransaksi | `/customers` saja. Lihat `last_cancellation`. |
 | Transaksi jadi dan tidak jadi per toko, beserta alasannya | `/visits` saja. Lihat `deal`, `outcome`, dan `cancellation`. |
 | Satu pelanggan (misalnya saat CS CRM membuka profil) | `GET /customers/{nik}?include=visits` |
 
@@ -203,6 +204,19 @@ Contoh: `GET /customers?updated_since=2026-11-01T00:00:00%2B07:00&limit=200`
       "branches_visited": [{ "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" }],
       "last_staff": { "id": "0a9d…", "name": "CS SATU" },
       "acquisition_source": "Instagram",
+      "last_cancellation": {
+        "visit_id": "7b1e…",
+        "visit_number": "RE/2026/00012",
+        "transaction_type": "jual",
+        "branch": { "id": "50ce…", "code": "PST", "name": "RAJA EMAS - PUSAT" },
+        "cancel_reason": "Harga belum cocok",
+        "reason_code": "harga_tidak_cocok",
+        "reason": "Harga belum cocok",
+        "note": null,
+        "by": "customer",
+        "by_name": null,
+        "at": "2026-11-26T08:02:00.000Z"
+      },
       "stats": {
         "visit_count": 2,
         "sold_count": 1,
@@ -386,6 +400,7 @@ Satu kunjungan. `{id}` boleh berupa salah satu:
 | `branches_visited` | Semua cabang yang pernah dikunjungi |
 | `last_staff` | Petugas CS yang terakhir melayani |
 | `acquisition_source` | Jawaban survei "tahu Raja Emas dari mana" yang pertama kali diisi: `Kebetulan lewat`, `Dari keluarga/teman`, `Instagram`, `TikTok`, `Google Maps`, `Lainnya` |
+| `last_cancellation` | Transaksi terakhir yang tidak jadi beserta alasannya (lihat 7.2a), `null` bila belum pernah. Kode `salah_input` tidak dihitung. Tetap terisi meskipun pelanggan kemudian jadi bertransaksi; bandingkan `at` dengan `stats.last_sold_at` |
 | `stats.visit_count` | Semua kunjungan |
 | `stats.sold_count` | Kunjungan yang berakhir jual (nota terbit) |
 | `stats.checked_count` | Cek Emas yang selesai |
@@ -704,6 +719,8 @@ Belum ada di versi 1.0. Bila dibutuhkan, hubungi tim Raja Emas.
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.5.0 | 2026-12-03 | Alasan tidak jadi terakhir per pelanggan: `last_cancellation` di `/customers` dan `/customers/{nik}` |
+| 1.4.0 | 2026-12-03 | Alasan tidak jadi per kunjungan: `deal`, `cancellation`, filter `outcome` dan `reason_code` di `/visits` |
 | 1.3.0 | 2026-12-03 | Cek Emas: `transaction_type` `cek`, `status` `dicek`, `outcome` `checked`, `check_result_url`, `stats.checked_count`, `visit_count_by_type.cek` |
 | 1.2.0 | 2026-12-01 | Beli LM Raja Emas (`purchased_bars`, dokumen `pembelian`), `payment` (`method`, `cash_received`, `paid_by`), `items[].*.purity_source`, `items[].*.water_scale`; `payout` bisa `null` (tunai) |
 | 1.1.0 | 2026-11-28 | Jenis transaksi (`transaction_type`, filter `type`), ulasan Google (`google_review`, `review`), kepemilikan (`ownership`), dokumen bertanda tangan (`documents`), `stats.visit_count_by_type` |

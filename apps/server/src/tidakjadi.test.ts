@@ -156,6 +156,14 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   const riwayat = (await call(cs, 'GET', '/api/transactions')).body;
   assert.equal(riwayat.find((r: any) => r.id === d).batal_kode, 'ditolak_head_store');
 
+  // ---- Riwayat: laporan XRF hanya untuk item yang punya hasil XRF ----
+  const x1 = await one(`INSERT INTO items (tx_id, no, nama, report_code) VALUES ($1, 1, 'Cincin', $2) RETURNING id`, [d, `A${suffix}`]);
+  await q(`INSERT INTO items (tx_id, no, nama, report_code) VALUES ($1, 2, 'Gelang', $2)`, [d, `B${suffix}`]);
+  await q(`INSERT INTO xrf_measurements (counter_id, item_id, phase, au, elements, measured_at, row_hash) VALUES ($1, $2, 'awal', 75, '[]', now(), 'uji')`, [counter.id, x1.id]);
+  const { xrf } = (await call(cs, 'GET', '/api/transactions')).body.find((r: any) => r.id === d);
+  assert.deepEqual(xrf.map((i: any) => [i.no, i.nama]), [[1, 'Cincin']]);
+  assert.equal((await call(null, 'GET', `/api/public${xrf[0].url}`)).body.item.id, x1.id);
+
   // ---- data lama: batal sebelum kolom ini ada, diisi dari audit log saat server mulai ----
   const e = await mulai('jual', 'cek', 'batal');
   await q(`INSERT INTO audit_log (tx_id, actor, action, data) VALUES ($1, 'CS LAMA', 'tx.cancel', '{"alasan":"pelanggan pergi"}')`, [e]);
@@ -196,4 +204,23 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   assert.deepEqual(ids(await visits('&reason_code=harga_tidak_cocok')), [c]);
   assert.equal((await visits('&exclude_demo=true')).length, 6);
   assert.equal((await call(key, 'GET', '/api/crm/v1/visits?outcome=toString')).status, 400);
+
+  // ---- CRM: alasan terakhir per pelanggan ----
+  const NIK = '3201010101010009';
+  await q(`INSERT INTO customers (nik, nama) VALUES ($1, 'PEMBELI UJI') ON CONFLICT DO NOTHING`, [NIK]);
+  const terakhir = async () => {
+    const satu = (await call(key, 'GET', `/api/crm/v1/customers/${NIK}`)).body.data.last_cancellation;
+    assert.deepEqual((await call(key, 'GET', `/api/crm/v1/customers?nik=${NIK}`)).body.data[0].last_cancellation, satu);
+    return satu;
+  };
+  const h = await mulai('jual', 'cek');
+  assert.equal((await call(cs, 'POST', `/api/tx/${h}/cancel`, { alasanKode: 'lainnya', catatan: 'surat tertinggal' })).status, 200);
+  const l = await terakhir();
+  assert.deepEqual([l.visit_id, l.transaction_type, l.reason_code, l.note, l.cancel_reason, l.by, l.branch.id], [h, 'jual', 'lainnya', 'surat tertinggal', 'surat tertinggal', 'staff', branch.id]);
+  assert.ok(l.at);
+  const salah = await mulai('jual', 'cek');
+  assert.equal((await call(cs, 'POST', `/api/tx/${salah}/cancel`, { alasanKode: 'salah_input' })).status, 200);
+  assert.equal((await terakhir()).visit_id, h, 'salah input bukan alasan pelanggan');
+  await q(`UPDATE transactions SET status = 'aktif' WHERE branch_id = $1 AND status = 'batal'`, [branch.id]);
+  assert.equal(await terakhir(), null);
 });

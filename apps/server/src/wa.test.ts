@@ -30,6 +30,7 @@ Object.assign(process.env, {
   WA_TEMPLATE_HASIL_CEK: '',
   WA_TEMPLATE_LANG: 'id',
 });
+const { WA_TEMPLATES, waPesan } = await import('@rajaemas/shared');
 const { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } = await import('./wa.ts');
 const { pool, one, q, applySchema } = await import('./db.ts');
 test.after(async () => {
@@ -53,6 +54,26 @@ test('Dial: permintaan sesuai dokumentasi v1.6', async () => {
     template: { name: 're_hasil_cek', language: 'id', body: { '{{1}}': 'Siti', '{{2}}': 'RE/1' } },
   });
   assert.notEqual((await sendWhatsApp('6281234567890', pesan)).refId, r.refId);
+});
+
+test('Dial: kelima template terkirim dengan variabel lengkap dan bersih', async () => {
+  const item = { no: 1, nama: 'Cincin', reportUrl: '/laporan/x', awal: { berat: 5, batu: 0, xrf: [], air: [] }, validasi: { berat: 5, batu: 0, xrf: [], air: [] } };
+  const tx: any = {
+    no: 'RE/2026/00001', jenis: 'jual', status: 'lunas', hargaMurni: 2_000_000, items: [item], beli: [], notaUrl: '/nota/a', hasilUrl: '/hasil/a',
+    customer: { nama: 'SITI  \n RAHAYU' }, branch: { nama: 'RAJA EMAS -\tPUSAT', googleReviewUrl: 'https://g.page/r/x/review' },
+    bank: { bank: 'BCA', norek: '1234567890', atasNama: 'SITI RAHAYU' },
+  };
+  for (const kind of Object.keys(WA_TEMPLATES) as (keyof typeof WA_TEMPLATES)[]) {
+    const jenis = kind === 'beli_selesai' ? 'beli' : kind === 'hasil_cek' ? 'cek' : 'jual';
+    assert.equal((await sendWhatsApp('6281234567890', waPesan(kind, { ...tx, jenis }, 'https://contoh.id'))).ok, true, kind);
+    const { name, contoh, body } = WA_TEMPLATES[kind];
+    assert.equal(got.body.template.name, name);
+    const nomor = [...new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1])))];
+    assert.deepEqual(nomor, contoh.map((_, i) => i + 1), `${kind}: variabel berurutan`);
+    assert.deepEqual(Object.keys(got.body.template.body), contoh.map((_, i) => `{{${i + 1}}}`), `${kind}: jumlah variabel`);
+    for (const v of Object.values<string>(got.body.template.body)) assert.ok(v && !/[\n\t]| {2,}|undefined|NaN/.test(v), `${kind}: "${v}"`);
+    assert.doesNotMatch(body, /^\{\{|\}\}$/, `${kind}: tidak diawali atau diakhiri variabel`);
+  }
 });
 
 test('Dial: hanya rc 1 yang dianggap diterima', async () => {

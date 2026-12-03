@@ -37,7 +37,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.4.0';
+export const API_VERSION = '1.5.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -393,6 +393,8 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
   const first = sorted[0];
   const last = sorted.at(-1);
   const sumOf = (list: VisitOut[], f: (v: VisitOut) => number | null) => list.reduce((a, v) => a + (f(v) ?? 0), 0);
+  // Latest visit that did not go through, with its reason (wrong entries by staff are not a customer's reason).
+  const batal = sorted.filter((v) => v.deal === false && v.cancellation?.reason_code !== 'salah_input').at(-1);
   const withSurvey = sorted.find((v) => v.survey?.source);
   return {
     nik: c.nik,
@@ -417,6 +419,16 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
     branches_visited: [...new Map(sorted.map((v) => [v.branch.code, v.branch])).values()],
     last_staff: last?.staff ?? null,
     acquisition_source: withSurvey?.survey?.source ?? null,
+    last_cancellation: batal
+      ? {
+          visit_id: batal.id,
+          visit_number: batal.number,
+          transaction_type: batal.transaction_type,
+          branch: batal.branch,
+          cancel_reason: batal.cancel_reason,
+          ...batal.cancellation!,
+        }
+      : null,
     stats: {
       visit_count: sorted.length,
       sold_count: sold.length,

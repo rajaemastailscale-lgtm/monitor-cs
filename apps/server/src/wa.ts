@@ -24,6 +24,12 @@ export const waEnabled = () => dialEnabled() || !!env.waWebhookUrl;
 /** Template name per message (WA_TEMPLATE_<KEY> overrides the default from WA_TEMPLATES). */
 const templateName = (kind: WaKind) => process.env[`WA_TEMPLATE_${kind.toUpperCase()}`]?.trim() || WA_TEMPLATES[kind].name;
 
+/**
+ * Value of a template variable. WhatsApp refuses a message whose variable is empty or holds a line break,
+ * a tab, or more than four spaces in a row (a name or branch typed by staff can).
+ */
+const isiVariabel = (s: string) => s.replace(/\s+/g, ' ').trim() || '-';
+
 /** Exported for tests. */
 export function dialRequest(to: string, c: WaPesan, refId: string) {
   return {
@@ -37,7 +43,7 @@ export function dialRequest(to: string, c: WaPesan, refId: string) {
       template: {
         name: templateName(c.kind),
         language: env.waTemplateLang,
-        body: Object.fromEntries(c.params.map((text, i) => [`{{${i + 1}}}`, text])),
+        body: Object.fromEntries(c.params.map((text, i) => [`{{${i + 1}}}`, isiVariabel(text)])),
       },
     },
   };
