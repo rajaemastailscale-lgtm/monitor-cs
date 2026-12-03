@@ -79,7 +79,7 @@ export default function HeadStore() {
         where={me && <BranchSwitch role={me.staff.role} nama={me.branch.nama} />}
         right={
           <>
-            <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role} />
+            <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role ?? 'headstore'} />
           </>
         }
       />

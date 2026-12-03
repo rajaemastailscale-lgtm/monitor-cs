@@ -103,7 +103,7 @@ export default function Finance() {
         where={<b>Finance pusat</b>}
         right={
           <>
-            <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role} />
+            <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role ?? 'finance'} />
           </>
         }
       />

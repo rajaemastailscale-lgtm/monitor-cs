@@ -1792,3 +1792,7 @@ td .rek-badge { white-space: nowrap; }
 .auto-next { margin: 0 var(--s5) var(--s3); padding: 10px 14px; border-radius: var(--r-md); background: var(--c-success-soft, #e9f8f1); color: var(--c-success, #16764c); font-size: 14px; font-weight: 600; }
 /* Timbangan air dari kamera: angka di layar alat → berat di udara / di air / kadar */
 .air-cam-take { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; font-size: 13px; }
+
+/* Finance & Head Store: no bottom menu, so no room reserved for it */
+body.has-appnav.no-menu .page.page { padding-bottom: calc(var(--s6) + env(safe-area-inset-bottom)); }
+body.has-appnav.no-menu .toast { bottom: calc(var(--s6) + env(safe-area-inset-bottom)); }

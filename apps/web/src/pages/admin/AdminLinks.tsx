@@ -16,6 +16,8 @@ const ITEMS = [
   { to: '/edge', label: 'Edge', icon: 'router', roles: ADMIN },
   { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', roles: ADMIN },
 ];
+/** One-page roles: nothing to switch to, so no menu (the logout button stays). */
+const NO_MENU = ['finance', 'headstore'];
 
 /**
  * Staff/admin navigation: a floating menu at the bottom of the screen (see .appnav in styles.css),
@@ -24,6 +26,7 @@ const ITEMS = [
  */
 export default function AdminLinks({ role }: { role?: string }) {
   const nav = useNavigate();
+  const menu = !NO_MENU.includes(role ?? '');
   // Page layout for screens with this menu hangs on html/body.has-appnav. A class, not
   // body:has(.appnav): the WebView on Huawei tablets (no Google services) and older Android does not
   // support :has(), and every rule using it would be dropped there.
@@ -35,6 +38,10 @@ export default function AdminLinks({ role }: { role?: string }) {
       document.body.classList.remove('has-appnav');
     };
   }, []);
+  useEffect(() => {
+    document.body.classList.toggle('no-menu', !menu);
+    return () => document.body.classList.remove('no-menu');
+  }, [menu]);
   return (
     <>
       <button
@@ -49,7 +56,7 @@ export default function AdminLinks({ role }: { role?: string }) {
       >
         <span className="ms">logout</span>
       </button>
-      {createPortal(
+      {menu && createPortal(
       <nav className="appnav" aria-label="Menu petugas">
         {/* tablet/laptop: the sidebar runs full height, logo on top like an iPad app */}
         <div className="appnav-brand">
