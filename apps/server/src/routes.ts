@@ -73,6 +73,7 @@ import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
+import { catatLayanan } from './antrian.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { STATUS_LATIH, cleanLabel, cocokkanLatih, daftarLatih, labelDariJawaban, simpanLatih, unduhLatih } from './airlatih.ts';
@@ -950,6 +951,7 @@ export async function routes(app: FastifyInstance) {
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: harga.hargaMurni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
+    await catatLayanan('service.started', t.id);
     return { id: t.id };
   });
 
@@ -962,8 +964,10 @@ export async function routes(app: FastifyInstance) {
       if (t?.status === 'aktif') throw bad('Selesaikan atau batalkan transaksi dulu');
     }
     stopWeighing(cid);
-    await q('UPDATE counters SET active_tx_id = NULL WHERE id = $1', [cid]);
+    // Only the click that really frees the counter counts: a double click must not call two customers.
+    const ditutup = c.active_tx_id && (await one('UPDATE counters SET active_tx_id = NULL WHERE id = $1 AND active_tx_id = $2 RETURNING id', [cid, c.active_tx_id]));
     await publishTx(cid);
+    if (ditutup) await catatLayanan('service.finished', c.active_tx_id);
     return { ok: true };
   });
 

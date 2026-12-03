@@ -20,6 +20,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | Fitur | Ringkas | Bagian |
 |---|---|---|
 | E-meterai | Surat Keterangan Kepemilikan dibubuhi e-meterai lewat ezMeterai setelah pelanggan tanda tangan | [5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai) |
+| Mesin antrian | Status layanan per counter dikirim ke mesin antrian saat CS menutup counter | [12](#12-referensi-api) · [panduan](docs/ANTRIAN-API.md) |
 | Cek Emas | Pemeriksaan berat & kadar seperti Jual tanpa harga; hasil dikirim ke WhatsApp | [6b](#6b-alur-cek-emas) |
 | WhatsApp Dial by ACS | Menggantikan api.co.id untuk WhatsApp (KTP, Dukcapil, cek rekening tetap api.co.id) | [5.11](#511-template-whatsapp) |
 | Beli Emas | Jenis emas, gramasi, harga (daftar Google Sheet atau diketik untuk brand lain), nomor seri unik, surat pembelian, serah terima | [6a](#6a-alur-beli-emas) |
@@ -1028,6 +1029,8 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `EZMETERAI_API_KEY`, `EZMETERAI_CLIENT_ID` | – | E-meterai surat kepemilikan ([5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai)). Kosong = surat tanpa e-meterai |
 | `EZMETERAI_WEBHOOK_TOKEN` | – | Webhook token dari ezMeterai; tanpa ini webhook ditolak dan status diperiksa berkala |
 | `EZMETERAI_BASE_URL` | `https://api.ezmeterai.id` | Ganti untuk sandbox |
+| `ANTRIAN_API_KEY` | – | Kunci acak untuk mesin antrian, dipakai di dua arah ([docs/ANTRIAN-API.md](docs/ANTRIAN-API.md)). Kosong = tidak ada yang dicatat atau dikirim |
+| `ANTRIAN_WEBHOOK_URL` | – | Alamat penerima di sistem antrian. Kosong = mesin antrian mengambil sendiri lewat API |
 | `HARGA_API_URL` | – | Harga beli emas (default `https://api-harga.rajaemasindonesia.co.id`; kosong = harga manual) |
 | `HARGA_JUAL_CSV_URL` | – | Google Sheet harga jual LM Raja Emas (CSV terbit). Default sheet resmi; kosong = fitur beli tidak punya harga |
 
@@ -1152,6 +1155,18 @@ spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/op
 | GET | `/api/crm/v1/visits/:id` | UUID atau nomor nota (`RE-2026-00012`) |
 | GET/POST | `/api/admin/api-keys`, `/api/admin/api-keys/:id/revoke` | Kelola kunci (admin) |
 
+**API mesin antrian (untuk tim lain, kunci `ANTRIAN_API_KEY`)**
+
+Saat CS menekan *Tutup & pelanggan berikutnya*, server mengirim `service.finished` ke `ANTRIAN_WEBHOOK_URL`, supaya
+mesin antrian memanggil nomor berikutnya. Tanpa data pelanggan; akun demo tidak mengirim. Panduan lengkap untuk tim
+mesin antrian: **[docs/ANTRIAN-API.md](docs/ANTRIAN-API.md)** · kode: `apps/server/src/antrian.ts`.
+
+| Metode | Path | Keterangan |
+|---|---|---|
+| GET | `/api/antrian/v1/counters` | Counter dan keadaannya (`available` / `serving`); `?branch=KODE` |
+| GET | `/api/antrian/v1/events` | Event setelah `after`, beserta status kirim webhook; `branch`, `limit` |
+| POST | `/api/antrian/v1/test` | Event contoh (`test: true`) untuk satu `counter_id` |
+
 ## 13. Protokol WebSocket
 
 | Endpoint | Klien | Autentikasi |
@@ -1192,6 +1207,7 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `documents` | Surat bertanda tangan: `kepemilikan` (SKK), `persetujuan` (SPT), `pembelian` (SPB) + hash isi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |
 | `meterai` | Antrean & hasil e-meterai per surat kepemilikan (status, external_id, PDF bermeterai) |
+| `antrian_event` | Status layanan untuk mesin antrian dan status kirimnya (dihapus setelah 30 hari) |
 | `audit_log` | Setiap aksi yang memengaruhi uang/berat/kadar, beserta pelaku dan datanya |
 | `idv_checks` | Riwayat setiap panggilan verifikasi Dukcapil (hasil, nomor referensi, alasan tolak) |
 | `customers` | Data pelanggan per NIK: nama, tgl lahir, HP, status & referensi verifikasi, jumlah transaksi |
@@ -1219,7 +1235,7 @@ apps/
   customer-android/ Aplikasi Android tablet pelanggan (Capacitor)
   edge-linux-app/  Aplikasi edge Linux native (Tauri) + paket .deb (layanan edge + Node.js)
 design/figma/      Layar aplikasi dalam SVG untuk Figma
-docs/              Dokumentasi API CRM
+docs/              Dokumentasi API CRM dan API mesin antrian
 packages/
   shared/          Tipe & rumus bersama (harga, karat, format)
 ```

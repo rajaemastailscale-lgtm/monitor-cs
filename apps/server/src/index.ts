@@ -13,6 +13,7 @@ import { startHargaSync } from './harga.ts';
 import { startHargaJualSync } from './hargajual.ts';
 import { startCrmStaffSync } from './crmsource.ts';
 import { startMeterai } from './meterai.ts';
+import { antrianRoutes, startAntrian } from './antrian.ts';
 
 const app = Fastify({ logger: { level: 'info' }, bodyLimit: 2 * 1024 * 1024 });
 
@@ -37,6 +38,8 @@ await startHargaJualSync();
 await startCrmStaffSync();
 // E-meterai queue for signed ownership letters (EZMETERAI_API_KEY).
 startMeterai();
+// Service status for the queue machine (ANTRIAN_API_KEY).
+startAntrian();
 fs.mkdirSync(env.storageDir, { recursive: true });
 
 await app.register(cors, { origin: true });
@@ -67,6 +70,8 @@ await app.register(fastifyStatic, { root: env.storageDir, prefix: '/files/' });
 await app.register(routes);
 // API CRM (read-only, kunci API) — dokumentasi: docs/CRM-API.md
 await app.register(crmRoutes, { prefix: '/api/crm/v1' });
+// API mesin antrian (status layanan per counter) — dokumentasi: docs/ANTRIAN-API.md
+await app.register(antrianRoutes, { prefix: '/api/antrian/v1' });
 
 app.get('/api/health', async () => ({ ok: true }));
 

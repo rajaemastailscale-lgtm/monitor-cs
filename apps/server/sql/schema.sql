@@ -529,3 +529,20 @@ CREATE TABLE IF NOT EXISTS air_latih (
 );
 CREATE INDEX IF NOT EXISTS air_latih_status_idx ON air_latih (status, id DESC);
 CREATE INDEX IF NOT EXISTS air_latih_counter_idx ON air_latih (counter_id, created_at);
+
+-- v31: status layanan untuk mesin antrian (antrian.ts, docs/ANTRIAN-API.md). Tanpa data pelanggan; dihapus setelah 30 hari.
+CREATE TABLE IF NOT EXISTS antrian_event (
+  id bigserial PRIMARY KEY,
+  branch_id uuid NOT NULL,
+  counter_id uuid NOT NULL,
+  payload jsonb NOT NULL,
+  status text NOT NULL,                      -- antre | terkirim | gagal | dilewati (ada yang lebih baru) | tarik (tanpa webhook) | uji
+  percobaan int NOT NULL DEFAULT 0,
+  next_at timestamptz NOT NULL DEFAULT now(),
+  error text,
+  terkirim_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS antrian_event_kirim_idx ON antrian_event (next_at) WHERE status = 'antre';
+CREATE INDEX IF NOT EXISTS antrian_event_counter_idx ON antrian_event (counter_id, id);
+CREATE INDEX IF NOT EXISTS antrian_event_branch_idx ON antrian_event (branch_id, id);

@@ -1,0 +1,246 @@
+// Service status for the queue machine (built by another team). Guide for them: docs/ANTRIAN-API.md.
+//
+// "Finished" = CS pressed "Tutup & pelanggan berikutnya": the counter is free. Not when the transaction is paid,
+// because the customer is still sitting there.
+//
+//  - Push: every event goes to ANTRIAN_WEBHOOK_URL at once. Rows in antrian_event are the outbox, so a restart
+//    or a short outage loses nothing.
+//  - Pull: GET /api/antrian/v1/events and /counters, for a machine in a store that cannot be reached from here.
+//
+// No customer data in any of it. Demo accounts never send anything: training must not move a real queue.
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import crypto from 'node:crypto';
+import { JENIS_TX_LABEL } from '@rajaemas/shared';
+import { one, q } from './db.ts';
+import { env } from './env.ts';
+
+export type EventLayanan = 'service.started' | 'service.finished';
+
+/** Older than this, calling the next customer would do more harm than good. */
+const BERLAKU = '15 minutes';
+const SIMPAN = '30 days';
+const TIMEOUT_MS = 8000;
+
+export const antrianEnabled = () => !!env.antrianKey;
+const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+
+function hasil(status: string) {
+  if (status === 'batal') return 'cancelled';
+  return status === 'lunas' || status === 'dicek' ? 'completed' : 'awaiting_payment';
+}
+
+const layanan = (t: any, selesai: Date | null) => ({
+  id: t.id,
+  no: t.no,
+  type: t.jenis,
+  type_label: (JENIS_TX_LABEL as Record<string, string>)[t.jenis] ?? t.jenis,
+  started_at: iso(t.created_at),
+  finished_at: iso(selesai),
+  result: selesai ? hasil(t.status) : null,
+});
+
+const isi = (event: EventLayanan, c: any, service: ReturnType<typeof layanan>, at: Date, test = false) => ({
+  event,
+  occurred_at: iso(at),
+  test,
+  branch: { id: c.branch_id, code: c.branch_kode, name: c.branch_nama },
+  counter: { id: c.id, name: c.nama, status: event === 'service.finished' ? 'available' : 'serving' },
+  service,
+});
+
+const COUNTER = `SELECT c.id, c.nama, c.branch_id, c.active_tx_id, b.kode AS branch_kode, b.nama AS branch_nama
+                   FROM counters c JOIN branches b ON b.id = c.branch_id`;
+
+/** Records the event and sends it in the background. Never makes the counter itself fail. */
+export async function catatLayanan(event: EventLayanan, txId: string) {
+  if (!antrianEnabled()) return;
+  try {
+    const t = await one('SELECT id, no, jenis, status, demo, created_at, counter_id FROM transactions WHERE id = $1', [txId]);
+    if (!t || t.demo) return;
+    const c = await one(`${COUNTER} WHERE c.id = $1`, [t.counter_id]);
+    if (!c) return;
+    const now = new Date();
+    await q('INSERT INTO antrian_event (branch_id, counter_id, payload, status) VALUES ($1,$2,$3,$4)', [
+      c.branch_id,
+      c.id,
+      JSON.stringify(isi(event, c, layanan(t, event === 'service.finished' ? now : null), now)),
+      env.antrianUrl ? 'antre' : 'tarik',
+    ]);
+    void kirimAntrian();
+  } catch (e: any) {
+    console.warn('[antrian]', e.message);
+  }
+}
+
+// ---------- Push ----------
+async function post(id: string | number, payload: object): Promise<{ status: number | null; error: string | null }> {
+  try {
+    const r = await fetch(env.antrianUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${env.antrianKey}`, 'x-event-id': String(id) },
+      body: JSON.stringify({ id: Number(id), ...payload }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    await r.body?.cancel().catch(() => {});
+    return { status: r.status, error: r.ok ? null : `HTTP ${r.status}` };
+  } catch (e: any) {
+    return { status: null, error: e.name === 'TimeoutError' ? `Tidak menjawab dalam ${TIMEOUT_MS / 1000} detik` : String(e.cause?.code ?? e.message) };
+  }
+}
+
+let jalan: Promise<void> | null = null;
+let lagi = false;
+/** Sends everything that is due. One run at a time, so events of one counter never overtake each other. */
+export function kirimAntrian(): Promise<void> {
+  if (!antrianEnabled() || !env.antrianUrl) return Promise.resolve();
+  lagi = true;
+  jalan ??= (async () => {
+    try {
+      while (lagi) {
+        lagi = false;
+        while (await satuPutaran());
+      }
+    } catch (e: any) {
+      console.warn('[antrian]', e.message);
+    } finally {
+      jalan = null;
+    }
+  })();
+  return jalan;
+}
+
+async function satuPutaran(): Promise<boolean> {
+  // A newer event of the same counter replaces one that could not be delivered: only the latest state counts.
+  await q(
+    `UPDATE antrian_event e SET status = 'dilewati' WHERE status = 'antre' AND percobaan > 0
+        AND EXISTS (SELECT 1 FROM antrian_event n WHERE n.counter_id = e.counter_id AND n.id > e.id AND n.status <> 'uji')`,
+  );
+  await q(`UPDATE antrian_event SET status = 'gagal' WHERE status = 'antre' AND created_at < now() - $1::interval`, [BERLAKU]);
+  // Oldest waiting event of each counter. Claimed for 30 seconds: longer than one request can take.
+  const rows = await q(
+    `UPDATE antrian_event SET percobaan = percobaan + 1, next_at = now() + interval '30 seconds'
+      WHERE id IN (SELECT e.id FROM antrian_event e
+                    WHERE e.status = 'antre' AND e.next_at <= now()
+                      AND NOT EXISTS (SELECT 1 FROM antrian_event o WHERE o.counter_id = e.counter_id AND o.id < e.id AND o.status = 'antre')
+                    ORDER BY e.id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *`,
+  );
+  await Promise.all(
+    rows.map(async (e) => {
+      const r = await post(e.id, e.payload);
+      if (!r.error) return q(`UPDATE antrian_event SET status = 'terkirim', terkirim_at = now(), error = NULL WHERE id = $1`, [e.id]);
+      // 5, 10, 20, 40 seconds, then every minute until it is too old to be useful.
+      const detik = Math.min(60, 5 * 2 ** Math.min(e.percobaan - 1, 4));
+      console.warn(`[antrian] event ${e.id}: ${r.error}`);
+      return q('UPDATE antrian_event SET error = $2, next_at = now() + make_interval(secs => $3) WHERE id = $1', [e.id, r.error, detik]);
+    }),
+  );
+  return rows.length > 0;
+}
+
+export function startAntrian() {
+  if (!antrianEnabled()) {
+    if (env.antrianUrl) console.warn('[antrian] ANTRIAN_WEBHOOK_URL terisi tetapi ANTRIAN_API_KEY kosong: status layanan tidak dikirim');
+    return;
+  }
+  const bersih = () => void q('DELETE FROM antrian_event WHERE created_at < now() - $1::interval', [SIMPAN]).catch(() => {});
+  void kirimAntrian();
+  bersih();
+  setInterval(() => void kirimAntrian(), 5000).unref();
+  setInterval(bersih, 6 * 3600_000).unref();
+}
+
+// ---------- Pull ----------
+class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+const sha = (s: string) => crypto.createHash('sha256').update(s).digest();
+
+export async function antrianRoutes(app: FastifyInstance) {
+  app.setErrorHandler((err: any, _req, reply) => {
+    const status = err instanceof ApiError ? err.status : (err.statusCode ?? 500);
+    if (status >= 500) app.log.error(err);
+    const code = err instanceof ApiError ? err.code : status >= 500 ? 'server_error' : 'bad_request';
+    reply.status(status).send({ error: { code, message: status >= 500 ? 'Terjadi kesalahan server' : err.message } });
+  });
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (!antrianEnabled()) throw new ApiError(503, 'not_configured', 'API antrian belum diaktifkan di server (ANTRIAN_API_KEY)');
+    const key = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] ?? '';
+    if (!crypto.timingSafeEqual(sha(key), sha(env.antrianKey))) throw new ApiError(401, 'unauthorized', 'Kunci API salah atau tidak dikirim');
+  });
+
+  const cabang = async (req: FastifyRequest) => {
+    const kode = (req.query as { branch?: unknown }).branch;
+    if (kode == null || kode === '') return null;
+    const b = await one('SELECT id FROM branches WHERE lower(kode) = lower($1)', [String(kode)]);
+    if (!b) throw new ApiError(404, 'branch_not_found', `Cabang "${kode}" tidak ada`);
+    return b.id as string;
+  };
+
+  app.get('/counters', async (req) => {
+    const rows = await q(
+      `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at FROM (${COUNTER}) c
+         LEFT JOIN transactions t ON t.id = c.active_tx_id AND NOT t.demo
+        WHERE ($1::uuid IS NULL OR c.branch_id = $1) ORDER BY c.branch_kode, c.nama`,
+      [await cabang(req)],
+    );
+    return {
+      server_time: iso(new Date()),
+      data: rows.map((c) => ({
+        id: c.id,
+        name: c.nama,
+        branch: { id: c.branch_id, code: c.branch_kode, name: c.branch_nama },
+        status: c.tx_id ? 'serving' : 'available',
+        service: c.tx_id ? layanan({ ...c, id: c.tx_id }, null) : null,
+      })),
+    };
+  });
+
+  app.get('/events', async (req) => {
+    const f = req.query as { after?: string; limit?: string };
+    const branch = await cabang(req);
+    if (f.after != null && !/^\d{1,15}$/.test(f.after)) throw new ApiError(400, 'bad_request', 'after harus angka (id event terakhir)');
+    const limit = Math.min(200, Math.max(1, Number(f.limit) || 50));
+    // Half a second old: ids are handed out before commit, so a lower id could still be on its way.
+    const siap = `($1::uuid IS NULL OR branch_id = $1) AND created_at < now() - interval '500 milliseconds'`;
+    const rows = f.after == null ? [] : await q(`SELECT * FROM antrian_event WHERE ${siap} AND id > $2 ORDER BY id LIMIT $3`, [branch, f.after, limit + 1]);
+    const more = rows.length > limit;
+    const data = rows.slice(0, limit);
+    // Without "after": no history, only where to start from.
+    const last = f.after == null ? Number((await one(`SELECT max(id) AS id FROM antrian_event WHERE ${siap}`, [branch]))?.id ?? 0) : Number(data.at(-1)?.id ?? f.after);
+    return {
+      data: data.map((e) => ({
+        id: Number(e.id),
+        ...e.payload,
+        delivery: { status: STATUS_KIRIM[e.status] ?? e.status, attempts: e.percobaan, error: e.error, delivered_at: iso(e.terkirim_at) },
+      })),
+      last_id: last,
+      has_more: more,
+    };
+  });
+
+  // For the queue team: a sample event for one counter, through the webhook and in /events.
+  app.post('/test', async (req) => {
+    const b = (req.body ?? {}) as { counter_id?: unknown; event?: unknown };
+    const event = (b.event ?? 'service.finished') as EventLayanan;
+    if (event !== 'service.finished' && event !== 'service.started') throw new ApiError(400, 'bad_request', 'event harus service.started atau service.finished');
+    const id = String(b.counter_id ?? '');
+    const c = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await one(`${COUNTER} WHERE c.id = $1`, [id]) : null;
+    if (!c) throw new ApiError(404, 'counter_not_found', 'counter_id tidak ada; ambil dari GET /counters');
+    const now = new Date();
+    const contoh = { id: '00000000-0000-0000-0000-000000000000', no: 'UJI', jenis: 'jual', status: 'lunas', created_at: new Date(now.getTime() - 600_000) };
+    const payload = isi(event, c, layanan(contoh, event === 'service.finished' ? now : null), now, true);
+    const row = await one(`INSERT INTO antrian_event (branch_id, counter_id, payload, status) VALUES ($1,$2,$3,'uji') RETURNING id`, [c.branch_id, c.id, JSON.stringify(payload)]);
+    const r = env.antrianUrl ? await post(row.id, payload) : null;
+    if (r) await q('UPDATE antrian_event SET percobaan = 1, error = $2, terkirim_at = CASE WHEN $2::text IS NULL THEN now() END WHERE id = $1', [row.id, r.error]);
+    return {
+      sent: { id: Number(row.id), ...payload },
+      webhook: r ? { configured: true, delivered: !r.error, http_status: r.status, error: r.error } : { configured: false, delivered: false, http_status: null, error: 'Alamat webhook belum diatur' },
+    };
+  });
+}
+
+const STATUS_KIRIM: Record<string, string> = { antre: 'pending', terkirim: 'delivered', gagal: 'failed', dilewati: 'superseded', tarik: 'pull_only', uji: 'test' };
