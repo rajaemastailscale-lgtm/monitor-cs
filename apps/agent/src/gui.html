@@ -86,6 +86,12 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
       <div class="muted" id="airNote"></div>
       <details><summary class="muted" style="cursor:pointer">Uji timbangan air: data mentah dari kabel</summary><div class="raw" id="airRaw">(belum ada data)</div></details>
     </div>
+    <div class="panel" id="airLcdPanel" hidden>
+      <h3>Timbangan air (layar dibaca kamera)</h3>
+      <div class="muted" id="airLcdState"></div>
+      <div class="weight" id="airLcdValue">–</div>
+      <div class="muted" id="airLcdNote"></div>
+    </div>
     <div class="panel" id="lcdPanel" hidden>
       <h3>Timbangan (layar dibaca kamera)</h3>
       <div class="muted" id="lcdState"></div>
@@ -173,6 +179,7 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
           <select id="airMode">
             <option value="off">Tidak dipakai (CS isi manual di konsol)</option>
             <option value="rs232">Kabel data RS232 (USB-serial)</option>
+            <option value="kamera">Kamera timbangan air (layar dibaca di edge)</option>
           </select>
           <select id="airPort"></select>
         </div>
@@ -181,6 +188,7 @@ textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospac
           <div><label for="airBaud">Kecepatan (baud)</label><select id="airBaud"></select></div>
           <div><label for="airParity">Paritas</label><select id="airParity"><option value="none">Tidak ada (8N1)</option><option value="even">Genap (even)</option><option value="odd">Ganjil (odd)</option></select></div>
         </div>
+        <div class="muted" id="airCamHint" style="margin-top:6px" hidden>Pilih juga kamera <b>Timbangan air</b> di atas dan arahkan ke layar angka alat. Angka yang terbaca tampil di konsol; CS memilih apakah itu berat di udara, berat di air, atau kadar %. Area layar bisa diatur dari Console bila pencarian otomatis keliru.</div>
         <div class="muted" id="airHint" style="margin-top:6px">Pakai adaptor USB-serial kedua (terpisah dari timbangan digital). Port otomatis = adaptor kedua yang terdeteksi. Hasil tiap pengukuran dikirim ke konsol; data mentah tampil di layar utama → Uji timbangan air.</div>
 
         <label for="xrfMode">Alat XRF TrueX</label>
@@ -301,6 +309,16 @@ function render() {
         (L.beratAir != null ? ' · air ' + L.beratAir + ' g' : '');
     $('airRaw').textContent = (ai.lines || []).join('\n') || '(belum ada data)';
   }
+  const al = s.airLcd;
+  $('airLcdPanel').hidden = !s.paired || !al;
+  if (al) {
+    $('airLcdState').textContent = !al.roi
+      ? 'Mencari angka di layar timbangan air (otomatis)…'
+      : 'Dibaca di perangkat ini, tanpa AI · area ' + (al.roiSource === 'console' ? 'dari Console' : 'ditemukan otomatis') + (al.ms ? ` · ${al.ms} ms per gambar` : '');
+    const freshA = al.secAgo != null && al.secAgo < 5;
+    $('airLcdValue').textContent = freshA && al.value != null ? al.value.toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '–';
+    $('airLcdNote').textContent = !al.roi ? 'Arahkan kamera timbangan air ke layar angka alat.' : !freshA ? 'Kamera timbangan air menyala saat ada transaksi / uji kamera' : al.note || (al.stable ? '● Stabil' : '● Bergerak…');
+  }
   const lc = s.lcd;
   $('lcdPanel').hidden = !s.paired || !lc;
   if (lc) {
@@ -407,7 +425,7 @@ function fillForm() {
   $('airAlat').value = air.alat || 'auto';
   $('airBaud').innerHTML = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => `<option value="${b}" ${b === Number(air.baud) ? 'selected' : ''}>${b}</option>`).join('');
   $('airParity').value = air.parity || 'none';
-  const airVis = () => { const on = $('airMode').value === 'rs232'; $('airPort').hidden = !on; $('airOpts').hidden = !on; $('airHint').hidden = !on; };
+  const airVis = () => { const on = $('airMode').value === 'rs232'; $('airPort').hidden = !on; $('airOpts').hidden = !on; $('airHint').hidden = !on; $('airCamHint').hidden = $('airMode').value !== 'kamera'; };
   $('airMode').onchange = airVis;
   airVis();
   $('xrfMode').value = c.xrf.mode;

@@ -21,7 +21,7 @@ import { BAUDS, DEFAULT_SCALE, ScaleReader, listSerialPorts } from './scale.js';
 import { AIR_DEVICES, AirScaleReader, DEFAULT_AIR_SCALE } from './airscale.js';
 import { LcdReader } from './lcdreader.js';
 
-const VERSION = '1.5.7';
+const VERSION = '1.5.8';
 // cameras: tray, scale, XRF device, water scale (density meter)
 const ROLES = ['baki', 'timbangan', 'xrf', 'air'];
 const argi = process.argv.indexOf('--config');
@@ -86,7 +86,8 @@ function configFromLink(link, old) {
 /** Timbangan air (density meter) RS232: same serial settings + which device. */
 function cleanAirScale(b, old) {
   const c = cleanScale(b, old);
-  return { ...c, alat: b?.alat in AIR_DEVICES ? b.alat : (old?.alat ?? 'auto') };
+  // 'kamera': the device's display is read from the water-scale camera ("air") on this edge
+  return { ...c, mode: b?.mode === 'kamera' ? 'kamera' : c.mode, alat: b?.alat in AIR_DEVICES ? b.alat : (old?.alat ?? 'auto') };
 }
 
 /** Timbangan RS232 settings from a form / the website panel. */
@@ -213,6 +214,8 @@ const latest = {}; // role → { buf, at } — the newest frame, for the app's p
 // LCD_FPS; the frames still go to the server at the configured rate (bandwidth stays the same).
 const LCD_FPS = 4;
 const readLcdOnEdge = paired && !!cfg.cameras?.timbangan && cfg.scale?.mode !== 'rs232';
+// Water scale without RS232: its display is read from the water-scale camera the same way.
+const readAirLcdOnEdge = paired && !!cfg.cameras?.air && cfg.airScale?.mode === 'kamera';
 const sendEveryMs = 1000 / Math.min(5, Math.max(0.2, Number(cfg.fps) || 1)) - 40;
 
 function onFrame(role, buf) {
@@ -220,6 +223,7 @@ function onFrame(role, buf) {
   // Only to the server while serving a customer or testing; a local preview never leaves this box.
   if (!(active || testing())) return;
   if (role === 'timbangan' && readLcdOnEdge) setImmediate(() => lcd.frame(buf));
+  if (role === 'air' && readAirLcdOnEdge) setImmediate(() => airLcd.frame(buf));
   if (lastSent[role] && Date.now() - lastSent[role] < sendEveryMs) return;
   // Drop frames instead of queueing when the branch uplink is slow.
   if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 2_000_000) {
@@ -241,7 +245,10 @@ const cameras = paired
       .map(
         ([role, url]) =>
           new Camera(role, url, {
-            fps: role === 'timbangan' && cfg.scale?.mode !== 'rs232' ? Math.max(cfg.fps ?? 1, LCD_FPS) : (cfg.fps ?? 1),
+            fps:
+              (role === 'timbangan' && cfg.scale?.mode !== 'rs232') || (role === 'air' && readAirLcdOnEdge)
+                ? Math.max(cfg.fps ?? 1, LCD_FPS)
+                : (cfg.fps ?? 1),
             width: cfg.width ?? 960,
             log,
             onFrame: (b) => onFrame(role, b),
@@ -305,7 +312,10 @@ function connect() {
       log.info(assign.counter ? `Counter: ${assign.counter.nama} · ${assign.counter.branch}${assign.account ? ` (akun ${assign.account.nama})` : ''}` : `Menunggu: ${assign.reason}`);
     } else if (msg.type === 'active') setActive(!!msg.on);
     // LCD area of the scale camera, set in the console (sent on connect and whenever it changes)
-    else if (msg.type === 'scale_roi') {
+    else if (msg.type === 'air_roi') {
+      airLcd.setRoi(msg.roi);
+      if (readAirLcdOnEdge) log.info(msg.roi ? 'Area layar timbangan air dari Console dipakai' : 'Area layar timbangan air dicari otomatis');
+    } else if (msg.type === 'scale_roi') {
       lcd.setRoi(msg.roi);
       if (readLcdOnEdge) log.info(msg.roi ? 'Area layar timbangan dari Console dipakai' : 'Area layar timbangan dicari otomatis di gambar kamera');
     }
@@ -357,6 +367,22 @@ function sendScale(r) {
 const scale = new ScaleReader(cfg.scale, { log, onReading: (r) => sendScale({ ...r, source: 'rs232' }) });
 // …or the scale LCD read from the camera on this edge
 const lcd = new LcdReader({ decimals: cfg.scaleDecimals != null ? Number(cfg.scaleDecimals) : null, log, onReading: (r) => sendScale(r) });
+
+// …or the water scale's display read from its camera: every reading goes to the console, where CS
+// takes the number shown as the weight in air, the weight in water, or the device's Au %.
+let lastAirSent = { key: '', at: 0 };
+const airLcd = new LcdReader({
+  decimals: null,
+  log,
+  onReading: (r) => {
+    const key = `${r.value}|${r.stable}`;
+    const now = Date.now();
+    if (key === lastAirSent.key && now - lastAirSent.at < 1000) return;
+    if (now - lastAirSent.at < 200) return;
+    lastAirSent = { key, at: now };
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'air_cam', reading: { value: r.value, stable: !!r.stable, note: r.note ?? null } }));
+  },
+});
 
 // Timbangan air (Alfa Mirage / Matsuhaku TWS-153): each finished measurement goes to the server.
 const airScale = new AirScaleReader(cfg.airScale, {
@@ -491,6 +517,17 @@ function statusJson() {
         }
       : null,
     airScale: airScale.status,
+    airLcd: readAirLcdOnEdge
+      ? {
+          roi: !!airLcd.roi,
+          roiSource: airLcd.roiSource,
+          value: airLcd.last?.value ?? null,
+          stable: !!airLcd.last?.stable,
+          note: airLcd.last?.value == null ? (airLcd.last?.note ?? null) : null,
+          ms: airLcd.ms || null,
+          secAgo: airLcd.last ? Math.round((Date.now() - airLcd.last.at) / 1000) : null,
+        }
+      : null,
     host: os.hostname(),
     version: VERSION,
   };
@@ -638,6 +675,7 @@ if (statusPort) {
 if (paired) {
   log.info(`Raja Emas Edge ${VERSION} · kamera: ${cameras.map((c) => c.role).join(', ') || '(tidak ada)'} · ffmpeg: ${ffmpegPath}`);
   log.info(`Alat XRF: ${xrf.xrf.mode} · timbangan: ${scale.cfg.mode === 'rs232' ? `RS232 ${scale.cfg.port} ${scale.cfg.baud} bps` : readLcdOnEdge ? `layar dibaca di edge (${LCD_FPS} fps)` : 'kamera (server)'}`);
+  if (readAirLcdOnEdge) log.info(`Timbangan air: layar dibaca dari kamera di edge (${LCD_FPS} fps)`);
   connect();
   xrf.start();
   scale.start();

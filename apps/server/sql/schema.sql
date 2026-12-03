@@ -462,3 +462,6 @@ UPDATE transactions SET step = 'selesai' WHERE jenis <> 'beli' AND status = 'lun
 -- v24: alamat pelanggan (dari OCR KTP/SIM atau diketik CS), disimpan di transaksi (customer.alamat) dan
 -- sebagai alamat terakhir pelanggan untuk kunjungan berikutnya.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS alamat text;
+
+-- v25: timbangan air dibaca dari kamera ("air") di edge: area layar alat yang diatur di Console.
+ALTER TABLE counters ADD COLUMN IF NOT EXISTS air_roi jsonb;

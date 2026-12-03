@@ -49,7 +49,7 @@ interface Me {
   staff: { id: string; nama: string; role: string; demo?: boolean };
   branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null; hargaTabel: PriceTable | null };
   harga: { sumber: 'api' | 'manual'; diperbarui: string | null; error: string | null };
-  counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null }[];
+  counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null; airRoi?: ScaleRoi | null }[];
   scaleOcr: boolean;
   waGateway: boolean;
   idv: boolean;
@@ -201,7 +201,7 @@ export default function Console() {
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} demo={!!me.staff.demo} />
+          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} airRoi={counter?.airRoi ?? null} demo={!!me.staff.demo} />
         ) : (
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
@@ -824,6 +824,7 @@ function ActiveTx({
   run,
   scaleOcr,
   scaleRoi,
+  airRoi,
   demo,
 }: {
   demo?: boolean;
@@ -833,6 +834,7 @@ function ActiveTx({
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   scaleOcr: boolean;
   scaleRoi: ScaleRoi | null;
+  airRoi: ScaleRoi | null;
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
@@ -1062,6 +1064,7 @@ function ActiveTx({
             </header>
             <div className="body">
               <AirScalePanel item={item} phase={phase} live={live} run={run} />
+              {!!live.airCam && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
             </div>
           </div>
 
@@ -1982,7 +1985,9 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
  * scale, so the display is small and slanted in the full frame; the server crops this area,
  * enlarges it and stretches the contrast before reading. Drag a box around the digits.
  */
-function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; frame?: string; initial: ScaleRoi | null }) {
+function ScaleRoiEditor({ counterId, frame, initial, kind = 'scale' }: { counterId: string; frame?: string; initial: ScaleRoi | null; kind?: 'scale' | 'air' }) {
+  const base = `/api/counters/${counterId}/${kind === 'air' ? 'air-roi' : 'scale-roi'}`;
+  const alat = kind === 'air' ? 'timbangan air' : 'timbangan';
   const [open, setOpen] = useState(false);
   const [roi, setRoi] = useState<ScaleRoi | null>(initial);
   const [draft, setDraft] = useState<ScaleRoi | null>(null);
@@ -1995,13 +2000,13 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
     return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
   };
   const loadPreview = async () => {
-    const res = await fetch(`/api/counters/${counterId}/scale-roi/preview`, { headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(`${base}/preview`, { headers: { authorization: `Bearer ${getToken()}` } });
     if (!res.ok) return setMsg((await res.json().catch(() => ({}))).error ?? 'Pratinjau gagal');
     setPreview(URL.createObjectURL(await res.blob()));
   };
   const save = async (next: ScaleRoi | null) => {
     try {
-      await api(`/api/counters/${counterId}/scale-roi`, { body: { roi: next } });
+      await api(base, { body: { roi: next } });
       setRoi(next);
       setDraft(null);
       setMsg(next ? 'Area layar disimpan — pembacaan berikutnya memakai area ini.' : 'Area dihapus — frame utuh yang dibaca.');
@@ -2022,19 +2027,19 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
           if (!open && roi) loadPreview();
         }}
       >
-        {open ? 'Tutup pengaturan area' : roi ? '▣ Area layar timbangan: diatur manual' : '▣ Atur area layar (opsional — edge mencari otomatis)'}
+        {open ? 'Tutup pengaturan area' : roi ? `▣ Area layar ${alat}: diatur manual` : `▣ Atur area layar ${alat} (opsional — edge mencari otomatis)`}
       </button>
       {open && (
         <div style={{ marginTop: 8 }}>
           {!frame ? (
             <p className="muted" style={{ fontSize: 13 }}>
-              Kamera timbangan belum mengirim gambar. Nyalakan pratinjau kamera atau mulai menimbang dulu.
+              Kamera {alat} belum mengirim gambar. Nyalakan pratinjau kamera atau mulai menimbang dulu.
             </p>
           ) : (
             <>
               <p className="muted" style={{ fontSize: 13, margin: '0 0 6px' }}>
                 Tidak wajib: edge Linux 1.5+ menemukan angka timbangan sendiri, juga bila layar terlihat miring atau menyamping. Atur di
-                sini hanya bila pencarian otomatis keliru — seret kotak mengelilingi <b>angka berat</b> (sisakan sedikit ruang, jangan
+                sini hanya bila pencarian otomatis keliru — seret kotak mengelilingi <b>angka di layar {alat}</b> (sisakan sedikit ruang, jangan
                 sampai angka terpotong). Area yang diatur di sini selalu didahulukan.
               </p>
               <div
@@ -2055,7 +2060,7 @@ function ScaleRoiEditor({ counterId, frame, initial }: { counterId: string; fram
                   start.current = null;
                 }}
               >
-                <img src={frame} alt="Kamera timbangan" style={{ width: '100%', display: 'block', borderRadius: 8 }} draggable={false} />
+                <img src={frame} alt={`Kamera ${alat}`} style={{ width: '100%', display: 'block', borderRadius: 8 }} draggable={false} />
                 {shown && shown.w > 0 && (
                   <div
                     style={{

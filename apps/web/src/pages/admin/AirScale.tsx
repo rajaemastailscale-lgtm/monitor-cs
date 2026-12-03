@@ -1,6 +1,8 @@
 // Timbangan air (Alfa Mirage / Matsuhaku TWS-153) in the CS console: the device's last measurement
 // arrives over RS232 through the edge; CS fixes it for the selected item, or types it when the cable
 // sends nothing (weight in air + in water, density, or the Au % on the device's display).
+// Without a cable the edge can read the device's display from the water-scale camera: the number
+// shown goes into the form with one tap (as weight in air, weight in water or Au %), CS records it.
 import { useState } from 'react';
 import { densitasDariBerat, gram, kadar, kadarAcuan, kadarDariDensitas, karat, labelAcuan, persen, type Item, type Phase } from '@rajaemas/shared';
 import { api, fmtTime, type CounterLive } from '../../api';
@@ -13,8 +15,17 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
   const airs = item[phase].airs ?? [];
   const chosen = item[phase].acuan;
   const d = live.airLive;
+  const cam = live.airCam;
+  const camFresh = !!cam && cam.value != null && Date.now() - new Date(cam.at).getTime() < 10_000;
   const [manual, setManual] = useState(false);
   const [f, setF] = useState({ udara: '', air: '', densitas: '', kadar: '' });
+  const [dariKamera, setDariKamera] = useState(false);
+  const ambil = (field: 'udara' | 'air' | 'kadar') => {
+    if (!cam || cam.value == null) return;
+    setF((x) => ({ ...x, [field]: String(cam.value).replace('.', ','), ...(field === 'kadar' ? {} : { kadar: '', densitas: '' }) }));
+    setDariKamera(true);
+    setManual(true);
+  };
   const rho = num(f.densitas) ?? densitasDariBerat(num(f.udara), num(f.air));
   const preview = num(f.kadar) ?? kadarDariDensitas(rho);
   const post = (body: object, ok: string) => run(() => api(`/api/items/${item.id}/air`, { body: { phase, ...body } }), ok);
@@ -49,10 +60,17 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
         </div>
         )}
         <div className="overlay">
-          <div className="badge">
-            <small>{d ? (d.kadar != null ? '● KADAR ALAT' : '● DENSITAS') : 'TIMBANGAN AIR'}</small>
-            <b>{d ? (d.kadar != null ? persen(d.kadar) : d.densitas != null ? `${d.densitas.toLocaleString('id-ID')} g/cm³` : '–') : '–'}</b>
-          </div>
+          {cam ? (
+            <div className="badge">
+              <small>{camFresh ? (cam.stable ? '● STABIL · KAMERA' : '● BERGERAK · KAMERA') : 'LAYAR ALAT'}</small>
+              <b>{camFresh ? cam.value!.toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '–'}</b>
+            </div>
+          ) : (
+            <div className="badge">
+              <small>{d ? (d.kadar != null ? '● KADAR ALAT' : '● DENSITAS') : 'TIMBANGAN AIR'}</small>
+              <b>{d ? (d.kadar != null ? persen(d.kadar) : d.densitas != null ? `${d.densitas.toLocaleString('id-ID')} g/cm³` : '–') : '–'}</b>
+            </div>
+          )}
         </div>
       </div>
       {live.frames.air && d && (
@@ -61,6 +79,23 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
           {d.densitas != null && ` · densitas ${d.densitas.toLocaleString('id-ID')} g/cm³`}
           {d.beratUdara != null && ` · udara ${gram(d.beratUdara)}`}
           {d.beratAir != null && ` · air ${gram(d.beratAir)}`}
+        </div>
+      )}
+      {cam && (
+        <div className="air-cam-take">
+          <span className="muted">Angka di layar alat dipakai sebagai:</span>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <button className="btn ghost sm" disabled={!camFresh} onClick={() => ambil('udara')}>
+              Berat di udara
+            </button>
+            <button className="btn ghost sm" disabled={!camFresh} onClick={() => ambil('air')}>
+              Berat di air
+            </button>
+            <button className="btn ghost sm" disabled={!camFresh} onClick={() => ambil('kadar')}>
+              Kadar Au %
+            </button>
+          </div>
+          {cam.note && !camFresh && <span className="muted" style={{ fontSize: 12 }}>{cam.note}</span>}
         </div>
       )}
       {d && airs.some((x) => x.deviceAt === d.at) && (
@@ -80,7 +115,7 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
           {chosen?.sumber === 'air' && chosen.id === a.id && <span className="pill live">dipakai untuk harga</span>}
           <div className="muted" style={{ fontSize: 12, width: '100%' }}>
             {a.densitas != null && `densitas ${a.densitas.toLocaleString('id-ID')} g/cm³ · `}
-            {a.kadarDari === 'alat' ? 'kadar dari alat' : 'dihitung dari densitas'} · {a.sumber === 'manual' ? 'input manual' : 'RS232'} · {fmtTime(a.at)}
+            {a.kadarDari === 'alat' ? 'kadar dari alat' : 'dihitung dari densitas'} · {a.sumber === 'manual' ? 'input manual' : a.sumber === 'kamera' ? 'dibaca kamera' : 'RS232'} · {fmtTime(a.at)}
           </div>
           <button className="btn ghost sm" onClick={() => confirm(`Batalkan hasil timbangan air #${i + 1}?`) && post({ hapus: a.id }, 'Hasil timbangan air dibatalkan')}>
             Batalkan
@@ -120,7 +155,12 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
             className="btn sm"
             disabled={preview == null}
             onClick={() =>
-              post({ from: 'manual', beratUdara: num(f.udara), beratAir: num(f.air), densitas: num(f.densitas), kadar: num(f.kadar) }, 'Timbangan air dicatat')
+              (post(
+                { from: dariKamera ? 'kamera' : 'manual', beratUdara: num(f.udara), beratAir: num(f.air), densitas: num(f.densitas), kadar: num(f.kadar) },
+                'Timbangan air dicatat',
+              ),
+              setF({ udara: '', air: '', densitas: '', kadar: '' }),
+              setDariKamera(false))
             }
           >
             Catat pengukuran #{airs.length + 1}

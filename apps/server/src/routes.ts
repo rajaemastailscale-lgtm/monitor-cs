@@ -55,7 +55,7 @@ import {
 import { loadTx, loadTxMany } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
@@ -359,7 +359,7 @@ export async function routes(app: FastifyInstance) {
     const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [
       s.branchId,
     ]);
-    const counters = await q('SELECT id, nama, display_token, active_tx_id, scale_roi FROM counters WHERE branch_id = $1 ORDER BY nama', [
+    const counters = await q('SELECT id, nama, display_token, active_tx_id, scale_roi, air_roi FROM counters WHERE branch_id = $1 ORDER BY nama', [
       s.branchId,
     ]);
     return {
@@ -381,6 +381,7 @@ export async function routes(app: FastifyInstance) {
         displayToken: c.display_token,
         activeTxId: c.active_tx_id,
         scaleRoi: c.scale_roi,
+        airRoi: c.air_roi,
         agentOnline: !!room(c.id).agent || room(c.id).deviceCams.size > 0,
       })),
       scaleOcr: env.aiEnabled,
@@ -704,6 +705,34 @@ export async function routes(app: FastifyInstance) {
     const frame = latestFrame(cid, 'timbangan');
     if (!frame) throw bad('Kamera timbangan belum mengirim gambar — nyalakan pratinjau kamera dulu');
     return reply.type('image/jpeg').header('cache-control', 'no-store').send(await prepareFrame(frame, c.scale_roi));
+  });
+
+  // Same for the water-scale display, read from the water-scale camera ("air") on the edge.
+  app.post('/api/counters/:cid/air-roi', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const r = (req.body as any)?.roi;
+    let roi: { x: number; y: number; w: number; h: number } | null = null;
+    if (r) {
+      const n = (v: unknown) => Math.round(Math.min(1, Math.max(0, Number(v))) * 10000) / 10000;
+      roi = { x: n(r.x), y: n(r.y), w: n(r.w), h: n(r.h) };
+      if (![r.x, r.y, r.w, r.h].every((v) => Number.isFinite(Number(v))) || roi.w < 0.03 || roi.h < 0.02 || roi.x + roi.w > 1.001 || roi.y + roi.h > 1.001)
+        throw bad('Area layar tidak valid');
+    }
+    await q('UPDATE counters SET air_roi = $1 WHERE id = $2', [roi && JSON.stringify(roi), cid]);
+    await audit(null, s.nama, 'counter.air_roi', { counterId: cid, roi });
+    void sendAirRoi(cid).catch(() => {});
+    return { ok: true, roi };
+  });
+
+  app.get('/api/counters/:cid/air-roi/preview', async (req, reply) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    const c = await counterForStaff(s, cid);
+    const frame = latestFrame(cid, 'air');
+    if (!frame) throw bad('Kamera timbangan air belum mengirim gambar — nyalakan pratinjau kamera dulu');
+    return reply.type('image/jpeg').header('cache-control', 'no-store').send(await prepareFrame(frame, c.air_roi));
   });
 
   app.post('/api/counters/:cid/preview', async (req) => {
@@ -1475,7 +1504,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string };
+    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'kamera' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string };
     const phase = parsePhase(b.phase);
     if (!phaseOpen(it.step, phase)) throw bad(phase === 'awal' ? 'Hasil cek awal terkunci setelah tahap persetujuan' : 'Timbangan air validasi hanya di tahap validasi');
     const col = phaseCols(phase);
@@ -1505,7 +1534,16 @@ export async function routes(app: FastifyInstance) {
       if (list.some((x) => x.sumber === 'rs232' && x.deviceAt === d.at)) throw bad('Hasil alat ini sudah dicatat — ukur ulang untuk pengukuran berikutnya');
       src = { ...d, sumber: 'rs232', deviceAt: d.at };
     } else {
-      src = { beratUdara: num(b.beratUdara, 0.001, 5000), beratAir: num(b.beratAir, 0, 5000), densitas: num(b.densitas, 1, 22), kadar: num(b.kadar, 0, 100), karat: null, alat: null, sumber: 'manual' };
+      // manual: typed by CS; kamera: numbers CS took from the water-scale display read by the camera
+      src = {
+        beratUdara: num(b.beratUdara, 0.001, 5000),
+        beratAir: num(b.beratAir, 0, 5000),
+        densitas: num(b.densitas, 1, 22),
+        kadar: num(b.kadar, 0, 100),
+        karat: null,
+        alat: null,
+        sumber: b.from === 'kamera' ? 'kamera' : 'manual',
+      };
     }
     const densitas = src.densitas ?? densitasDariBerat(src.beratUdara, src.beratAir);
     const kadarAlat = src.kadar ?? null;

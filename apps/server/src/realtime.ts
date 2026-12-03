@@ -83,6 +83,8 @@ interface Room {
   deviceScale: { value: number | null; stable: boolean; note: string | null; at: number; source: 'rs232' | 'kamera' } | null;
   /** Last measurement from the water scale (density meter) on the edge. */
   deviceAir: DeviceAir | null;
+  /** Water-scale display read from its camera on the edge (latest number). */
+  airCam: { value: number | null; stable: boolean; note: string | null; at: string } | null;
   /** XRF test started by CS ("Mulai uji XRF"): the customer tablet animates until it stops. */
   xrfRun: { itemId: string; phase: string; startedAt: number } | null;
   xrfRunTimer?: NodeJS.Timeout;
@@ -93,7 +95,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null, xrfRun: null };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null, airCam: null, xrfRun: null };
     rooms.set(counterId, r);
   }
   return r;
@@ -139,6 +141,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, { type: 'scale_live', reading: deviceScaleReading(r) });
   send(ws, { type: 'scale_source', source: scaleSource(counterId) });
   send(ws, { type: 'air_live', reading: r.deviceAir });
+  if (r.airCam) send(ws, { type: 'air_cam_live', reading: r.airCam });
   send(ws, xrfRunMsg(r));
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
@@ -186,6 +189,14 @@ export async function sendScaleRoi(counterId: string) {
   if (r.agent) send(r.agent, { type: 'scale_roi', roi: c?.scale_roi ?? null });
 }
 
+/** The water-scale display area (counter air_roi) to the edge, which reads that display itself. */
+export async function sendAirRoi(counterId: string) {
+  const r = room(counterId);
+  if (!r.agent) return;
+  const c = await one<{ air_roi: unknown }>('SELECT air_roi FROM counters WHERE id = $1', [counterId]);
+  if (r.agent) send(r.agent, { type: 'air_roi', roi: c?.air_roi ?? null });
+}
+
 export function joinAgent(counterId: string, ws: WebSocket) {
   const r = room(counterId);
   r.agent?.close(4000, 'replaced');
@@ -193,6 +204,7 @@ export function joinAgent(counterId: string, ws: WebSocket) {
   broadcast(counterId, { type: 'agent', online: true });
   void publishTx(counterId);
   void sendScaleRoi(counterId).catch(() => {});
+  void sendAirRoi(counterId).catch(() => {});
 
   r.edgeStatus = null;
   ws.on('message', (raw) => {
@@ -220,6 +232,17 @@ export function joinAgent(counterId: string, ws: WebSocket) {
         at: new Date().toISOString(),
       };
       broadcast(counterId, { type: 'air_live', reading: r.deviceAir });
+      return;
+    }
+    if (msg?.type === 'air_cam' && msg.reading && typeof msg.reading === 'object') {
+      const v = Number(msg.reading.value);
+      r.airCam = {
+        value: msg.reading.value == null || !Number.isFinite(v) || v < 0 || v > 100_000 ? null : Math.round(v * 10000) / 10000,
+        stable: !!msg.reading.stable,
+        note: typeof msg.reading.note === 'string' ? msg.reading.note.slice(0, 120) : null,
+        at: new Date().toISOString(),
+      };
+      broadcast(counterId, { type: 'air_cam_live', reading: r.airCam });
       return;
     }
     if (msg?.type === 'scale_device' && msg.reading && typeof msg.reading === 'object') {

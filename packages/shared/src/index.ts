@@ -119,7 +119,8 @@ export interface AirReading {
   karat: number | null; // as shown by the device, if sent
   /** device = the kadar came from the device; densitas = computed from density / the two weights */
   kadarDari: 'alat' | 'densitas';
-  sumber: 'rs232' | 'manual';
+  /** rs232 = from the device cable; kamera = numbers read from the device display by its camera (CS confirmed); manual = typed */
+  sumber: 'rs232' | 'kamera' | 'manual';
   alat: string | null;
   at: string;
   /** RS232 only: when the device sent it (one device result is recorded once). */

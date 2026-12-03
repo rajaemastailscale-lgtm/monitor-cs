@@ -397,6 +397,15 @@ Bila alat hanya mengirim massa jenis: `kadar = (1/ρ − 1/10,0) / (1/19,32 − 
 sisa paduan Ag/Cu ≈ 10,0 g/cm³). Massa jenis dari dua berat: `ρ = berat udara × 0,997 / (berat udara − berat air)`.
 Batu atau barang berongga membuat hasil salah — karena itu CS yang memilih pengukuran untuk harga.
 
+
+**Sumber data dari kamera (tanpa kabel RS232).** Di aplikasi edge → Pengaturan → *Timbangan air* pilih
+**Kamera timbangan air (layar dibaca di edge)** dan pilih kamera *Timbangan air*. Edge membaca angka di layar alat dari
+gambar kamera itu sendiri (pembaca layar yang sama dengan timbangan digital, tanpa AI, 4 gambar/detik) dan
+mengirimkannya ke konsol. Di kartu *Timbangan air*, CS melihat angka itu (● STABIL · KAMERA) dan menekan
+**Berat di udara**, **Berat di air**, atau **Kadar Au %** untuk memasukkannya ke formulir, lalu *Catat pengukuran*.
+Hasil tersimpan dengan sumber `kamera` beserta foto bukti dari kamera. Bila angka di layar alat tidak ditemukan
+otomatis, atur area layarnya di kartu yang sama (*Atur area layar timbangan air*; disimpan di `counters.air_roi`).
+CS tetap memeriksa angka sebelum mencatat — titik desimal pada layar tertentu bisa terbaca keliru.
 ### 5.5 Uji kadar XRF (PEDX → PDF → server)
 
 1. Petugas menembak XRF di beberapa titik (standar: **3 titik** untuk cek awal, **2 titik** untuk

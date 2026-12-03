@@ -50,6 +50,8 @@ export interface CounterLive {
   weighing: boolean;
   /** Last measurement from the water scale (density meter) on the edge; null = none. */
   airLive: { densitas: number | null; kadar: number | null; karat: number | null; beratUdara: number | null; beratAir: number | null; alat: string | null; raw: string | null; at: string } | null;
+  /** Number on the water scale's display, read from its camera on the edge; null = not set up. */
+  airCam: { value: number | null; stable: boolean; note: string | null; at: string } | null;
   agentOnline: boolean;
   unassigned: UnassignedXrf[];
   /** XRF analysis in progress: CS pressed "Mulai uji XRF" (mode device) or a PEDX PDF is being read. */
@@ -67,6 +69,7 @@ export function useCounterLive(path: string | null): CounterLive {
     scaleLive: null,
     scaleSource: null,
     airLive: null,
+    airCam: null,
     weighing: false,
     agentOnline: false,
     unassigned: [],
@@ -107,6 +110,8 @@ export function useCounterLive(path: string | null): CounterLive {
               return { ...p, scaleSource: m.source ?? null };
             case 'air_live':
               return { ...p, airLive: m.reading };
+            case 'air_cam_live':
+              return { ...p, airCam: m.reading };
             case 'agent':
               return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
             case 'xrf_processing':
