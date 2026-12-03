@@ -374,7 +374,7 @@ CREATE TABLE IF NOT EXISTS beli_items (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS beli_items_tx_idx ON beli_items (tx_id);
-CREATE UNIQUE INDEX IF NOT EXISTS beli_items_serial_uq ON beli_items (serial) WHERE aktif AND serial IS NOT NULL;
+-- (indeks unik nomor seri: lihat v27)
 DROP TRIGGER IF EXISTS crm_beli_items_tx ON beli_items;
 CREATE TRIGGER crm_beli_items_tx AFTER INSERT OR UPDATE OR DELETE ON beli_items FOR EACH ROW EXECUTE FUNCTION crm_touch_tx();
 
@@ -483,3 +483,30 @@ CREATE TABLE IF NOT EXISTS meterai (
   selesai_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS meterai_antrean ON meterai (next_at) WHERE status IN ('antre', 'proses');
+
+-- v27: Beli Emas — selain LM Raja Emas, pelanggan bisa membeli brand lain. jenis = brand / jenis emas.
+-- Produk di daftar harga (sheet) punya SKU; brand lain tanpa SKU: gramasi dan harga diketik CS.
+-- Nomor seri unik per jenis (dua brand bisa memakai nomor yang sama).
+ALTER TABLE beli_items ADD COLUMN IF NOT EXISTS jenis text NOT NULL DEFAULT 'LM Raja Emas';
+ALTER TABLE beli_items ADD COLUMN IF NOT EXISTS tanpa_serial boolean NOT NULL DEFAULT false;
+ALTER TABLE beli_items ALTER COLUMN sku DROP NOT NULL;
+DROP INDEX IF EXISTS beli_items_serial_uq;
+CREATE UNIQUE INDEX IF NOT EXISTS beli_items_jenis_serial_uq ON beli_items (lower(jenis), serial) WHERE aktif AND serial IS NOT NULL;
+
+-- v28: alasan tidak jadi (jual, beli, cek). Kode dari ALASAN_BATAL di packages/shared; batal_alasan = teksnya saat itu.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS batal_kode text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS batal_alasan text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS batal_catatan text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS batal_oleh text;   -- pelanggan | petugas | head_store
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS batal_nama text;   -- petugas / Head Store yang mencatat
+CREATE INDEX IF NOT EXISTS transactions_batal_idx ON transactions (batal_kode) WHERE status = 'batal';
+-- Transaksi batal dari sebelum v28: ambil dari audit log (sekali; setelah itu batal_oleh terisi).
+UPDATE transactions t SET
+    batal_oleh = CASE a.action WHEN 'tx.decline' THEN 'pelanggan' WHEN 'hs.tolak' THEN 'head_store' ELSE 'petugas' END,
+    batal_nama = CASE a.action WHEN 'tx.decline' THEN NULL ELSE regexp_replace(a.actor, ' \(Head Store\)$', '') END,
+    batal_kode = CASE a.action WHEN 'hs.tolak' THEN 'ditolak_head_store' WHEN 'tx.cancel' THEN 'lainnya' END,
+    batal_alasan = CASE a.action WHEN 'hs.tolak' THEN 'Ditolak Head Store' WHEN 'tx.cancel' THEN 'Lainnya' END,
+    batal_catatan = a.data->>'alasan'
+  FROM (SELECT DISTINCT ON (tx_id) tx_id, action, actor, data FROM audit_log
+         WHERE action IN ('tx.decline', 'tx.cancel', 'hs.tolak') ORDER BY tx_id, at DESC, id DESC) a
+ WHERE a.tx_id = t.id AND t.status = 'batal' AND t.batal_oleh IS NULL;

@@ -27,6 +27,7 @@ import {
   type ScaleRoi,
   type PriceTable,
   LM_JENIS,
+  teksPembatalan,
   LM_KADAR_MIN,
   type StepKey,
   type Transaction,
@@ -42,6 +43,7 @@ import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, CheckSlider, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
+import TidakJadi from '../../components/TidakJadi';
 import { AcuanPicker, AirScalePanel } from './AirScale';
 
 const fmtCounterUrl = (token: string) => `/tablet/${token}`;
@@ -69,7 +71,7 @@ function pageTitle(tx: Transaction | null): string {
   if (tx.status === 'batal') return 'Transaksi dibatalkan';
   if (tx.jenis === 'beli')
     return (
-      { welcome: 'Pembelian logam mulia', produk: 'Pilih produk & nomor seri', persetujuan: 'Menunggu persetujuan pembeli', pembayaran: 'Pembayaran', tanda_terima: 'Serah terima', selesai: 'Transaksi selesai' } as Record<string, string>
+      { welcome: 'Beli Emas', produk: 'Jenis emas, gramasi & nomor seri', persetujuan: 'Menunggu persetujuan pembeli', pembayaran: 'Pembayaran', tanda_terima: 'Serah terima', selesai: 'Transaksi selesai' } as Record<string, string>
     )[tx.step] ?? 'Konsol';
   if (tx.jenis === 'cek') return ({ welcome: 'Cek Emas', cek: 'Cek Emas', selesai: 'Hasil Cek Emas' } as Record<string, string>)[tx.step] ?? 'Cek Emas';
   const t: Partial<Record<string, string>> = {
@@ -892,6 +894,7 @@ function ActiveTx({
   useEffect(() => {
     if (started) setUlang(true);
   }, [started]);
+  const [batal, setBatal] = useState(false);
   const measuring = tx.step === 'cek' || tx.step === 'welcome' || (tx.step === 'validasi' && ulang);
 
   return (
@@ -931,13 +934,21 @@ function ActiveTx({
           <StepHint tx={tx} />
           <button
             className="btn danger"
-            onClick={() => {
-              const alasan = prompt('Alasan pembatalan?');
-              if (alasan) run(() => api(`/api/tx/${tx.id}/cancel`, { body: { alasan } }));
-            }}
+            onClick={() => setBatal(true)}
           >
-            Batalkan
+            {cek ? 'Batalkan' : 'Tidak jadi'}
           </button>
+          {batal && (
+            <TidakJadi
+              jenis={tx.jenis}
+              petugas
+              onClose={() => setBatal(false)}
+              onSubmit={(body) => {
+                setBatal(false);
+                run(() => api(`/api/tx/${tx.id}/cancel`, { body }), 'Transaksi dibatalkan');
+              }}
+            />
+          )}
           {idx > 0 && tx.step !== 'tinjau' && !(beli && tx.step === 'persetujuan') && (
             <button className="btn ghost" onClick={() => goto(keys[idx - 1])}>
               ← Kembali
@@ -1225,8 +1236,8 @@ function GoldPhoto({
 function StepHint({ tx }: { tx: Transaction }) {
   if (tx.jenis === 'beli') {
     const h: Record<string, string> = {
-      welcome: 'Pembeli mengisi survei di tablet. Pilih produk logam mulia.',
-      produk: 'Tambah produk & isi nomor seri tiap keping (bisa di-scan).',
+      welcome: 'Pembeli mengisi survei di tablet. Pilih jenis emas dan gramasinya.',
+      produk: 'Tambah jenis emas & gramasi, lalu isi nomor seri tiap keping (bisa di-scan).',
       persetujuan: 'Menunggu pembeli memilih cara bayar & menandatangani surat pembelian di tablet…',
     };
     return <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>{h[tx.step]}</div>;
@@ -1725,6 +1736,14 @@ function DoneTx({
           <h2 style={{ marginTop: 10 }}>
             {tx.no} · {tx.customer.nama}
           </h2>
+          <p>
+            {tx.batal?.oleh === 'pelanggan' ? 'Pelanggan memilih tidak jadi di tablet' : tx.batal?.oleh === 'head_store' ? 'Tidak disetujui Head Store' : 'Dibatalkan petugas'}
+            {teksPembatalan(tx.batal) && (
+              <>
+                . Alasan: <b>{teksPembatalan(tx.batal)}</b>
+              </>
+            )}
+          </p>
           <button className="btn" onClick={close}>
             Tutup & layani pelanggan berikutnya
           </button>

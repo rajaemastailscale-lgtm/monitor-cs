@@ -75,10 +75,12 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     id: b.id,
     no: b.no,
     sku: b.sku,
+    jenis: b.jenis,
     nama: b.nama,
     berat: Number(b.berat),
     harga: Number(b.harga),
     serial: b.serial,
+    tanpaSerial: b.tanpa_serial,
   }));
   const items: Item[] = itemRows.map((r) => {
     const pts = (ph: 'awal' | 'validasi') =>
@@ -154,16 +156,20 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     timeline,
     createdAt: t.created_at.toISOString(),
     completedAt: t.completed_at?.toISOString() ?? null,
+    batal:
+      t.status === 'batal'
+        ? { kode: t.batal_kode ?? null, alasan: t.batal_alasan ?? null, catatan: t.batal_catatan ?? null, oleh: t.batal_oleh ?? null, nama: t.batal_nama ?? null }
+        : null,
     paidAt: t.paid_at?.toISOString() ?? null,
     paidBy: t.paid_by_nama ?? null,
     headStore: t.hs_validated_at ? { validatedAt: t.hs_validated_at.toISOString(), by: t.hs_validated_nama ?? null, catatan: t.hs_catatan ?? null } : null,
   };
 }
 
-/** What the customer tablet receives: same data, NIK masked. */
+/** What the customer tablet receives: same data, NIK masked, without the staff's cancellation note. */
 export function forDisplay(tx: Transaction): Transaction {
   const documents = tx.documents.map((d) => (d.meterai ? { ...d, meterai: { ...d.meterai, error: null } } : d));
-  return { ...tx, documents, customer: { ...tx.customer, nik: maskNik(tx.customer.nik), idNomor: tx.customer.idNomor && maskNik(tx.customer.idNomor) } };
+  return { ...tx, batal: null, documents, customer: { ...tx.customer, nik: maskNik(tx.customer.nik), idNomor: tx.customer.idNomor && maskNik(tx.customer.idNomor) } };
 }
 
 /**
@@ -184,7 +190,7 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         push(
           'info',
           d.jenis === 'beli'
-            ? 'Transaksi pembelian logam mulia dimulai · harga jual LM Raja Emas hari ini dikunci untuk transaksi ini'
+            ? 'Transaksi pembelian logam mulia dimulai · daftar harga jual hari ini dikunci untuk transaksi ini'
             : d.jenis === 'cek' || jenis === 'cek' // a check never shows a price, also when it started as jual
               ? 'Cek Emas dimulai · berat dan kadar emas Anda diperiksa di hadapan Anda'
               : `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`,
@@ -262,7 +268,7 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         push('info', 'Pemeriksaan selesai — emas dikembalikan kepada Anda');
         break;
       case 'tx.decline':
-        push('pelanggan', beli ? 'Anda memilih tidak jadi membeli' : 'Anda memilih tidak menjual');
+        push('pelanggan', `${beli ? 'Anda memilih tidak jadi membeli' : 'Anda memilih tidak menjual'}${d.alasan ? ` — ${d.alasan}` : ''}`);
         break;
       case 'tx.finalize':
         push(

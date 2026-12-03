@@ -11,7 +11,7 @@ export const STEPS = [
   { key: 'selesai', label: 'Selesai' },
 ] as const;
 
-/** Customer buys LM Raja Emas bars from the counter (jenis 'beli'): no weighing/XRF, a serial number per bar. */
+/** Customer buys gold bars from the counter (jenis 'beli', LM Raja Emas or another brand): no weighing/XRF, a serial number per bar. */
 export const STEPS_BELI = [
   { key: 'welcome', label: 'Selamat datang' },
   { key: 'produk', label: 'Pilih produk' },
@@ -39,7 +39,7 @@ export type Phase = 'awal' | 'validasi';
 /**
  * Jual / tukar: aktif → (BAST ditandatangani) menunggu_validasi → (Head Store memvalidasi) menunggu_pembayaran
  *               → (Finance transfer / CS serahkan tunai) lunas. Pelanggan tidak menandatangani tanda terima.
- * Beli LM:      aktif → menunggu_pembayaran → (pembayaran dicatat) dibayar → (TTD serah terima) lunas.
+ * Beli Emas:    aktif → menunggu_pembayaran → (pembayaran dicatat) dibayar → (TTD serah terima) lunas.
  * Cek Emas:     aktif → (CS menyelesaikan pemeriksaan) dicek. Tanpa harga, nota, tanda tangan, atau pembayaran.
  * Atau: batal (juga bila Head Store menolak).
  */
@@ -63,12 +63,54 @@ export const KEPEMILIKAN_OPTIONS = ['Milik sendiri', 'Milik keluarga'];
 export const JENIS_OPTIONS = ['Perhiasan', 'Logam mulia', 'Koin', 'Lainnya'];
 /**
  * Jenis transaksi dari sisi pelanggan: jual = pelanggan menjual emas (timbang + XRF), beli = pelanggan
- * membeli LM Raja Emas (nomor seri per keping), cek = hanya memeriksa berat & kadar tanpa harga, tukar = label saja (alur jual).
+ * membeli emas batangan, LM Raja Emas atau brand lain (nomor seri per keping), cek = hanya memeriksa berat & kadar tanpa harga, tukar = label saja (alur jual).
  */
 export type TxJenis = 'jual' | 'cek' | 'beli' | 'tukar';
-export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', cek: 'Cek Emas', beli: 'Beli LM Raja Emas', tukar: 'Tukar tambah' };
+export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', cek: 'Cek Emas', beli: 'Beli Emas', tukar: 'Tukar tambah' };
 /** Types offered for new transactions. 'tukar' (tukar tambah) is no longer offered; the label stays for old records. */
 export const JENIS_TX_PILIHAN: readonly TxJenis[] = ['jual', 'cek', 'beli'];
+
+/**
+ * Alasan pelanggan tidak jadi bertransaksi. `kode` disimpan di database dan dikirim ke CRM: jangan diganti artinya.
+ * petugas = hanya ditawarkan ke petugas, tidak di tablet pelanggan.
+ */
+export interface AlasanBatal {
+  kode: string;
+  label: string;
+  untuk: readonly TxJenis[];
+  petugas?: boolean;
+}
+export const ALASAN_LAINNYA = 'lainnya';
+export const ALASAN_BATAL: readonly AlasanBatal[] = [
+  { kode: 'harga_tidak_cocok', label: 'Harga belum cocok', untuk: ['jual', 'beli', 'tukar'] },
+  { kode: 'banding_tempat_lain', label: 'Ingin membandingkan dengan tempat lain', untuk: ['jual', 'beli', 'tukar'] },
+  { kode: 'hasil_tidak_sesuai', label: 'Berat / kadar tidak sesuai perkiraan', untuk: ['jual', 'tukar'] },
+  { kode: 'stok_tidak_ada', label: 'Jenis / gramasi yang dicari tidak ada', untuk: ['beli'] },
+  { kode: 'dana_belum_cukup', label: 'Dana belum cukup', untuk: ['beli'] },
+  { kode: 'cara_bayar', label: 'Cara pembayaran tidak sesuai', untuk: ['jual', 'beli', 'tukar'] },
+  { kode: 'pikir_dulu', label: 'Masih pikir-pikir / diskusi keluarga', untuk: ['jual', 'beli', 'tukar'] },
+  { kode: 'berubah_pikiran', label: 'Berubah pikiran', untuk: ['jual', 'beli', 'tukar', 'cek'] },
+  { kode: 'proses_lama', label: 'Proses terlalu lama', untuk: ['jual', 'beli', 'tukar', 'cek'] },
+  { kode: 'dokumen_kurang', label: 'Identitas / bukti kepemilikan tidak lengkap', untuk: ['jual', 'beli', 'tukar'], petugas: true },
+  { kode: 'emas_tidak_memenuhi', label: 'Emas tidak memenuhi syarat', untuk: ['jual', 'tukar', 'cek'], petugas: true },
+  { kode: 'salah_input', label: 'Salah input / transaksi ganda', untuk: ['jual', 'beli', 'tukar', 'cek'], petugas: true },
+  { kode: ALASAN_LAINNYA, label: 'Lainnya', untuk: ['jual', 'beli', 'tukar', 'cek'] },
+];
+/** Ditolak Head Store: bukan pilihan, dicatat otomatis dengan alasan Head Store sebagai catatan. */
+export const ALASAN_HEAD_STORE = { kode: 'ditolak_head_store', label: 'Ditolak Head Store' };
+export const alasanBatalFor = (jenis: TxJenis, petugas: boolean) => ALASAN_BATAL.filter((a) => a.untuk.includes(jenis) && (petugas || !a.petugas));
+/** Siapa yang membatalkan, dan mengapa. Transaksi lama bisa tanpa kode. */
+export interface Pembatalan {
+  kode: string | null;
+  alasan: string | null;
+  catatan: string | null;
+  oleh: 'pelanggan' | 'petugas' | 'head_store' | null;
+  nama: string | null;
+}
+/** "Harga belum cocok — minta naik 20 ribu/g"; untuk "Lainnya" cukup catatannya. */
+export const teksPembatalan = (b: Pick<Pembatalan, 'kode' | 'alasan' | 'catatan'> | null | undefined) =>
+  !b ? null : [b.kode === ALASAN_LAINNYA && b.catatan ? null : b.alasan, b.catatan].filter(Boolean).join(' — ') || null;
+
 export type MetodeBayar = 'tunai' | 'transfer';
 export const METODE_BAYAR_LABEL: Record<MetodeBayar, string> = { tunai: 'Tunai', transfer: 'Transfer bank' };
 /** Ulasan Google Maps: belum diminta → link diminta/dikirim → sudah mengulas (dikonfirmasi petugas). */
@@ -205,29 +247,43 @@ export interface Item {
   kodeBarang?: string | null;
 }
 
-/** One LM Raja Emas product from the sell-price sheet (SKU LMB-01 … LMB-1000). Harga = per keping. */
+export const LM_RAJA_EMAS = 'LM Raja Emas';
+/** Brands without a price list: CS types gramasi and price. Any other brand can be typed too. */
+export const BRAND_LAIN = ['LM Antam', 'LM UBS', 'LM Galeri 24', 'LM Lotus Archi', 'LM HRTA', 'LM King Halim'];
+/** One product from the sell-price sheet (LM Raja Emas, Kitkat Gold, LM Budaya, …). Harga = per keping. */
 export interface ProdukLm {
   sku: string;
+  /** Jenis emas (kolom Product di sheet). Tidak ada di daftar harga lama: LM Raja Emas. */
+  jenis?: string;
   nama: string;
   berat: number; // gram
   harga: number; // Rp per keping
 }
-/** Sell prices of LM Raja Emas, frozen into a purchase when it starts. */
+/** Sell-price list, frozen into a purchase when it starts. */
 export interface HargaJual {
   sumber: string; // "google-sheet"
   diambil: string; // ISO, when the server fetched the sheet
   produk: ProdukLm[];
 }
-/** One bar the customer buys. Serial number is required and unique across all (not cancelled) sales. */
+/** One bar the customer buys. The serial number is unique per jenis across all (not cancelled) sales. */
 export interface BeliItem {
   id: string;
   no: number;
-  sku: string;
+  /** null = brand outside the price list: gramasi and price were typed by CS. */
+  sku: string | null;
+  /** Jenis emas / brand: "LM Raja Emas", "LM Antam", … */
+  jenis: string;
   nama: string;
   berat: number;
   harga: number;
   serial: string | null;
+  /** The bar has no serial number (only possible for other brands). */
+  tanpaSerial: boolean;
 }
+/** This bar still needs its serial number before the customer can agree. */
+export const kurangSerial = (b: Pick<BeliItem, 'serial' | 'tanpaSerial'>) => !b.serial && !b.tanpaSerial;
+/** "0,5 g", "20 g", "1,25 g" */
+export const gramasi = (g: number) => `${g.toLocaleString('id-ID', { maximumFractionDigits: 3 })} g`;
 /** Nomor seri: huruf besar, tanpa spasi berlebih. */
 export const normSerial = (v: string) => v.toUpperCase().replace(/\s+/g, ' ').trim();
 
@@ -327,6 +383,8 @@ export interface Transaction {
   timeline: TimelineEntry[];
   createdAt: string;
   completedAt: string | null;
+  /** Transaksi batal: alasan tidak jadi (null bila tidak batal). */
+  batal: Pembatalan | null;
   paidAt: string | null;
   /** Who recorded the payment (finance account for transfers, CS for cash) — staff only. */
   paidBy?: string | null;
@@ -552,7 +610,7 @@ export function pernyataanPersetujuan(kepemilikanNo: string | null, metode: Meto
 
 export function pernyataanPembelian(metode: MetodeBayar): string[] {
   return [
-    'Saya membeli logam mulia Raja Emas sebagaimana tercantum dalam surat ini, dengan nomor seri dan harga yang telah saya periksa dan setujui.',
+    'Saya membeli logam mulia dari Raja Emas sebagaimana tercantum dalam surat ini, dengan nomor seri dan harga yang telah saya periksa dan setujui.',
     `Saya akan membayar harga total di atas secara ${metode === 'tunai' ? 'tunai di gerai' : 'transfer ke rekening resmi Raja Emas'}; logam mulia diserahkan setelah pembayaran diterima.`,
     'Dana yang saya gunakan berasal dari sumber yang sah dan bukan hasil tindak pidana.',
     'Saya menyetujui data identitas, foto, dan rekaman transaksi disimpan Raja Emas untuk keperluan administrasi dan hukum.',
@@ -625,7 +683,7 @@ export function waMessage(tx: Transaction, origin: string): string {
     `No. transaksi: ${tx.no}`,
     `${beli ? 'Total pembayaran' : 'Total dibayarkan'}: ${rupiah(totalTx(tx, 'final'))}`,
   ];
-  if (beli) for (const b of tx.beli) lines.push(`${b.no}. ${b.nama} · No. seri ${b.serial ?? '-'}`);
+  if (beli) for (const b of tx.beli) lines.push(`${b.no}. ${b.nama} · ${b.serial ? `No. seri ${b.serial}` : 'tanpa nomor seri'}`);
   // Jual: this message is the customer's notification that the money was paid (no receipt signature).
   if (!beli && tx.status === 'lunas')
     lines.push(tx.bank ? `Dana telah ditransfer ke rekening ${tx.bank.bank} ${maskNorek(tx.bank.norek)} a.n. ${tx.bank.atasNama}.` : 'Dana telah dibayarkan tunai di counter.');
@@ -662,7 +720,7 @@ export const WA_TEMPLATES: Record<WaKind, { name: string; kategori: 'UTILITY' | 
   beli_selesai: {
     name: 're_beli_selesai',
     kategori: 'UTILITY',
-    kapan: 'Beli LM: pembeli menandatangani serah terima logam mulia (juga tombol kirim ulang di konsol)',
+    kapan: 'Beli Emas: pembeli menandatangani serah terima logam mulia (juga tombol kirim ulang di konsol)',
     body:
       'Halo {{1}}, terima kasih telah membeli logam mulia di {{2}}. Transaksi {{3}} sebesar {{4}} untuk {{5}} sudah selesai.\n\nNota beserta nomor seri setiap keping: {{6}}\n\nSimpan pesan ini sebagai bukti pembelian. Terima kasih.',
     contoh: ['Budi Santoso', 'RAJA EMAS - PUSAT', 'RE/2026/00051', 'Rp 21.540.000', '2 keping logam mulia', 'https://monitor-cs.rajaemas.cloud/nota/def456'],

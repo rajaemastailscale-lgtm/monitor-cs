@@ -27,6 +27,7 @@ import {
   nilaiPhase,
   totalTx,
   waNumber,
+  teksPembatalan,
   type Item,
   type PhaseData,
   type Transaction,
@@ -36,7 +37,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.2.0';
+export const API_VERSION = '1.4.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -89,6 +90,8 @@ async function keyOf(req: FastifyRequest): Promise<ApiKey> {
 const abs = (u: string | null | undefined) => (u ? (/^https?:/.test(u) ? u : env.publicWebUrl + u) : null);
 const r2 = (n: number | null) => (n == null ? null : Math.round(n * 100) / 100);
 const r3 = (n: number | null) => (n == null ? null : Math.round(n * 1000) / 1000);
+/** Customer key as typed by the caller: a NIK (digits), or SIM-… / PASPOR-…. */
+const normNik = (v: string) => (/^(SIM|PASPOR)-[A-Z0-9]{6,16}$/i.test(v) ? v.toUpperCase() : v.replace(/\D/g, ''));
 /** DD-MM-YYYY (KTP) → YYYY-MM-DD. */
 function isoDate(dob: string | null | undefined) {
   const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(dob ?? '');
@@ -189,14 +192,13 @@ function itemOut(it: Item, tx: Transaction) {
 
 type Meta = Map<
   string,
-  { decline?: Date; cancel?: { at: Date; reason: string | null; by: string }; signedAt?: Date; ownership?: any; docs?: { kind: string; hash: string }[] }
+  { signedAt?: Date; ownership?: any; docs?: { kind: string; hash: string }[] }
 >;
 async function txMeta(ids: string[]): Promise<Meta> {
   const m: Meta = new Map();
   if (!ids.length) return m;
   const rows = await q(
-    `SELECT tx_id, action, actor, data, at FROM audit_log
-      WHERE tx_id = ANY($1::uuid[]) AND action IN ('tx.decline','tx.cancel','tx.finalize') ORDER BY at, id`,
+    `SELECT tx_id, at FROM audit_log WHERE tx_id = ANY($1::uuid[]) AND action = 'tx.finalize' ORDER BY at, id`,
     [ids],
   );
   const docs = await q(
@@ -211,27 +213,37 @@ async function txMeta(ids: string[]): Promise<Meta> {
   }
   for (const r of rows) {
     const e = m.get(r.tx_id) ?? {};
-    if (r.action === 'tx.decline') e.decline = r.at;
-    if (r.action === 'tx.cancel') e.cancel = { at: r.at, reason: r.data?.alasan ?? null, by: r.actor };
-    if (r.action === 'tx.finalize') e.signedAt = r.at;
+    e.signedAt = r.at;
     m.set(r.tx_id, e);
   }
   return m;
 }
 
-/** sold | checked (Cek Emas) | cancelled_by_customer | cancelled | in_progress */
-function outcome(tx: Transaction, meta: Meta) {
+/** Each outcome, as SQL on transactions t — outcome() below must say the same. */
+const OUTCOME_SQL = {
+  sold: `t.status IN ('menunggu_validasi','menunggu_pembayaran','dibayar','lunas')`,
+  checked: `t.status = 'dicek'`,
+  cancelled_by_customer: `(t.status = 'batal' AND t.batal_oleh IS NOT DISTINCT FROM 'pelanggan')`,
+  cancelled: `(t.status = 'batal' AND t.batal_oleh IS DISTINCT FROM 'pelanggan')`,
+  in_progress: `t.status = 'aktif'`,
+} as const;
+type Outcome = keyof typeof OUTCOME_SQL;
+function outcome(tx: Transaction): Outcome {
   if (hasNota(tx.status)) return 'sold';
   if (tx.status === 'dicek') return 'checked';
-  if (tx.status === 'batal') return meta.get(tx.id)?.decline ? 'cancelled_by_customer' : 'cancelled';
+  if (tx.status === 'batal') return tx.batal?.oleh === 'pelanggan' ? 'cancelled_by_customer' : 'cancelled';
   return 'in_progress';
 }
+/** Did the customer go through with it? null = not decided yet, or a Cek Emas (nothing to decide). */
+const DEAL: Record<Outcome, boolean | null> = { sold: true, checked: null, cancelled_by_customer: false, cancelled: false, in_progress: null };
+const BATAL_OLEH = { pelanggan: 'customer', petugas: 'staff', head_store: 'head_store' } as const;
 
 function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string }, meta: Meta) {
   const m = meta.get(tx.id) ?? {};
   const items = tx.items.map((it) => itemOut(it, tx));
   const sum = (f: (i: (typeof items)[number]) => number | null) => r3(items.reduce((a, i) => a + (f(i) ?? 0), 0));
   const finalValue = totalTx(tx, 'final');
+  const hasil = outcome(tx);
   return {
     id: tx.id,
     number: tx.no,
@@ -256,8 +268,21 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     status_label: STATUS_LABEL[tx.status],
     step: tx.step,
     step_label: stepLabel(tx.step, tx.jenis),
-    outcome: outcome(tx, meta),
-    cancel_reason: m.cancel?.reason ?? null,
+    outcome: hasil,
+    deal: DEAL[hasil],
+    cancel_reason: teksPembatalan(tx.batal),
+    // Not a deal: why (fixed code + label, optional note), who recorded it and at which step.
+    cancellation: tx.batal
+      ? {
+          reason_code: tx.batal.kode,
+          reason: tx.batal.alasan,
+          note: tx.batal.catatan,
+          by: tx.batal.oleh ? BATAL_OLEH[tx.batal.oleh] : null,
+          by_name: tx.batal.nama,
+          at: tx.completedAt,
+        }
+      : null,
+    is_demo: tx.demo, // made by a demo account: not a real transaction
     gold_price_per_gram: tx.jenis === 'cek' ? null : tx.hargaMurni,
     price_list: tx.hargaTabel
       ? {
@@ -298,8 +323,18 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
       content_hash: m.docs?.find((x) => x.kind === d.kind)?.hash ?? null,
     })),
     items,
-    // Beli: LM Raja Emas bars sold to the customer (one entry per bar, unique serial number).
-    purchased_bars: tx.beli.map((b) => ({ no: b.no, sku: b.sku, name: b.nama, weight_g: b.berat, serial_number: b.serial, price: b.harga })),
+    // Beli: bars the customer buys (one entry per bar). Also filled when the purchase was cancelled: what they wanted.
+    purchased_bars: tx.beli.map((b) => ({
+      no: b.no,
+      gold_type: b.jenis,
+      sku: b.sku,
+      name: b.nama,
+      weight_g: b.berat,
+      serial_number: b.serial,
+      price: b.harga,
+      price_per_gram: Math.round(b.harga / b.berat),
+      price_source: b.sku ? 'price_list' : 'manual',
+    })),
     payment: {
       method: tx.pembayaran?.metode ?? (tx.bank ? 'transfer' : null),
       cash_received: tx.pembayaran?.diterima ?? null,
@@ -332,7 +367,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     paid_at: tx.paidAt,
     received_at: tx.receivedAt,
     completed_at: tx.completedAt,
-    cancelled_at: tx.status === 'batal' ? iso(m.cancel?.at ?? m.decline ?? tx.completedAt) : null,
+    cancelled_at: tx.status === 'batal' ? tx.completedAt : null,
     whatsapp_sent_at: tx.waSentAt,
     updated_at: iso(row.updated_at),
   };
@@ -515,7 +550,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const limit = parseLimit(qs.limit);
     const since = parseTime(qs.updated_since, 'updated_since');
     const cur = decCursor(qs.cursor);
-    const nik = qs.nik ? (/^(SIM|PASPOR)-[A-Z0-9]{6,16}$/i.test(qs.nik) ? qs.nik.toUpperCase() : qs.nik.replace(/\D/g, '')) : null;
+    const nik = qs.nik ? normNik(qs.nik) : null;
     const phone = qs.phone ? waNumber(qs.phone) : null;
     if (qs.phone && !phone) throw new ApiError(400, 'invalid_parameter', 'phone tidak valid, mis. 081234567890 atau +6281234567890');
     const rows = await q(
@@ -548,8 +583,7 @@ export async function crmRoutes(app: FastifyInstance) {
 
   app.get('/customers/:nik', async (req, reply) => {
     const k = keyFor(req);
-    const rawNik = String((req.params as any).nik).toUpperCase();
-    const nik = /^(SIM|PASPOR)-[A-Z0-9]{6,16}$/.test(rawNik) ? rawNik : rawNik.replace(/\D/g, '');
+    const nik = normNik(String((req.params as any).nik));
     const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
     const vs = c ? ((await visitsByNik([nik], k.branch_id)).get(nik) ?? []) : [];
     if (!c || (k.branch_id && !vs.length)) throw new ApiError(404, 'not_found', 'Pelanggan tidak ditemukan');
@@ -576,6 +610,9 @@ export async function crmRoutes(app: FastifyInstance) {
     const statuses = qs.status ? qs.status.split(',').map((s) => s.trim()) : null;
     const bad = statuses?.find((s) => !(s in STATUS_LABEL));
     if (bad) throw new ApiError(400, 'invalid_parameter', `status "${bad}" tidak dikenal (${Object.keys(STATUS_LABEL).join(', ')})`);
+    const outcomes = qs.outcome ? qs.outcome.split(',').map((s) => s.trim()) : [];
+    const badOutcome = outcomes.find((s) => !Object.hasOwn(OUTCOME_SQL, s));
+    if (badOutcome) throw new ApiError(400, 'invalid_parameter', `outcome "${badOutcome}" tidak dikenal (${Object.keys(OUTCOME_SQL).join(', ')})`);
     const type = qs.type || null;
     if (type && !(type in JENIS_TX_LABEL)) throw new ApiError(400, 'invalid_parameter', `type "${type}" tidak dikenal (${Object.keys(JENIS_TX_LABEL).join(', ')})`);
     let branch: string | null = k.branch_id;
@@ -595,6 +632,9 @@ export async function crmRoutes(app: FastifyInstance) {
           AND ($7::timestamptz IS NULL OR t.created_at >= $7)
           AND ($8::timestamptz IS NULL OR t.created_at < $8)
           AND ($10::text IS NULL OR t.jenis = $10)
+          AND ($11::text IS NULL OR t.batal_kode = $11)
+          AND ($12 OR NOT t.demo)
+          ${outcomes.length ? `AND (${outcomes.map((o) => OUTCOME_SQL[o as Outcome]).join(' OR ')})` : ''}
         ORDER BY t.updated_at, t.id
         LIMIT $9`,
       [
@@ -603,11 +643,13 @@ export async function crmRoutes(app: FastifyInstance) {
         cur?.[1] ?? '00000000-0000-0000-0000-000000000000',
         branch,
         statuses,
-        qs.customer_nik ? qs.customer_nik.replace(/\D/g, '') : null,
+        qs.customer_nik ? normNik(qs.customer_nik) : null,
         from,
         to,
         limit + 1,
         type,
+        qs.reason_code || null,
+        qs.exclude_demo !== 'true',
       ],
     );
     const page = rows.slice(0, limit);

@@ -1,8 +1,8 @@
-// Sell prices of LM Raja Emas (what the customer pays when buying a bar), from the published Google
-// Sheet (CSV). Only the LM Raja Emas bars SKU LMB-01 … LMB-1000 are used; the price is per bar
-// ("Sell price"). Synced every 5 minutes; the last good copy is kept in the database so a restart or a
+// Sell prices of gold bars (what the customer pays when buying one), from the published Google
+// Sheet (CSV): LM Raja Emas (SKU LMB-…) and every other product in it (Kitkat Gold, LM Budaya, …).
+// The price is per bar ("Sell price"). Brands that are not in the sheet are typed by CS. Synced every 5 minutes; the last good copy is kept in the database so a restart or a
 // sheet outage never leaves the counter without prices. Each purchase freezes the list when it starts.
-import type { HargaJual, ProdukLm } from '@rajaemas/shared';
+import { LM_RAJA_EMAS, gramasi, type HargaJual, type ProdukLm } from '@rajaemas/shared';
 import { one, q } from './db.ts';
 
 export const HARGA_JUAL_CSV_URL =
@@ -41,7 +41,10 @@ const num = (v: string) => {
   return Number(/^\d{1,3}([.,]\d{3})+$/.test(s) ? s.replace(/[.,]/g, '') : s.replace(',', '.'));
 };
 
-/** Pure: the LMB-01 … LMB-1000 products out of the sheet. Exported for tests. */
+/** Rp per gram of a bar that cannot be right (a digit too many or missing). Small bars cost more per gram. */
+export const hargaWajar = (harga: number, berat: number) => harga / berat >= 500_000 && harga / berat <= 20_000_000;
+
+/** Pure: the products out of the sheet, LM Raja Emas first, then by jenis and weight. Exported for tests. */
 export function parseHargaJual(csv: string): ProdukLm[] {
   const rows = parseCsv(csv);
   const head = (rows.shift() ?? []).map((h) => h.trim().toLowerCase());
@@ -51,14 +54,22 @@ export function parseHargaJual(csv: string): ProdukLm[] {
   const out: ProdukLm[] = [];
   for (const r of rows) {
     const sku = (r[cSku] ?? '').trim().toUpperCase();
-    if (!/^LMB-\d+$/.test(sku)) continue;
+    if (!sku || out.some((p) => p.sku === sku)) continue;
     const berat = num(r[cBerat]);
     const harga = Math.round(num(r[cHarga]));
     if (!(berat > 0) || !(harga > 0)) continue;
-    const nama = `${(cProd >= 0 && r[cProd]?.trim()) || 'LM Raja Emas'} ${berat.toLocaleString('id-ID')} g`;
-    out.push({ sku, nama, berat, harga });
+    const lmb = /^LMB-\d+$/.test(sku);
+    // A wrong LM Raja Emas price stops the update (see refreshHargaJual); another product is only left out.
+    if (!lmb && !hargaWajar(harga, berat)) continue;
+    const jenis = (cProd >= 0 && r[cProd]?.trim()) || (lmb ? LM_RAJA_EMAS : '');
+    if (!jenis) continue;
+    // Design series: "LMS-B-1-Candi Borobudur" → the design is part of the name.
+    const desain = /^LMS-[^-]+-[\d.]+-(.+)$/i.exec((r[cSku] ?? '').trim())?.[1]?.trim();
+    const nama = [jenis, desain && !jenis.toLowerCase().includes(desain.toLowerCase()) ? desain : null, gramasi(berat)].filter(Boolean).join(' ');
+    out.push({ sku, jenis, nama, berat, harga });
   }
-  return out.sort((a, b) => a.berat - b.berat);
+  const urut = (p: ProdukLm) => (p.jenis === LM_RAJA_EMAS ? '' : p.jenis!);
+  return out.sort((a, b) => urut(a).localeCompare(urut(b)) || a.berat - b.berat || a.nama.localeCompare(b.nama));
 }
 
 export async function refreshHargaJual(): Promise<boolean> {
@@ -67,9 +78,9 @@ export async function refreshHargaJual(): Promise<boolean> {
     const res = await fetch(HARGA_JUAL_CSV_URL, { redirect: 'follow', signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const produk = parseHargaJual(await res.text());
-    if (!produk.length) throw new Error('tidak ada produk LMB di sheet');
+    if (!produk.some((p) => p.sku.startsWith('LMB-'))) throw new Error('tidak ada produk LMB di sheet');
     // A gram of gold is never cheaper than Rp 500.000 or above Rp 20.000.000: catches a broken sheet.
-    const bad = produk.find((p) => p.harga / p.berat < 500_000 || p.harga / p.berat > 20_000_000);
+    const bad = produk.find((p) => !hargaWajar(p.harga, p.berat));
     if (bad) throw new Error(`harga ${bad.sku} tidak wajar (${bad.harga})`);
     latest = { sumber: 'google-sheet', diambil: new Date().toISOString(), produk };
     lastError = null;
@@ -95,7 +106,7 @@ export async function startHargaJualSync() {
   const saved = await one<{ data: HargaJual }>('SELECT data FROM harga_jual_api WHERE id = 1');
   if (saved?.data?.produk?.length) latest = saved.data;
   const ok = await refreshHargaJual();
-  console.log(`[harga-jual] ${ok ? `${latest!.produk.length} produk LMB terambil` : latest ? 'memakai salinan ' + latest.diambil : 'BELUM ADA DATA'}`);
+  console.log(`[harga-jual] ${ok ? `${latest!.produk.length} produk terambil` : latest ? 'memakai salinan ' + latest.diambil : 'BELUM ADA DATA'}`);
   setInterval(() => void refreshHargaJual(), 5 * 60_000).unref();
 }
 

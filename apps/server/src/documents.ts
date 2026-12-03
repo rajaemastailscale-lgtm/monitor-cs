@@ -178,7 +178,7 @@ export function persetujuanContent(tx: Transaction, bank: { bank: string; norek:
   };
 }
 
-/** Beli: the customer agrees to buy these LM Raja Emas bars (serial numbers, frozen prices) and how they pay. */
+/** Beli: the customer agrees to buy these bars (brand, gramasi, serial numbers, prices) and how they pay. */
 export function pembelianContent(tx: Transaction, metode: MetodeBayar) {
   const total = totalTx(tx, 'final');
   return {
@@ -189,7 +189,7 @@ export function pembelianContent(tx: Transaction, metode: MetodeBayar) {
     jenis_transaksi: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
     ...parties(tx),
     daftar_harga: tx.hargaJual ? { sumber: tx.hargaJual.sumber, diambil: tx.hargaJual.diambil } : null,
-    keping: tx.beli.map((b) => ({ no: b.no, sku: b.sku, nama: b.nama, berat: b.berat, serial: b.serial, harga: b.harga })),
+    keping: tx.beli.map((b) => ({ no: b.no, sku: b.sku, jenis: b.jenis, nama: b.nama, berat: b.berat, serial: b.serial, harga: b.harga })),
     items: [],
     total,
     terbilang: terbilang(total) + ' rupiah',

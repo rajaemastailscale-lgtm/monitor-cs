@@ -1,9 +1,10 @@
-// CS console for a purchase (jenis 'beli'): the customer buys LM Raja Emas bars.
-// Products and prices come from the list frozen in the transaction; one row per bar, each with
-// its serial number (required, unique across all sales). Payment: cash or bank transfer.
+// CS console for a purchase (jenis 'beli'): the customer buys gold bars, LM Raja Emas or another brand.
+// Prices come from the list frozen in the transaction, or are typed for a brand that is not on it; one row
+// per bar, each with its serial number (unique per brand across all sales). Payment: cash or bank transfer.
 import { useEffect, useRef, useState } from 'react';
-import { METODE_BAYAR_LABEL, STATUS_LABEL, gram, rupiah, terbilang, totalTx, type BeliItem, type MetodeBayar, type Transaction } from '@rajaemas/shared';
+import { BRAND_LAIN, LM_RAJA_EMAS, METODE_BAYAR_LABEL, STATUS_LABEL, gramasi, kurangSerial, rupiah, terbilang, totalTx, type BeliItem, type MetodeBayar, type ProdukLm, type Transaction } from '@rajaemas/shared';
 import { api } from '../../api';
+import TidakJadi from '../../components/TidakJadi';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
 
@@ -15,62 +16,159 @@ const fileToDataUrl = (f: File) =>
     r.readAsDataURL(f);
   });
 
-/** Product picker + bar list with serial numbers (steps welcome / produk). */
-export function BeliItems({ tx, run }: { tx: Transaction; run: Run }) {
+const LAINNYA = '__lainnya';
+
+/** "1.234.567" ← digits only */
+const ribuan = (v: string) => (v ? Number(v).toLocaleString('id-ID') : '');
+
+/**
+ * Adds bars: jenis emas, gramasi, price. Products on the price list fill the price themselves;
+ * for another brand (Antam, UBS, …) CS types gramasi and price per bar.
+ */
+function TambahKeping({ tx, run }: { tx: Transaction; run: Run }) {
   const produk = tx.hargaJual?.produk ?? [];
-  const [sku, setSku] = useState(produk.find((p) => p.sku === 'LMB-1')?.sku ?? produk[0]?.sku ?? '');
-  const [jumlah, setJumlah] = useState(1);
+  const jenisOf = (p: ProdukLm) => p.jenis ?? LM_RAJA_EMAS;
+  const daftar = [...new Set(produk.map(jenisOf))];
+  const [jenis, setJenis] = useState(daftar[0] ?? BRAND_LAIN[0]);
+  const [brand, setBrand] = useState('');
+  const pilihan = produk.filter((p) => jenisOf(p) === jenis);
+  const [sku, setSku] = useState(pilihan.find((p) => p.berat === 1)?.sku ?? pilihan[0]?.sku ?? '');
+  const [berat, setBerat] = useState('');
+  const [harga, setHarga] = useState('');
+  const [jumlah, setJumlah] = useState('1');
+  const [tanpaSerial, setTanpaSerial] = useState(false);
+
+  const p = pilihan.find((x) => x.sku === sku);
+  const manual = !pilihan.length;
+  const g = manual ? Number(berat.replace(',', '.')) || 0 : (p?.berat ?? 0);
+  const rp = manual ? Number(harga) || 0 : (p?.harga ?? 0);
+  const n = Math.max(0, Math.min(50, Math.floor(Number(jumlah) || 0)));
+  const namaJenis = jenis === LAINNYA ? brand.trim() : jenis;
+  const siap = n > 0 && g > 0 && rp > 0 && namaJenis.length >= 2;
+
+  const gantiJenis = (v: string) => {
+    setJenis(v);
+    const list = produk.filter((x) => jenisOf(x) === v);
+    setSku(list.find((x) => x.berat === 1)?.sku ?? list[0]?.sku ?? '');
+    if (list.length) setTanpaSerial(false);
+  };
+  const tambah = () =>
+    run(
+      async () => {
+        await api(`/api/tx/${tx.id}/beli`, { body: manual ? { jenis: namaJenis, berat: g, harga: rp, jumlah: n, tanpaSerial } : { sku, jumlah: n } });
+        setBerat('');
+        setHarga('');
+        setJumlah('1');
+      },
+      `${n} keping ditambahkan${tanpaSerial ? '' : ' — isi nomor serinya'}`,
+    );
+
+  return (
+    <form
+      className="body beli-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (siap) tambah();
+      }}
+    >
+      <div>
+        <label className="f" htmlFor="beli-jenis">Jenis emas</label>
+        <select id="beli-jenis" className="in" value={jenis} onChange={(e) => gantiJenis(e.target.value)}>
+          <optgroup label="Harga dari daftar">
+            {daftar.map((j) => (
+              <option key={j} value={j}>
+                {j}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Brand lain (harga diketik)">
+            {BRAND_LAIN.filter((b) => !daftar.includes(b)).map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+            <option value={LAINNYA}>Lainnya…</option>
+          </optgroup>
+        </select>
+        {jenis === LAINNYA && (
+          <input className="in" style={{ marginTop: 8 }} aria-label="Nama brand" placeholder="Nama brand / jenis emas" maxLength={40} value={brand} onChange={(e) => setBrand(e.target.value)} autoFocus />
+        )}
+      </div>
+      <div>
+        <label className="f" htmlFor="beli-gramasi">Gramasi{manual ? ' (gram)' : ''}</label>
+        {manual ? (
+          <input id="beli-gramasi" className="in" inputMode="decimal" placeholder="mis. 5 atau 0,5" value={berat} onChange={(e) => setBerat(e.target.value.replace(/[^\d.,]/g, ''))} />
+        ) : (
+          <select id="beli-gramasi" className="in" value={sku} onChange={(e) => setSku(e.target.value)}>
+            {pilihan.map((x) => (
+              <option key={x.sku} value={x.sku}>
+                {/* design series: several products with the same weight */}
+                {pilihan.some((y) => y !== x && y.berat === x.berat) ? x.nama.replace(`${jenis} `, '') : gramasi(x.berat)}
+                {pilihan.some((y) => y !== x && y.nama === x.nama) ? ` · ${x.sku}` : ''}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <div>
+        <label className="f" htmlFor="beli-harga">Harga per keping (Rp)</label>
+        <input
+          id="beli-harga"
+          className="in"
+          inputMode="numeric"
+          placeholder="mis. 12.500.000"
+          readOnly={!manual}
+          value={manual ? ribuan(harga) : rp.toLocaleString('id-ID')}
+          onChange={(e) => setHarga(e.target.value.replace(/\D/g, '').slice(0, 13))}
+        />
+        <div className="muted hint">{g > 0 && rp > 0 ? `${rupiah(Math.round(rp / g))}/gram` : manual ? 'Harga jual sesuai brand' : ''}</div>
+      </div>
+      <div>
+        <label className="f" htmlFor="beli-jumlah">Keping</label>
+        <input id="beli-jumlah" className="in" inputMode="numeric" value={jumlah} onChange={(e) => setJumlah(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+      </div>
+      <div className="aksi">
+        {manual && (
+          <label>
+            <input type="checkbox" checked={tanpaSerial} onChange={(e) => setTanpaSerial(e.target.checked)} />
+            Tidak ada nomor seri
+          </label>
+        )}
+        <span>
+          Jumlah: <b>{rupiah(rp * n)}</b>
+        </span>
+        <button className="btn gold" disabled={!siap}>
+          + Tambah
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Bars the customer buys, with serial numbers (steps welcome / produk). */
+export function BeliItems({ tx, run }: { tx: Transaction; run: Run }) {
   const editable = tx.status === 'aktif' && (tx.step === 'welcome' || tx.step === 'produk');
-  const p = produk.find((x) => x.sku === sku);
-  const kurang = tx.beli.filter((b) => !b.serial).length;
+  const kurang = tx.beli.filter(kurangSerial).length;
 
   return (
     <div className="card" style={{ marginBottom: 16 }}>
       <header>
-        Logam mulia dibeli · {tx.beli.length} keping
+        Emas dibeli · {tx.beli.length} keping
         <small>
-          harga jual LM Raja Emas dikunci{' '}
+          daftar harga dikunci{' '}
           {tx.hargaJual && new Date(tx.hargaJual.diambil).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
         </small>
       </header>
-      {editable && (
-        <div className="body row" style={{ alignItems: 'flex-end', flexWrap: 'wrap', gap: 10, borderBottom: '1px solid var(--line)' }}>
-          <div style={{ flex: 2, minWidth: 260 }}>
-            <label className="f">Produk</label>
-            <select className="in" value={sku} onChange={(e) => setSku(e.target.value)}>
-              {produk.map((x) => (
-                <option key={x.sku} value={x.sku}>
-                  {x.sku} · {x.nama} · {rupiah(x.harga)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div style={{ width: 110 }}>
-            <label className="f">Jumlah keping</label>
-            <input className="in" type="number" min={1} max={50} value={jumlah} onChange={(e) => setJumlah(Math.max(1, Math.min(50, Number(e.target.value) || 1)))} />
-          </div>
-          <div className="muted" style={{ minWidth: 140, paddingBottom: 10 }}>
-            = <b>{rupiah((p?.harga ?? 0) * jumlah)}</b>
-          </div>
-          <button
-            className="btn gold"
-            disabled={!p}
-            onClick={() => run(() => api(`/api/tx/${tx.id}/beli`, { body: { sku, jumlah } }), `${jumlah} keping ditambahkan — isi nomor serinya`)}
-          >
-            + Tambah
-          </button>
-        </div>
-      )}
+      {editable && <TambahKeping tx={tx} run={run} />}
       {!tx.beli.length ? (
-        <div className="body muted">Belum ada logam mulia. Pilih produk dan jumlah keping, lalu isi nomor seri tiap keping.</div>
+        <div className="body muted">Belum ada emas. Pilih jenis emas, gramasi, dan jumlah keping, lalu isi nomor seri tiap keping.</div>
       ) : (
         <table className="items stackable">
           <thead>
             <tr>
               <th>No</th>
-              <th>SKU</th>
-              <th>Produk</th>
-              <th className="num">Berat</th>
+              <th>Jenis emas</th>
+              <th className="num">Gramasi</th>
               <th>Nomor seri</th>
               <th className="num">Harga</th>
               {editable && <th />}
@@ -80,16 +178,14 @@ export function BeliItems({ tx, run }: { tx: Transaction; run: Run }) {
             {tx.beli.map((b) => (
               <tr key={b.id}>
                 <td data-label="No">{b.no}</td>
-                <td className="muted" data-label="SKU">
-                  {b.sku}
+                <td data-label="Jenis emas" className="m-title">
+                  <b>{b.jenis}</b>
+                  <div className="muted" style={{ fontSize: 12 }}>{b.sku ? `${b.nama} · ${b.sku}` : 'harga diketik CS'}</div>
                 </td>
-                <td data-label="Produk" className="m-title">
-                  <b>{b.nama}</b>
+                <td className="num" data-label="Gramasi">
+                  {gramasi(b.berat)}
                 </td>
-                <td className="num" data-label="Berat">
-                  {gram(b.berat, b.berat < 1 ? 1 : 0)}
-                </td>
-                <td data-label="Nomor seri">{editable ? <SerialInput b={b} run={run} /> : <b style={{ letterSpacing: 1 }}>{b.serial}</b>}</td>
+                <td data-label="Nomor seri">{b.tanpaSerial ? <span className="muted">tanpa nomor seri</span> : editable ? <SerialInput b={b} run={run} /> : <b style={{ letterSpacing: 1 }}>{b.serial}</b>}</td>
                 <td className="num" data-label="Harga">
                   <b>{rupiah(b.harga)}</b>
                 </td>
@@ -107,7 +203,7 @@ export function BeliItems({ tx, run }: { tx: Transaction; run: Run }) {
       )}
       <div className="body row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <span className={kurang ? 'pill bad' : tx.beli.length ? 'pill ok' : 'pill wait'}>
-          {kurang ? `${kurang} keping belum ada nomor seri` : tx.beli.length ? '✓ Semua nomor seri terisi' : 'Belum ada keping'}
+          {kurang ? `${kurang} keping belum ada nomor seri` : tx.beli.length ? '✓ Nomor seri lengkap' : 'Belum ada keping'}
         </span>
         <span>
           Total: <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'final'))}</b>
@@ -149,6 +245,7 @@ function SerialInput({ b, run }: { b: BeliItem; run: Run }) {
 /** After the customer signed: record the payment (cash / transfer), then wait for the handover signature. */
 export function BeliDone({ tx, run, close }: { tx: Transaction; run: Run; close: () => void }) {
   const total = totalTx(tx, 'final');
+  const [batal, setBatal] = useState(false);
   const [metode, setMetode] = useState<MetodeBayar>(tx.pembayaran?.metode ?? 'tunai');
   const [diterima, setDiterima] = useState('');
   const [bukti, setBukti] = useState<string | null>(null);
@@ -168,7 +265,7 @@ export function BeliDone({ tx, run, close }: { tx: Transaction; run: Run; close:
         <ol style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13 }}>
           {tx.beli.map((b) => (
             <li key={b.id}>
-              {b.nama} · <b>{b.serial}</b>
+              {b.nama} · <b>{b.serial ?? 'tanpa nomor seri'}</b>
             </li>
           ))}
         </ol>
@@ -186,7 +283,7 @@ export function BeliDone({ tx, run, close }: { tx: Transaction; run: Run; close:
             <>
               <p style={{ marginTop: 0 }}>
                 Pembeli memilih <b>{tx.pembayaran ? METODE_BAYAR_LABEL[tx.pembayaran.metode] : '–'}</b>. Terima pembayaran <b>{rupiah(total)}</b>, lalu catat
-                di sini. Setelah itu serahkan logam mulia — pembeli menandatangani serah terima di tablet.
+                di sini. Setelah itu serahkan emasnya — pembeli menandatangani serah terima di tablet.
               </p>
               <div className="chips">
                 {(Object.keys(METODE_BAYAR_LABEL) as MetodeBayar[]).map((m) => (
@@ -253,6 +350,20 @@ export function BeliDone({ tx, run, close }: { tx: Transaction; run: Run; close:
               >
                 {metode === 'tunai' ? 'Uang tunai sudah diterima' : 'Simpan bukti transfer'}
               </button>
+              <button className="btn ghost" style={{ marginTop: 12, marginLeft: 8 }} onClick={() => setBatal(true)}>
+                Pembeli tidak jadi
+              </button>
+              {batal && (
+                <TidakJadi
+                  jenis={tx.jenis}
+                  petugas
+                  onClose={() => setBatal(false)}
+                  onSubmit={(body) => {
+                    setBatal(false);
+                    run(() => api(`/api/tx/${tx.id}/cancel`, { body }), 'Transaksi dibatalkan');
+                  }}
+                />
+              )}
             </>
           )}
 

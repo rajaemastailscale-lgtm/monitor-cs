@@ -1,0 +1,199 @@
+// Beli Emas with other brands, the reason when a sale or purchase does not go through, and both in the CRM API.
+// Database tests need TEST_DATABASE_URL (see cek.test.ts).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const PIN = '123456';
+
+if (TEST_DATABASE_URL) {
+  process.env.DATABASE_URL = TEST_DATABASE_URL;
+  process.env.APP_SECRET = 'test-secret';
+  process.env.PUBLIC_WEB_URL = 'http://test.local';
+  process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
+  for (const k of ['WA_DIAL_URL', 'WA_DIAL_TOKEN', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY']) process.env[k] = '';
+} else process.env.DATABASE_URL ??= 'postgres://x@127.0.0.1:1/x';
+
+const CSV = `SKU,Product,Weight (g),Sell price,Buyback price
+LMK-20,Kitkat Gold,20,46166800,43760000
+LMB-5,LM Raja Emas,5,11569000,
+LMB-01,LM Raja Emas,0.1,285000,
+LMS-B-1-Candi Borobudur,LM Budaya,1,2335000,
+LMS-IH-0.5-Idul Adha,LM Idul Adha,0.5,1230000,
+LMX-1,Salah Harga,1,2335,
+`;
+
+test('daftar harga jual: semua produk sheet, LM Raja Emas lebih dulu, harga tidak wajar dilewati', async () => {
+  const { parseHargaJual } = await import('./hargajual.ts');
+  const p = parseHargaJual(CSV);
+  assert.deepEqual(
+    p.map((x) => [x.sku, x.jenis, x.nama]),
+    [
+      ['LMB-01', 'LM Raja Emas', 'LM Raja Emas 0,1 g'],
+      ['LMB-5', 'LM Raja Emas', 'LM Raja Emas 5 g'],
+      ['LMK-20', 'Kitkat Gold', 'Kitkat Gold 20 g'],
+      ['LMS-B-1-CANDI BOROBUDUR', 'LM Budaya', 'LM Budaya Candi Borobudur 1 g'],
+      ['LMS-IH-0.5-IDUL ADHA', 'LM Idul Adha', 'LM Idul Adha 0,5 g'],
+    ],
+  );
+});
+
+test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {
+  const { applySchema, one, q, pool } = await import('./db.ts');
+  const { hashPin } = await import('./auth.ts');
+  const { parseHargaJual } = await import('./hargajual.ts');
+  const Fastify = (await import('fastify')).default;
+  const cors = (await import('@fastify/cors')).default;
+  const websocket = (await import('@fastify/websocket')).default;
+  const { routes } = await import('./routes.ts');
+  const { crmRoutes } = await import('./crm.ts');
+  await applySchema();
+
+  const suffix = randomUUID().slice(0, 8);
+  const kode = `TJ-${suffix}`;
+  const SN = `AB ${suffix.toUpperCase()}`; // unique, so the test can run again on the same database
+  const branch = await one(`INSERT INTO branches (kode, nama, alamat, harga_murni, harga_updated_at) VALUES ($1, 'Cabang Uji', 'Jl. Uji', 2000000, now()) RETURNING id`, [kode]);
+  const token = randomUUID();
+  const counter = await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'C1', $2, $3) RETURNING id`, [branch.id, token, randomUUID()]);
+  const staff = (u: string, role: string) => one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [branch.id, u.toUpperCase(), u, hashPin(PIN), role]);
+  const csRow = await staff(`cs-${suffix}`, 'cs');
+  await staff(`admin-${suffix}`, 'admin');
+  await staff(`hs-${suffix}`, 'headstore');
+
+  const app = Fastify({ logger: false });
+  t.after(async () => {
+    await app.close();
+    await pool.end();
+  });
+  await app.register(cors, { origin: true });
+  await app.register(websocket);
+  await app.register(routes);
+  await app.register(crmRoutes, { prefix: '/api/crm/v1' });
+  await app.ready();
+  const login = async (username: string) => (await app.inject({ method: 'POST', url: '/api/login', payload: { username, pin: PIN } })).json().token as string;
+  const call = async (tok: string | null, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: Record<string, unknown>) => {
+    const r = await app.inject({ method, url, headers: tok ? { authorization: `Bearer ${tok}` } : {}, ...(payload ? { payload } : {}) });
+    return { status: r.statusCode, body: r.json() };
+  };
+  const cs = await login(`cs-${suffix}`);
+  const admin = await login(`admin-${suffix}`);
+  const hs = await login(`hs-${suffix}`);
+  const display = (path: string, body: Record<string, unknown>) => call(null, 'POST', `/api/display/${token}/${path}`, body);
+
+  // Transactions are inserted directly: creating one needs a KTP photo and Dukcapil.
+  const hargaJual = { sumber: 'google-sheet', diambil: new Date().toISOString(), produk: parseHargaJual(CSV) };
+  let n = 0;
+  const mulai = async (jenis: string, step: string, status = 'aktif') => {
+    const r = await one(
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, jenis, step, status, harga_jual)
+       VALUES ($1,$2,$3,$4,$5,2000000,$6,$7,$8,$9) RETURNING id`,
+      [`UJI/${suffix}/${++n}`, branch.id, counter.id, csRow.id, JSON.stringify({ nama: 'PEMBELI UJI', nik: '3201010101010009', hp: '081234567890' }), jenis, step, status, jenis === 'beli' ? JSON.stringify(hargaJual) : null],
+    );
+    await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [r.id, counter.id]);
+    return r.id as string;
+  };
+  const ttd = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  // ---- beli: daftar harga + brand lain ----
+  const a = await mulai('beli', 'produk');
+  const add = (id: string, body: Record<string, unknown>) => call(cs, 'POST', `/api/tx/${id}/beli`, body);
+  assert.equal((await add(a, { sku: 'LMK-20', jumlah: 1 })).status, 200);
+  assert.equal((await add(a, { jenis: ' LM  Antam ', berat: 5, harga: 12_500_000, jumlah: 1 })).status, 200);
+  assert.equal((await add(a, { jenis: 'Toko Lokal', berat: 0.5, harga: 1_100_000, jumlah: 1, tanpaSerial: true })).status, 200);
+  assert.match((await add(a, { jenis: 'LM Antam', berat: 5, harga: 1_250_000 })).body.error, /tidak wajar/);
+  assert.match((await add(a, { jenis: 'lm raja emas', berat: 5, harga: 11_000_000 })).body.error, /daftar harga/);
+  assert.equal((await add(a, { jenis: 'LM Antam', berat: 0, harga: 11_000_000 })).status, 400);
+  assert.equal((await add(a, { berat: 5, harga: 11_000_000 })).status, 400);
+
+  let tx = (await call(cs, 'GET', `/api/tx/${a}`)).body;
+  assert.deepEqual(
+    tx.beli.map((b: any) => [b.jenis, b.sku, b.berat, b.harga, b.tanpaSerial]),
+    [
+      ['Kitkat Gold', 'LMK-20', 20, 46_166_800, false],
+      ['LM Antam', null, 5, 12_500_000, false],
+      ['Toko Lokal', null, 0.5, 1_100_000, true],
+    ],
+  );
+  assert.equal((await call(cs, 'POST', `/api/tx/${a}/step`, { step: 'persetujuan' })).status, 400, 'nomor seri masih kurang');
+  const seri = (i: number, serial: string) => call(cs, 'PATCH', `/api/beli/${tx.beli[i].id}`, { serial });
+  assert.equal((await seri(0, SN)).status, 200);
+  assert.equal((await seri(1, SN)).status, 200, 'nomor yang sama boleh di brand berbeda');
+  assert.equal((await seri(2, SN)).status, 400, 'keping tanpa nomor seri');
+  assert.equal((await call(cs, 'POST', `/api/tx/${a}/step`, { step: 'persetujuan' })).status, 200);
+  const setuju = await display('approve', { setuju: true, metode: 'tunai', pernyataan: true, signature: ttd });
+  assert.equal(setuju.status, 200, JSON.stringify(setuju.body));
+  const total = 46_166_800 + 12_500_000 + 1_100_000;
+  assert.equal((await call(cs, 'POST', `/api/tx/${a}/paid`, { metode: 'tunai' })).status, 200);
+  assert.equal((await call(cs, 'POST', `/api/tx/${a}/cancel`, { alasanKode: 'berubah_pikiran' })).status, 400, 'sudah dibayar: tidak bisa dibatalkan');
+
+  // ---- beli: tanda tangan lalu tidak jadi membayar; nomor seri lepas ----
+  const b = await mulai('beli', 'produk');
+  await add(b, { jenis: 'LM ANTAM', berat: 10, harga: 25_000_000 });
+  tx = (await call(cs, 'GET', `/api/tx/${b}`)).body;
+  assert.match((await seri(0, SN)).body.error, /sudah tercatat terjual/, 'nomor seri ganda di brand yang sama');
+  assert.equal((await seri(0, `${SN}-2`)).status, 200);
+  await call(cs, 'POST', `/api/tx/${b}/step`, { step: 'persetujuan' });
+  await display('approve', { setuju: true, metode: 'transfer', pernyataan: true, signature: ttd });
+  assert.equal((await call(cs, 'POST', `/api/tx/${b}/cancel`, {})).status, 400, 'alasan wajib');
+  assert.equal((await call(cs, 'POST', `/api/tx/${b}/cancel`, { alasanKode: 'lainnya' })).status, 400, 'lainnya wajib ditulis');
+  assert.equal((await call(cs, 'POST', `/api/tx/${b}/cancel`, { alasanKode: 'hasil_tidak_sesuai' })).status, 400, 'alasan jual tidak berlaku untuk beli');
+  assert.equal((await call(cs, 'POST', `/api/tx/${b}/cancel`, { alasanKode: 'dana_belum_cukup', catatan: 'kurang 2 juta' })).status, 200);
+  assert.equal((await one('SELECT aktif FROM beli_items WHERE tx_id = $1', [b])).aktif, false);
+
+  // ---- jual: pelanggan menolak di tablet ----
+  const c = await mulai('jual', 'persetujuan');
+  assert.equal((await display('approve', { setuju: false })).status, 400, 'alasan wajib di tablet');
+  assert.equal((await display('approve', { setuju: false, alasanKode: 'salah_input' })).status, 400, 'alasan khusus petugas');
+  assert.equal((await display('approve', { setuju: false, alasanKode: 'harga_tidak_cocok' })).status, 200);
+  const row = await one('SELECT status, batal_kode, batal_alasan, batal_catatan, batal_oleh, batal_nama FROM transactions WHERE id = $1', [c]);
+  assert.deepEqual({ ...row }, { status: 'batal', batal_kode: 'harga_tidak_cocok', batal_alasan: 'Harga belum cocok', batal_catatan: null, batal_oleh: 'pelanggan', batal_nama: null });
+
+  // ---- jual: ditolak Head Store ----
+  const d = await mulai('jual', 'pembayaran', 'menunggu_validasi');
+  assert.equal((await call(hs, 'POST', `/api/headstore/tx/${d}/tolak`, { alasan: 'Berat tidak cocok' })).status, 200);
+  const riwayat = (await call(cs, 'GET', '/api/transactions')).body;
+  assert.equal(riwayat.find((r: any) => r.id === d).batal_kode, 'ditolak_head_store');
+
+  // ---- data lama: batal sebelum kolom ini ada, diisi dari audit log saat server mulai ----
+  const e = await mulai('jual', 'cek', 'batal');
+  await q(`INSERT INTO audit_log (tx_id, actor, action, data) VALUES ($1, 'CS LAMA', 'tx.cancel', '{"alasan":"pelanggan pergi"}')`, [e]);
+  const f = await mulai('beli', 'persetujuan', 'batal');
+  await q(`INSERT INTO audit_log (tx_id, actor, action, data) VALUES ($1, 'pelanggan', 'tx.decline', '{"total":1}')`, [f]);
+  await applySchema();
+  const g = await mulai('jual', 'cek');
+  await q('UPDATE transactions SET demo = true WHERE id = $1', [g]);
+
+  // ---- CRM ----
+  const key = (await call(admin, 'POST', '/api/admin/api-keys', { name: 'Tes', branchOnly: true })).body.key as string;
+  const visits = async (qs: string) => {
+    const r = await call(key, 'GET', `/api/crm/v1/visits?limit=100${qs}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.data as any[];
+  };
+  const ids = (v: any[]) => v.map((x) => x.id).sort();
+  const semua = await visits('');
+  const v = (id: string) => semua.find((x) => x.id === id);
+  assert.equal(semua.length, 7);
+  assert.deepEqual([v(a).deal, v(a).outcome, v(a).cancellation, v(a).totals.nota_total], [true, 'sold', null, total]);
+  assert.deepEqual(v(a).purchased_bars[1], {
+    no: 2, gold_type: 'LM Antam', sku: null, name: 'LM Antam 5 g', weight_g: 5, serial_number: SN, price: 12_500_000, price_per_gram: 2_500_000, price_source: 'manual',
+  });
+  assert.deepEqual([v(b).deal, v(b).outcome, v(b).cancel_reason], [false, 'cancelled', 'Dana belum cukup — kurang 2 juta']);
+  assert.equal(v(b).totals.nota_total, null);
+  assert.equal(v(b).purchased_bars.length, 1, 'emas yang sempat dipilih tetap terlihat');
+  assert.deepEqual([v(b).cancellation.reason_code, v(b).cancellation.by, v(b).cancellation.by_name], ['dana_belum_cukup', 'staff', `CS-${suffix}`.toUpperCase()]);
+  assert.deepEqual([v(c).deal, v(c).outcome, v(c).cancellation.by], [false, 'cancelled_by_customer', 'customer']);
+  assert.ok(v(c).cancellation.at && v(c).cancelled_at);
+  assert.deepEqual([v(d).cancellation.reason_code, v(d).cancellation.note, v(d).cancellation.by], ['ditolak_head_store', 'Berat tidak cocok', 'head_store']);
+  assert.deepEqual([v(e).cancellation.reason_code, v(e).cancel_reason, v(e).cancellation.by_name], ['lainnya', 'pelanggan pergi', 'CS LAMA']);
+  assert.deepEqual([v(f).outcome, v(f).cancellation.reason_code], ['cancelled_by_customer', null]);
+  assert.deepEqual([v(g).deal, v(g).is_demo], [null, true]);
+  assert.deepEqual(ids(await visits('&outcome=sold')), [a]);
+  assert.deepEqual(ids(await visits('&outcome=cancelled_by_customer,cancelled')), [b, c, d, e, f].sort());
+  assert.deepEqual(ids(await visits('&type=beli&outcome=cancelled')), [b]);
+  assert.deepEqual(ids(await visits('&reason_code=harga_tidak_cocok')), [c]);
+  assert.equal((await visits('&exclude_demo=true')).length, 6);
+  assert.equal((await call(key, 'GET', '/api/crm/v1/visits?outcome=toString')).status, 400);
+});

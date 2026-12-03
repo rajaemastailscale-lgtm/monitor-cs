@@ -6,8 +6,8 @@ pelanggan secara langsung:
 - **Jual (buyback)** — penimbangan, uji kadar XRF dan/atau timbangan air, perhitungan harga,
   persetujuan, tanda tangan BAST, pembayaran (transfer oleh Finance pusat atau tunai), sampai nota dan
   laporan uji kadar yang bisa diverifikasi.
-- **Beli LM Raja Emas** — pelanggan membeli logam mulia LMB-01 … LMB-1000 dengan harga jual resmi,
-  nomor seri tiap keping dicatat dan unik, bayar tunai/transfer, serah terima bertanda tangan.
+- **Beli Emas** — pelanggan membeli emas batangan: LM Raja Emas dan produk lain di daftar harga jual, atau
+  brand lain (Antam, UBS, …) dengan gramasi dan harga yang diketik CS; nomor seri tiap keping dicatat dan unik, bayar tunai/transfer, serah terima bertanda tangan.
 
 Dirancang untuk 135 cabang, dengan perangkat yang sudah ada: kamera **TP-Link Tapo C200C**,
 timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), timbangan air **Alfa Mirage / Matsuhaku TWS-153**, dan XRF **LANscientific** dengan software **PEDX**
@@ -22,7 +22,8 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | E-meterai | Surat Keterangan Kepemilikan dibubuhi e-meterai lewat ezMeterai setelah pelanggan tanda tangan | [5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai) |
 | Cek Emas | Pemeriksaan berat & kadar seperti Jual tanpa harga; hasil dikirim ke WhatsApp | [6b](#6b-alur-cek-emas) |
 | WhatsApp Dial by ACS | Menggantikan api.co.id untuk WhatsApp (KTP, Dukcapil, cek rekening tetap api.co.id) | [5.11](#511-template-whatsapp) |
-| Beli LM Raja Emas | Harga jual dari Google Sheet, nomor seri wajib & unik, surat pembelian, serah terima | [6a](#6a-alur-beli-lm-raja-emas) |
+| Beli Emas | Jenis emas, gramasi, harga (daftar Google Sheet atau diketik untuk brand lain), nomor seri unik, surat pembelian, serah terima | [6a](#6a-alur-beli-emas) |
+| Alasan tidak jadi | Jual / beli yang tidak jadi: alasan dipilih pelanggan atau CS, tersimpan di database dan API CRM | [6c](#6c-alasan-tidak-jadi) |
 | Timbangan air | Alfa Mirage / Matsuhaku TWS-153 lewat RS232 kedua di Orange Pi, atau input manual | [5.4b](#54b-timbangan-air-alfa-mirage--matsuhaku-tws-153) |
 | Pilihan pengukuran untuk harga | CS memilih satu titik XRF, rata-rata XRF, atau satu hasil timbangan air per item | [7](#7-aturan-bisnis-berat-kadar-karat-harga) |
 | Finance pusat (`/finance`) | Pembayaran ke penjual semua cabang, unggah bukti, batalkan, **tercatat siapa yang membayar** | [5.7](#57-pembayaran-tahap-akhir--tanpa-tanda-terima) |
@@ -714,28 +715,33 @@ Server memeriksa syarat setiap perpindahan tahap; misalnya tidak bisa ke *Perset
 item tanpa berat, tanpa hasil XRF/timbangan air, atau pengukuran pilihannya sudah dihapus, dan tidak
 bisa ke *Validasi* sebelum pelanggan setuju.
 
-## 6a. Alur beli LM Raja Emas
+## 6a. Alur beli emas
 
-Jenis transaksi **Beli LM Raja Emas** (`jenis = 'beli'`) dipilih saat membuat transaksi. Identitas tetap
+Jenis transaksi **Beli Emas** (`jenis = 'beli'`) dipilih saat membuat transaksi. Identitas tetap
 KTP + Dukcapil. Tahapnya sendiri (6 tahap):
 
 | Tahap | CS (konsol) | Pelanggan (tablet) |
 |---|---|---|
-| 1 Selamat datang | Pilih produk & jumlah keping | Sapaan + survei sumber |
+| 1 Selamat datang | Pilih **jenis emas, gramasi, harga**, jumlah keping | Sapaan + survei sumber |
 | 2 Pilih produk | Isi/scan **nomor seri tiap keping** (Enter pindah ke keping berikutnya) | Daftar keping, nomor seri, harga, total (langsung) |
 | 3 Persetujuan | Menunggu | Pilih **Tunai / Transfer bank**, baca **Surat Persetujuan Pembelian Logam Mulia** (SPB), TTD |
 | 4 Pembayaran | Catat pembayaran: tunai (uang diterima → kembalian) atau transfer (bukti wajib) | Instruksi bayar + rating |
 | 5 Serah terima | Serahkan logam mulia | Cocokkan nomor seri di kemasan, centang, **TTD serah terima** |
 | 6 Selesai | Kirim WhatsApp, tutup counter | Nota penjualan (dengan nomor seri) |
 
-- **Harga** dari Google Sheet harga LM (kolom *Sell price*, per keping; hanya SKU `LMB-01` … `LMB-1000`).
+- **Jenis emas di daftar harga** (LM Raja Emas, Kitkat Gold, LM Budaya, …): harga terisi sendiri dan terkunci.
+  Dari Google Sheet harga (kolom *Product*, *Weight*, *Sell price* per keping; semua baris yang lengkap).
   Diambil tiap 5 menit (`src/hargajual.ts`), salinan terakhir di tabel `harga_jual_api`, dan **dibekukan ke
   transaksi** saat dimulai (`transactions.harga_jual`). Kolom *Buyback price* di sheet tidak dipakai —
   harga beli emas tetap dari api-harga.
-- **Nomor seri** wajib, huruf besar, 3–40 karakter, dan **unik di semua penjualan yang tidak batal**
-  (indeks unik `beli_items(serial) WHERE aktif`). Transaksi batal melepas nomor serinya. Nomor seri dan
+- **Brand lain** (Antam, UBS, Galeri 24, Lotus Archi, HRTA, King Halim, atau diketik): CS mengetik gramasi dan harga
+  per keping. Harga di luar Rp 500 ribu – 20 juta per gram ditolak (salah ketik nol). Tersimpan tanpa SKU; boleh
+  ditandai *Tidak ada nomor seri*.
+- **Nomor seri** wajib, huruf besar, 3–40 karakter, dan **unik per jenis emas di semua penjualan yang tidak batal**
+  (indeks unik `beli_items(lower(jenis), serial) WHERE aktif`). Transaksi batal melepas nomor serinya. Nomor seri dan
   daftar keping terkunci setelah tahap Persetujuan.
 - Jenis bisa diganti dari/ke *beli* hanya di tahap sambutan sebelum ada item.
+- Pembeli sudah tanda tangan tetapi tidak jadi membayar: **Pembeli tidak jadi** di kartu Pembayaran.
 
 ## 6b. Alur Cek Emas
 
@@ -754,6 +760,16 @@ sama dengan Jual (KTP + Dukcapil, atau SIM/paspor); nomor WhatsApp **wajib** kar
 - Halaman hasil publik `/hasil/<id>.<tanda HMAC>` memuat semua item dan tautan laporan XRF-nya, tanpa NIK/HP/alamat.
 - Pelanggan jadi menjual? Sebelum *Selesai*, ganti jenis ke **Jual**: hasil pemeriksaan dipakai terus dan harga
   saat itu dibekukan. Sebaliknya juga bisa selama masih di tahap 1–2.
+
+## 6c. Alasan tidak jadi
+
+Setiap transaksi yang tidak jadi wajib punya alasan. Pelanggan memilihnya di tablet setelah menekan **Tidak jadi**
+pada tahap persetujuan; CS memilihnya di konsol lewat tombol **Tidak jadi**. Pilihan *Lainnya* wajib ditulis. Daftar
+alasan: `ALASAN_BATAL` di `packages/shared`.
+
+Tersimpan di `transactions`: `batal_kode`, `batal_alasan`, `batal_catatan`, `batal_oleh` (`pelanggan` / `petugas` /
+`head_store`), `batal_nama`. Penolakan Head Store tercatat dengan kode `ditolak_head_store`. Tampil di Riwayat, dan
+ditarik CRM lewat `GET /api/crm/v1/visits` (`deal`, `outcome`, `cancellation`).
 
 ## 7. Aturan bisnis: berat, kadar, karat, harga
 
@@ -1032,14 +1048,14 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 | GET | `/api/transactions` | 100 transaksi terakhir cabang |
 | POST | `/api/counters/:cid/transactions` | Mulai transaksi `{customer:{nama,nik,hp,tglLahir}, ktpRef, idvRef?, jenis}` (`jenis`: `jual`/`beli`; *tukar tambah* tidak lagi tersedia; akun demo tanpa `ktpRef`) |
 | POST | `/api/tx/:id/jenis` | `{jenis}` ubah jenis (dari/ke `beli` hanya di tahap sambutan tanpa item) |
-| POST | `/api/tx/:id/beli` | Beli: `{sku, jumlah}` tambah keping (harga dari daftar yang dibekukan) |
+| POST | `/api/tx/:id/beli` | Beli: `{sku, jumlah}` tambah keping (harga dari daftar yang dibekukan), atau brand lain `{jenis, berat, harga, jumlah, tanpaSerial?}` |
 | PATCH | `/api/beli/:id` | Beli: `{serial}` nomor seri keping (ditolak bila sudah terjual) |
 | DELETE | `/api/beli/:id` | Beli: hapus keping (sebelum persetujuan) |
 | POST | `/api/counters/:cid/close` | Kosongkan counter setelah selesai/batal |
 | POST | `/api/counters/:cid/weighing` | `{on}` mulai/berhenti membaca timbangan |
 | GET | `/api/tx/:id` | Detail transaksi |
 | POST | `/api/tx/:id/step` | `{step}` pindah tahap (dengan pemeriksaan syarat) |
-| POST | `/api/tx/:id/cancel` | `{alasan}` batalkan |
+| POST | `/api/tx/:id/cancel` | `{alasanKode, catatan?}` tidak jadi / batalkan |
 | POST | `/api/tx/:id/items` | Tambah item `{jenis, nama}` |
 | PATCH | `/api/items/:id` | Ubah `jenis`, `nama`, `kondisi`, `awalNonEmas`, `validasiNonEmas` |
 | DELETE | `/api/items/:id` | Hapus item (hanya sebelum persetujuan) |
@@ -1094,7 +1110,7 @@ Semua endpoint diawali `/api`. Petugas mengirim `Authorization: Bearer <token>`.
 |---|---|---|
 | GET | `/api/display/:token/info` | `{counter, branch, cs}`; 404 bila tablet dilepas, akun CS nonaktif, atau counter dihapus (tablet kembali ke layar masuk) |
 | POST | `/api/display/:token/survey` | `{sumber, kepemilikan, jumlah}` |
-| POST | `/api/display/:token/approve` | Jual: `{setuju, kepemilikan, pernyataan, signature}` (surat kepemilikan). Beli: `{setuju, metode, pernyataan, signature}` (surat pembelian) |
+| POST | `/api/display/:token/approve` | Jual: `{setuju, kepemilikan, pernyataan, signature}` (surat kepemilikan). Beli: `{setuju, metode, pernyataan, signature}` (surat pembelian). Tidak jadi: `{setuju: false, alasanKode, catatan?}` |
 | POST | `/api/display/:token/finalize` | `{metode:'transfer'|'tunai', bank?, norek?, signature(PNG dataURL), setuju}` (TTD BAST) |
 | POST | `/api/display/:token/rating` | `{rating 1–5, comment}` |
 | POST | `/api/display/:token/receipt` | Beli LM: `{signature, konfirmasi}` — TTD serah terima, tahap akhir (jual tidak memakai tanda terima) |
@@ -1153,7 +1169,7 @@ Skema di `apps/server/sql/schema.sql`, diterapkan otomatis saat server menyala (
 | `tablets` | Tablet pelanggan milik akun CS: `token`, `staff_id` (unik), `counter_id` (unik), waktu pasang |
 | `transactions` | Nomor `RE/<tahun>/<urut>`, tahap, status, data pelanggan, survei, harga terkunci, rekening, tanda tangan, total |
 | `items` | Item per transaksi; berat, sumber berat, foto timbangan, non-emas, foto, **hasil timbangan air** (`awal_air`/`val_air`, daftar JSON), **pengukuran pilihan untuk harga** (`awal_acuan`/`val_acuan`), `label_printed_at` — untuk fase awal & validasi |
-| `beli_items` | Beli LM: satu baris per keping — SKU, nama, berat, harga, **nomor seri** (unik bila `aktif`) |
+| `beli_items` | Beli Emas: satu baris per keping — jenis emas, SKU (kosong = brand lain), nama, berat, harga, **nomor seri** (unik bila `aktif`) |
 | `harga_api` / `harga_jual_api` | Salinan terakhir harga beli (api-harga) / harga jual LM (Google Sheet) |
 | `documents` | Surat bertanda tangan: `kepemilikan` (SKK), `persetujuan` (SPT), `pembelian` (SPB) + hash isi |
 | `xrf_measurements` | Satu baris per titik uji: Au, semua unsur (JSON), metode, waktu, PDF asli, status dibatalkan |

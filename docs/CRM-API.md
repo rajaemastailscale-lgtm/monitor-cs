@@ -4,7 +4,7 @@ Panduan untuk tim CRM yang ingin menarik data pelanggan yang datang ke toko Raja
 
 | | |
 |---|---|
-| **Versi** | 1.1.0 |
+| **Versi** | 1.4.0 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/crm/v1` |
 | **Spesifikasi mesin** | [`/api/crm/v1/openapi.yaml`](https://monitor-cs.rajaemas.cloud/api/crm/v1/openapi.yaml) (OpenAPI 3.0). Bisa diimpor ke Postman, Insomnia, atau generator klien. |
 | **Sifat** | Hanya baca (GET). API ini tidak bisa mengubah data toko. |
@@ -14,7 +14,7 @@ Panduan untuk tim CRM yang ingin menarik data pelanggan yang datang ke toko Raja
 
 ## 1. Gambaran singkat
 
-Setiap orang yang menjual emas di counter tercatat sebagai satu **pelanggan**. Kunci unik pelanggan adalah **NIK KTP** (16 digit). Setiap kali pelanggan dilayani di counter, tercatat satu **kunjungan**, yaitu satu transaksi dengan satu nota. Kunjungan dihitung meskipun pelanggan batal menjual.
+Setiap orang yang menjual, membeli, atau memeriksakan emas di counter tercatat sebagai satu **pelanggan**. Kunci unik pelanggan adalah **NIK KTP** (16 digit). Setiap kali pelanggan dilayani di counter, tercatat satu **kunjungan**, yaitu satu transaksi dengan satu nota. Kunjungan tetap tercatat meskipun pelanggan **tidak jadi** menjual atau membeli, lengkap dengan alasannya.
 
 ```
 Pelanggan (NIK) ──< Kunjungan / transaksi (id, nomor nota) ──< Item emas ──< Titik uji XRF
@@ -72,7 +72,7 @@ curl -s https://monitor-cs.rajaemas.cloud/api/crm/v1/me \
 {
   "key": { "id": "2f89efd3-…", "name": "CRM — Tim Marketing" },
   "scope": { "branch": null, "all_branches": true },
-  "api_version": "1.0.0",
+  "api_version": "1.4.0",
   "server_time": "2026-11-27T16:58:08.154Z",
   "rate_limit_per_minute": 300
 }
@@ -137,6 +137,7 @@ Lanjutkan dengan `cursor` sampai `has_more` = `false`, lalu simpan lagi `next_up
 |---|---|
 | Profil dan segmentasi pelanggan (frekuensi, nilai, kanal akuisisi, rating) | `/customers` saja. Bagian `stats` sudah berisi ringkasan. |
 | Riwayat transaksi per pelanggan, detail item emas | `/customers` **dan** `/visits`, lalu tautkan lewat `visits[].customer_nik` |
+| Transaksi jadi dan tidak jadi per toko, beserta alasannya | `/visits` saja. Lihat `deal`, `outcome`, dan `cancellation`. |
 | Satu pelanggan (misalnya saat CS CRM membuka profil) | `GET /customers/{nik}?include=visits` |
 
 ---
@@ -247,7 +248,10 @@ Daftar kunjungan (transaksi), diurutkan `updated_at` naik lalu `id`.
 | `updated_since` | waktu | Hanya yang berubah pada atau sesudah waktu ini |
 | `cursor` | teks | `next_cursor` dari halaman sebelumnya |
 | `limit` | 1–100 | Default 50. Kunjungan lebih besar karena berisi item dan titik XRF. |
-| `status` | teks | Satu atau beberapa, dipisah koma: `aktif`, `batal`, `dicek`, `menunggu_pembayaran`, `dibayar`, `lunas` |
+| `status` | teks | Satu atau beberapa, dipisah koma: `aktif`, `batal`, `dicek`, `menunggu_validasi`, `menunggu_pembayaran`, `dibayar`, `lunas` |
+| `outcome` | teks | Satu atau beberapa, dipisah koma: `sold` (jadi), `cancelled_by_customer`, `cancelled` (tidak jadi), `checked`, `in_progress` |
+| `reason_code` | teks | Hanya yang tidak jadi dengan kode alasan ini, misalnya `harga_tidak_cocok` (daftar kode di 7.2a) |
+| `exclude_demo` | `true` | Tanpa transaksi akun demo. **Disarankan untuk CRM produksi.** |
 | `branch` | teks | Kode cabang (`PST`) atau id cabang |
 | `customer_nik` | teks | Kunjungan satu pelanggan |
 | `type` | teks | Jenis transaksi: `jual`, `cek`, `beli`, `tukar` |
@@ -276,7 +280,10 @@ Contoh satu kunjungan (dipotong pada item kedua):
   "step": "selesai",
   "step_label": "Selesai",
   "outcome": "sold",
+  "deal": true,
   "cancel_reason": null,
+  "cancellation": null,
+  "is_demo": false,
   "gold_price_per_gram": 2000000,
   "survey": { "source": "Instagram", "ownership": "Milik sendiri", "declared_item_count": 2 },
   "identity_check": {
@@ -398,28 +405,72 @@ Satu kunjungan. `{id}` boleh berupa salah satu:
 ### 7.2 Status kunjungan
 
 ```
-aktif ──(pelanggan tanda tangan BAST)──> menunggu_pembayaran ──(bukti transfer diunggah)──> dibayar ──(pelanggan tanda tangan terima dana)──> lunas
-  └──(menolak estimasi / dibatalkan petugas)──> batal
+Jual: aktif ──(tanda tangan BAST)──> menunggu_validasi ──(Head Store memvalidasi)──> menunggu_pembayaran ──(dana dibayarkan)──> lunas
+        └──(tidak jadi)──> batal       └──(ditolak Head Store)──> batal
+Beli: aktif ──(tanda tangan surat pembelian)──> menunggu_pembayaran ──(pembayaran diterima)──> dibayar ──(tanda tangan serah terima)──> lunas
+        └──(tidak jadi)──> batal                  └──(tidak jadi membayar)──> batal
 ```
 
 | `status` | `status_label` | Arti |
 |---|---|---|
 | `aktif` | Aktif | Pelanggan sedang dilayani di counter |
-| `menunggu_pembayaran` | Menunggu pembayaran | BAST sudah ditandatangani, nota terbit, dana belum ditransfer |
-| `dibayar` | Menunggu tanda terima | Dana sudah ditransfer |
-| `lunas` | Selesai | Pelanggan menandatangani tanda terima dana |
+| `menunggu_validasi` | Menunggu validasi Head Store | Jual: BAST sudah ditandatangani, nota terbit |
+| `menunggu_pembayaran` | Menunggu pembayaran | Jual: dana belum dibayarkan. Beli: pelanggan belum membayar |
+| `dibayar` | Menunggu serah terima | Beli: sudah dibayar, emas belum diserahterimakan |
+| `lunas` | Selesai | Jual: dana sudah dibayarkan. Beli: emas sudah diterima pelanggan |
 | `dicek` | Selesai dicek | Cek Emas selesai (tanpa penjualan) |
-| `batal` | Batal | Tidak jadi jual |
+| `batal` | Batal | Tidak jadi menjual / membeli |
 
 `outcome` menyederhanakannya untuk CRM:
 
 | `outcome` | Kapan |
 |---|---|
-| `sold` | `menunggu_pembayaran`, `dibayar`, atau `lunas` |
+| `sold` | Jadi: `menunggu_validasi`, `menunggu_pembayaran`, `dibayar`, atau `lunas`. Masih bisa berubah menjadi `cancelled` sebelum `lunas`; pakai `status=lunas` bila hanya perlu yang sudah selesai |
 | `checked` | `dicek`: Cek Emas selesai. Tidak ada nota, harga, atau pembayaran; hasilnya di `items` dan `check_result_url` |
-| `cancelled_by_customer` | Pelanggan menekan "tidak jadi jual" pada estimasi harga |
-| `cancelled` | Dibatalkan petugas. Alasannya ada di `cancel_reason`. |
+| `cancelled_by_customer` | Tidak jadi: pelanggan menekan **Tidak jadi** di tablet dan memilih alasannya |
+| `cancelled` | Tidak jadi: dicatat petugas, atau ditolak Head Store |
 | `in_progress` | Masih `aktif` |
+
+`deal` meringkasnya lagi: `true` = jadi, `false` = tidak jadi, `null` = masih berjalan atau Cek Emas.
+
+### 7.2a Alasan tidak jadi
+
+Setiap transaksi yang tidak jadi (jual maupun beli) membawa `cancellation`:
+
+```json
+"outcome": "cancelled_by_customer",
+"deal": false,
+"cancel_reason": "Harga belum cocok",
+"cancellation": {
+  "reason_code": "harga_tidak_cocok",
+  "reason": "Harga belum cocok",
+  "note": null,
+  "by": "customer",
+  "by_name": null,
+  "at": "2026-12-03T08:15:00.000Z"
+}
+```
+
+| `reason_code` | Alasan | Berlaku untuk |
+|---|---|---|
+| `harga_tidak_cocok` | Harga belum cocok | jual, beli |
+| `banding_tempat_lain` | Ingin membandingkan dengan tempat lain | jual, beli |
+| `hasil_tidak_sesuai` | Berat / kadar tidak sesuai perkiraan | jual |
+| `stok_tidak_ada` | Jenis / gramasi yang dicari tidak ada | beli |
+| `dana_belum_cukup` | Dana belum cukup | beli |
+| `cara_bayar` | Cara pembayaran tidak sesuai | jual, beli |
+| `pikir_dulu` | Masih pikir-pikir / diskusi keluarga | jual, beli |
+| `berubah_pikiran` | Berubah pikiran | semua |
+| `proses_lama` | Proses terlalu lama | semua |
+| `dokumen_kurang` | Identitas / bukti kepemilikan tidak lengkap (dicatat petugas) | jual, beli |
+| `emas_tidak_memenuhi` | Emas tidak memenuhi syarat (dicatat petugas) | jual, cek |
+| `salah_input` | Salah input / transaksi ganda (dicatat petugas). **Abaikan dalam analisis.** | semua |
+| `lainnya` | Lihat `note` | semua |
+| `ditolak_head_store` | Ditolak Head Store, alasannya di `note` | jual |
+
+- `by`: `customer` (dipilih pelanggan di tablet), `staff` (dicatat petugas), atau `head_store`.
+- `step` menunjukkan di tahap mana pelanggan berhenti. `items` / `purchased_bars` tetap berisi emas yang sempat diperiksa atau dipilih, dan `totals.estimate_value` nilai yang ditawarkan.
+- Transaksi batal sebelum fitur ini: alasan ketikan petugas masuk ke `note` dengan kode `lainnya`. Bila pelanggan menolak di tablet, `reason_code` bernilai `null`.
 
 `step` adalah tahap layar saat ini: `welcome` → `cek` (cek emas) → `persetujuan` → `validasi` → `tinjau` → `pembayaran` → `tanda_terima` → `selesai`.
 
@@ -456,8 +507,8 @@ Kunjungan lama (sebelum daftar harga resmi dipakai) punya `price_list: null` dan
 
 | Field | Arti |
 |---|---|
-| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback), `cek` = **Cek Emas**: hanya memeriksa berat & kadar (`gold_price_per_gram`, `price_per_gram`, dan `value` bernilai `null`; `step` `welcome` → `cek` → `selesai`), `beli` = pelanggan **membeli LM Raja Emas** di counter (lihat `purchased_bars`), `tukar` = tukar tambah (label). Untuk `beli`, `items` kosong dan `step` berjalan `welcome` → `produk` → `persetujuan` → `pembayaran` → `tanda_terima` → `selesai`. |
-| `purchased_bars[]` | Khusus `beli`: satu entri per keping — `no`, `sku` (`LMB-01` … `LMB-1000`), `name`, `weight_g`, `serial_number` (unik di semua penjualan yang tidak batal), `price` (harga jual per keping, dibekukan saat transaksi dimulai). Total = jumlah `price` = `totals.nota_total` |
+| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback), `cek` = **Cek Emas**: hanya memeriksa berat & kadar (`gold_price_per_gram`, `price_per_gram`, dan `value` bernilai `null`; `step` `welcome` → `cek` → `selesai`), `beli` = pelanggan **membeli emas** di counter, LM Raja Emas atau brand lain (lihat `purchased_bars`), `tukar` = tukar tambah (label). Untuk `beli`, `items` kosong dan `step` berjalan `welcome` → `produk` → `persetujuan` → `pembayaran` → `tanda_terima` → `selesai`. |
+| `purchased_bars[]` | Khusus `beli`: satu entri per keping — `gold_type` (jenis emas / brand, mis. `LM Raja Emas`, `LM Antam`), `weight_g` (gramasi), `price` (harga per keping), `price_per_gram`, `price_source` (`price_list` = dari daftar harga Raja Emas, `manual` = diketik petugas untuk brand lain), `sku` (`null` untuk brand di luar daftar harga), `name`, `serial_number` (unik per `gold_type` di semua penjualan yang tidak batal; `null` bila emasnya tidak bernomor seri). Total = jumlah `price` = `totals.nota_total` |
 | `google_review.status` | `belum` (belum diminta), `diminta` (link sudah dikirim lewat WA atau ditandai petugas), `sudah` (petugas mengonfirmasi pelanggan sudah mengulas di Google Maps). Konfirmasi dilakukan manual oleh petugas, karena Google tidak memberi tahu siapa yang mengulas. |
 | `rating`, `rating_comment` | Penilaian bintang 1–5 di tablet pelanggan |
 | `ownership` | Isi Surat Keterangan Kepemilikan: `status` (`Milik sendiri` / `Milik keluarga`), `owner_name` dan `relationship` bila milik keluarga, `acquired_from` (`Beli di toko emas`, `Warisan`, `Hadiah / pemberian`, `Mas kawin`, `Lainnya`) |
@@ -530,6 +581,12 @@ curl -s "$BASE/customers/3171012345678901?include=visits" -H "Authorization: Bea
 
 # Cari dari nomor WhatsApp
 curl -s "$BASE/customers?phone=%2B6281234567890" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+
+# Semua transaksi toko (jadi dan tidak jadi) yang berubah sejak tarikan terakhir
+curl -s "$BASE/visits?exclude_demo=true&updated_since=2026-12-01T00:00:00%2B07:00&limit=100" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
+
+# Hanya yang tidak jadi membeli di satu cabang, beserta alasannya
+curl -s "$BASE/visits?type=beli&outcome=cancelled_by_customer,cancelled&branch=PST&exclude_demo=true" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"
 
 # Transaksi selesai hari ini
 curl -s "$BASE/visits?status=lunas&created_from=2026-11-27T00:00:00%2B07:00" -H "Authorization: Bearer $RAJAEMAS_CRM_KEY"

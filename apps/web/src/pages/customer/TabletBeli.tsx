@@ -1,20 +1,21 @@
 // Customer tablet for a purchase (jenis 'beli'): the customer watches the bars and serial numbers being
 // recorded, picks how to pay and signs the purchase agreement, then signs the handover after paying.
 import { useState, type ReactNode } from 'react';
-import { DOC_TITLE, METODE_BAYAR_LABEL, gram, pernyataanPembelian, rupiah, terbilang, totalTx, type MetodeBayar, type Transaction, identitas } from '@rajaemas/shared';
+import { DOC_TITLE, METODE_BAYAR_LABEL, gramasi, pernyataanPembelian, rupiah, terbilang, totalTx, type MetodeBayar, type Transaction, identitas } from '@rajaemas/shared';
 import { Timeline } from '../../components/customer';
+import TidakJadi from '../../components/TidakJadi';
 
 type Post = (p: string, b: unknown) => Promise<unknown> | void;
 
 export function BeliTable({ tx }: { tx: Transaction }) {
-  if (!tx.beli.length) return <div className="body muted">Petugas sedang menyiapkan logam mulia pilihan Anda…</div>;
+  if (!tx.beli.length) return <div className="body muted">Petugas sedang menyiapkan emas pilihan Anda…</div>;
   return (
     <table className="items stackable">
       <thead>
         <tr>
           <th>No</th>
-          <th>Produk</th>
-          <th className="num">Berat</th>
+          <th>Jenis emas</th>
+          <th className="num">Gramasi</th>
           <th>Nomor seri</th>
           <th className="num">Harga</th>
         </tr>
@@ -23,16 +24,18 @@ export function BeliTable({ tx }: { tx: Transaction }) {
         {tx.beli.map((b) => (
           <tr key={b.id}>
             <td data-label="No">{b.no}</td>
-            <td data-label="Produk" className="m-title">
-              <b>{b.nama}</b>
-              <div className="muted" style={{ fontSize: 12 }}>
-                {b.sku}
-              </div>
+            <td data-label="Jenis emas" className="m-title">
+              <b>{b.jenis}</b>
+              {b.sku && (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {b.nama}
+                </div>
+              )}
             </td>
-            <td className="num" data-label="Berat">
-              {gram(b.berat, b.berat < 1 ? 1 : 0)}
+            <td className="num" data-label="Gramasi">
+              {gramasi(b.berat)}
             </td>
-            <td data-label="Nomor seri">{b.serial ? <b style={{ letterSpacing: 1 }}>{b.serial}</b> : <span className="pill wait">menunggu</span>}</td>
+            <td data-label="Nomor seri">{b.serial ? <b style={{ letterSpacing: 1 }}>{b.serial}</b> : b.tanpaSerial ? <span className="muted">tanpa nomor seri</span> : <span className="pill wait">menunggu</span>}</td>
             <td className="num" data-label="Harga">
               <b>{rupiah(b.harga)}</b>
             </td>
@@ -59,13 +62,13 @@ function Total({ tx, label, children }: { tx: Transaction; label: string; childr
 export function BeliProduk({ tx }: { tx: Transaction }) {
   return (
     <>
-      <h1>Logam mulia pilihan Anda</h1>
+      <h1>Emas pilihan Anda</h1>
       <p className="muted">Petugas mencatat setiap keping beserta nomor serinya. Cocokkan nomor seri dengan yang tertera di kemasan.</p>
       <div className="card" style={{ margin: '16px 0' }}>
         <BeliTable tx={tx} />
       </div>
       <Total tx={tx} label={`Total · ${tx.beli.length} keping`}>
-        <div style={{ fontSize: 13, opacity: 0.85, marginTop: 6 }}>Harga jual LM Raja Emas hari ini, dikunci untuk transaksi ini.</div>
+        <div style={{ fontSize: 13, opacity: 0.85, marginTop: 6 }}>Harga per keping di daftar ini berlaku untuk transaksi ini.</div>
       </Total>
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
@@ -80,6 +83,7 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
   const [sig, setSig] = useState<string | null>(null);
   const [setuju, setSetuju] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [batal, setBatal] = useState(false);
   return (
     <div className="row split letter-row">
       <div className="card grow letter">
@@ -140,9 +144,10 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
               Saya telah memeriksa nomor seri dan menyetujui surat pembelian ini.
             </label>
             <div className="row">
-              <button className="btn ghost lg" onClick={() => confirm('Batalkan pembelian?') && post('approve', { setuju: false })}>
+              <button className="btn ghost lg" onClick={() => setBatal(true)}>
                 Tidak jadi
               </button>
+              {batal && <TidakJadi jenis="beli" onClose={() => setBatal(false)} onSubmit={(b) => post('approve', { setuju: false, ...b })} />}
               <button
                 className="btn gold lg grow"
                 disabled={busy || !metode || !sig || !setuju}

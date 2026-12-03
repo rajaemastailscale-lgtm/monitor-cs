@@ -28,6 +28,7 @@ import {
   kadarAcuan,
   phaseStarted,
 } from '@rajaemas/shared';
+import TidakJadi from '../../components/TidakJadi';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
 import { TABLET_KEY } from './Home';
@@ -134,7 +135,7 @@ export default function Tablet() {
       />
       <div className="page">
         {tx.status === 'batal' ? (
-          <Center title={tx.jenis === 'cek' ? 'Pemeriksaan dibatalkan' : 'Transaksi dibatalkan'} sub="Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas." />
+          <Center title={tx.jenis === 'cek' ? 'Pemeriksaan dibatalkan' : 'Transaksi dibatalkan'} sub={tx.jenis === 'beli' ? 'Terima kasih sudah berkunjung. Kami tunggu kedatangan Anda kembali.' : 'Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas.'} />
         ) : tx.status === 'dicek' ? (
           <CekSelesai tx={tx} post={post} />
         ) : tx.jenis === 'beli' && tx.step === 'produk' ? (
@@ -201,13 +202,13 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
         </div>
         <p className="greet-text">
           {beli
-            ? 'Terima kasih telah memilih logam mulia Raja Emas. Setiap keping beserta nomor serinya dicatat di hadapan Anda dan tampil langsung di layar ini.'
+            ? 'Terima kasih telah membeli emas di Raja Emas. Setiap keping beserta nomor serinya dicatat di hadapan Anda dan tampil langsung di layar ini.'
             : 'Terima kasih telah mempercayakan emas Anda kepada kami. Seluruh pemeriksaan dilakukan di hadapan Anda dan hasilnya tampil langsung di layar ini.'}
         </p>
         <div className="eyebrow">{beli ? 'Tahapan pembelian' : 'Tahapan pemeriksaan'}</div>
         <ol className="steps-list">
           {(beli
-            ? ['Pilih produk & cocokkan nomor seri', 'Persetujuan & pembayaran (tunai / transfer)', 'Serah terima logam mulia']
+            ? ['Pilih jenis emas & cocokkan nomor seri', 'Persetujuan & pembayaran (tunai / transfer)', 'Serah terima emas']
             : ['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', tx.jenis === 'cek' ? 'Hasil dikirim ke WhatsApp Anda' : 'Penawaran harga & persetujuan Anda']
           ).map((t, i) => (
             <li key={t}>
@@ -252,7 +253,7 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
             ))}
           </div>
           <button className="btn gold lg block" disabled={siap} onClick={() => (post('survey', s), setSiap(true))}>
-            {siap ? '✓ Terima kasih, mohon tunggu petugas' : beli ? 'Siap memilih logam mulia' : 'Mulai pemeriksaan'}
+            {siap ? '✓ Terima kasih, mohon tunggu petugas' : beli ? 'Siap memilih emas' : 'Mulai pemeriksaan'}
             {!siap && (
               <span className="ms" aria-hidden>
                 arrow_forward
@@ -360,6 +361,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
 function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   const total = totalTx(tx, 'awal');
   const [signing, setSigning] = useState(false);
+  const [batal, setBatal] = useState(false);
   if (signing && !tx.approvedAt) return <OwnershipSign tx={tx} post={post} onBack={() => setSigning(false)} />;
   return (
     <>
@@ -384,9 +386,10 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
                 <h2>Apakah Anda setuju menjual dengan estimasi ini?</h2>
                 <p className="muted" style={{ marginTop: 0 }}>Berikutnya Anda menandatangani surat keterangan kepemilikan emas.</p>
                 <div className="row">
-                  <button className="btn ghost lg" onClick={() => confirm('Batalkan penjualan? Emas akan dikembalikan.') && post('approve', { setuju: false })}>
+                  <button className="btn ghost lg" onClick={() => setBatal(true)}>
                     Tidak jadi
                   </button>
+                  {batal && <TidakJadi jenis={tx.jenis} onClose={() => setBatal(false)} onSubmit={(b) => post('approve', { setuju: false, ...b })} />}
                   <button className="btn gold lg" onClick={() => setSigning(true)}>
                     Setuju, lanjutkan
                     <span className="ms" aria-hidden>

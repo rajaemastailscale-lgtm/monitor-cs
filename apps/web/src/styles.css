@@ -1881,3 +1881,24 @@ table.items th.num { text-align: right; }
 
 /* Tombol di samping kolom isian tidak boleh menyusut ("Simpan" terpotong) */
 .settings .row > .btn { flex: none; }
+
+/* Tidak jadi: reason picker (tablet & console) */
+.pair-dialog.tidak-jadi { width: min(640px, 100%); }
+.tidak-jadi .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tidak-jadi .chip { width: 100%; min-height: 52px; text-align: left; border-radius: var(--r-md, 12px); }
+.tidak-jadi textarea { width: 100%; resize: vertical; }
+.tidak-jadi-aksi { display: flex; justify-content: space-between; gap: 12px; margin-top: 20px; }
+@media (max-width: 560px) {
+  .tidak-jadi .chips { grid-template-columns: 1fr; }
+  .tidak-jadi-aksi .btn { flex: 1; }
+}
+
+/* Beli Emas: jenis emas · gramasi · harga · jumlah */
+.beli-form { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(150px, 1fr) minmax(160px, 1fr) 100px; gap: 12px; align-items: start; border-bottom: 1px solid var(--line); }
+.beli-form > * { min-width: 0; }
+.beli-form label.f { margin-top: 0; }
+.beli-form .hint { font-size: 12px; line-height: 16px; margin-top: 4px; }
+.beli-form .aksi { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 16px; }
+.beli-form .aksi label { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 14px; }
+@media (max-width: 900px) { .beli-form { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .beli-form { grid-template-columns: 1fr; } }

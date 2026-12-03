@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction, identitas } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, gramasi, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Transaction, identitas } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -172,7 +172,7 @@ export default function Nota() {
   );
 }
 
-/** Nota for a purchase: LM Raja Emas bars sold to the customer, serial numbers, payment and handover. */
+/** Nota for a purchase: gold bars sold to the customer (LM Raja Emas or another brand), serial numbers, payment and handover. */
 function NotaBeli({ tx }: { tx: Transaction }) {
   const total = totalTx(tx, 'final');
   const m = tx.pembayaran?.metode;
@@ -235,11 +235,11 @@ function NotaBeli({ tx }: { tx: Transaction }) {
                 <td>
                   {b.nama}
                   <div className="muted" style={{ fontSize: 12 }}>
-                    {b.sku} · emas 24 karat (99,99%) · {gram(b.berat, b.berat < 1 ? 1 : 0)}
+                    {[b.sku, b.sku && 'emas 24 karat (99,99%)', gramasi(b.berat)].filter(Boolean).join(' · ')}
                   </div>
                 </td>
                 <td>
-                  <b style={{ letterSpacing: 1 }}>{b.serial}</b>
+                  {b.serial ? <b style={{ letterSpacing: 1 }}>{b.serial}</b> : 'tanpa nomor seri'}
                 </td>
                 <td style={{ textAlign: 'right' }}>{rupiah(b.harga)}</td>
               </tr>

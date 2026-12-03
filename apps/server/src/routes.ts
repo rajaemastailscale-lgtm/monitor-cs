@@ -33,6 +33,17 @@ import {
   ID_JENIS_LABEL,
   idKey,
   type IdJenis,
+  ALASAN_HEAD_STORE,
+  ALASAN_LAINNYA,
+  alasanBatalFor,
+  rupiah,
+  teksPembatalan,
+  type Pembatalan,
+  type TxJenis,
+  type ProdukLm,
+  LM_RAJA_EMAS,
+  gramasi,
+  kurangSerial,
 } from '@rajaemas/shared';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -66,7 +77,7 @@ import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, pembelianContent, persetujuanContent } from './documents.ts';
-import { hargaJual, hargaJualStatus } from './hargajual.ts';
+import { hargaJual, hargaJualStatus, hargaWajar } from './hargajual.ts';
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -265,6 +276,33 @@ async function hargaCabang(branchId: string, opsional = false): Promise<typeof T
   return { hargaTabel, hargaMurni: hargaTabel ? hargaTabel.karat['K24*'] : (branch.harga_murni ?? 0) };
 }
 
+/** Why the transaction did not go through: a code from ALASAN_BATAL, and a note (required for "Lainnya"). */
+function cleanAlasan(jenis: TxJenis, body: unknown, petugas: boolean) {
+  const b = (body ?? {}) as { alasanKode?: string; catatan?: string };
+  const a = alasanBatalFor(jenis, petugas).find((x) => x.kode === b.alasanKode);
+  if (!a) throw bad('Pilih alasan tidak jadi');
+  const catatan = String(b.catatan ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) || null;
+  if (a.kode === ALASAN_LAINNYA && (catatan?.length ?? 0) < 3) throw bad('Tulis alasannya');
+  return { kode: a.kode, alasan: a.label, catatan };
+}
+
+/** Ends a transaction without a deal. Refused when its status changed in the meantime (e.g. just paid). */
+async function batalkan(
+  t: { id: string; status: string },
+  a: { kode: string; alasan: string; catatan: string | null },
+  oleh: NonNullable<Pembatalan['oleh']>,
+  nama: string | null,
+) {
+  const r = await q(
+    `UPDATE transactions SET status = 'batal', completed_at = now(), batal_kode = $3, batal_alasan = $4, batal_catatan = $5, batal_oleh = $6, batal_nama = $7
+      WHERE id = $1 AND status = $2 RETURNING id`,
+    [t.id, t.status, a.kode, a.alasan, a.catatan, oleh, nama],
+  );
+  if (!r.length) throw bad('Status transaksi sudah berubah — muat ulang halaman');
+  await q('UPDATE beli_items SET aktif = false WHERE tx_id = $1', [t.id]); // serial numbers can be sold again
+  return { kode: a.kode, alasan: a.alasan, catatan: a.catatan };
+}
+
 function stepGuard(tx: Transaction, to: StepKey) {
   const need = (cond: boolean, msg: string) => {
     if (!cond) throw bad(msg);
@@ -272,7 +310,7 @@ function stepGuard(tx: Transaction, to: StepKey) {
   if (tx.jenis === 'beli') {
     if (to === 'persetujuan') {
       need(tx.beli.length > 0, 'Tambahkan minimal 1 keping logam mulia');
-      for (const b of tx.beli) need(!!b.serial, `Keping ${b.no} (${b.nama}): nomor seri belum diisi`);
+      for (const b of tx.beli) need(!kurangSerial(b), `Keping ${b.no} (${b.nama}): nomor seri belum diisi`);
     }
     if (to === 'pembayaran' || to === 'tanda_terima' || to === 'selesai')
       throw bad('Tahap ini berjalan otomatis: pembeli menandatangani persetujuan → pembayaran dicatat → pembeli menandatangani serah terima');
@@ -870,7 +908,7 @@ export async function routes(app: FastifyInstance) {
     const { hargaTabel } = harga;
     // Buying LM: the sell-price sheet, frozen the same way. The buy-price table is not needed.
     const hj = jenis === 'beli' ? hargaJual() : null;
-    if (jenis === 'beli' && !hj) throw bad('Harga jual LM Raja Emas belum tersedia — cek koneksi server ke Google Sheet harga');
+    if (jenis === 'beli' && !hj) throw bad('Daftar harga jual belum tersedia — cek koneksi server ke Google Sheet harga');
     const no = await nextTxNo();
     const t = await one(
       `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis, harga_tabel, harga_jual, demo)
@@ -919,7 +957,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
-              t.jenis, t.google_review, s.nama AS staff,
+              t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
                           FROM documents d WHERE d.tx_id = t.id), '[]') AS docs
          FROM transactions t JOIN staff s ON s.id = t.staff_id
@@ -964,11 +1002,11 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
-    if (t.status !== 'aktif') throw bad('Transaksi tidak aktif');
-    const { alasan } = (req.body ?? {}) as { alasan?: string };
-    await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [id]);
-    await q('UPDATE beli_items SET aktif = false WHERE tx_id = $1', [id]); // serial numbers can be sold again
-    await audit(id, s.nama, 'tx.cancel', { alasan });
+    // Beli: the buyer signed but did not pay after all — nothing was handed over yet, so it can still be cancelled.
+    const belumBayar = t.jenis === 'beli' && t.status === 'menunggu_pembayaran';
+    if (t.status !== 'aktif' && !belumBayar) throw bad('Transaksi tidak aktif');
+    const b = await batalkan(t, cleanAlasan(t.jenis, req.body, true), 'petugas', s.nama);
+    await audit(id, s.nama, 'tx.cancel', { ...b, alasan: teksPembatalan(b), status: t.status });
     stopWeighing(t.counter_id);
     await publishTx(t.counter_id);
     return { ok: true };
@@ -990,7 +1028,7 @@ export async function routes(app: FastifyInstance) {
       if (t.status !== 'aktif' || t.step !== 'welcome' || n.n > 0) throw bad('Jenis beli hanya bisa diubah di tahap sambutan, sebelum ada item');
       if (jenis === 'beli') {
         const hj = hargaJual();
-        if (!hj) throw bad('Harga jual LM Raja Emas belum tersedia');
+        if (!hj) throw bad('Daftar harga jual belum tersedia');
         await q('UPDATE transactions SET harga_jual = $1 WHERE id = $2', [JSON.stringify(hj), id]);
       }
     }
@@ -1244,8 +1282,7 @@ export async function routes(app: FastifyInstance) {
     if (t.status !== 'menunggu_validasi') throw bad('Transaksi tidak sedang menunggu validasi Head Store');
     const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 300);
     if (alasan.length < 5) throw bad('Tulis alasan penolakan');
-    const r = await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1 AND status = 'menunggu_validasi' RETURNING id`, [t.id]);
-    if (!r.length) throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    await batalkan(t, { ...ALASAN_HEAD_STORE, alasan: ALASAN_HEAD_STORE.label, catatan: alasan }, 'head_store', s.nama);
     await audit(t.id, `${s.nama} (Head Store)`, 'hs.tolak', { alasan });
     await publishTx(t.counter_id);
     return { ok: true };
@@ -1633,35 +1670,55 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ---------- Beli: LM Raja Emas bars the customer buys ----------
-  // CS picks a product (price frozen in the transaction) and how many; one row per bar, each with its serial number.
+  // ---------- Beli Emas: bars the customer buys ----------
+  // From the price list: {sku} — brand, gramasi and price come from the list frozen in the transaction.
+  // Another brand: {jenis, berat, harga, tanpaSerial?} typed by CS. One row per bar, each with its serial number.
   app.post('/api/tx/:id/beli', async (req) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     if (t.status !== 'aktif' || t.jenis !== 'beli') throw bad('Bukan transaksi beli yang aktif');
     if (t.step !== 'welcome' && t.step !== 'produk') throw bad('Produk hanya bisa ditambah sebelum persetujuan');
-    const { sku, jumlah } = (req.body ?? {}) as { sku?: string; jumlah?: number };
-    const p = (t.harga_jual?.produk ?? []).find((x: any) => x.sku === sku);
-    if (!p) throw bad('Produk tidak ada di daftar harga transaksi ini');
+    const b = (req.body ?? {}) as { sku?: string; jumlah?: number; jenis?: string; berat?: number; harga?: number; tanpaSerial?: boolean };
+    const { jumlah } = b;
+    const daftar = (t.harga_jual?.produk ?? []) as ProdukLm[];
+    let p: { sku: string | null; jenis: string; nama: string; berat: number; harga: number };
+    if (b.sku) {
+      const x = daftar.find((y) => y.sku === b.sku);
+      if (!x) throw bad('Produk tidak ada di daftar harga transaksi ini');
+      p = { ...x, jenis: x.jenis ?? LM_RAJA_EMAS };
+    } else {
+      const jenis = String(b.jenis ?? '').replace(/\s+/g, ' ').trim();
+      if (jenis.length < 2 || jenis.length > 40) throw bad('Isi jenis emas / brand (2–40 huruf)');
+      if (daftar.some((y) => (y.jenis ?? LM_RAJA_EMAS).toLowerCase() === jenis.toLowerCase())) throw bad(`${jenis} ada di daftar harga — pilih gramasinya dari daftar`);
+      const berat = Math.round(Number(b.berat) * 1000) / 1000;
+      if (!(berat >= 0.01 && berat <= 1000)) throw bad('Gramasi 0,01–1.000 gram');
+      const harga = Math.round(Number(b.harga));
+      if (!(harga > 0)) throw bad('Isi harga per keping');
+      if (!hargaWajar(harga, berat)) throw bad(`Harga ${rupiah(harga)} untuk ${gramasi(berat)} tidak wajar (${rupiah(Math.round(harga / berat))}/g) — periksa lagi`);
+      p = { sku: null, jenis, nama: `${jenis} ${gramasi(berat)}`, berat, harga };
+    }
+    const tanpaSerial = !p.sku && b.tanpaSerial === true;
     const n = Math.floor(Number(jumlah ?? 1));
     if (!(n >= 1 && n <= 50)) throw bad('Jumlah keping 1–50');
     const cur = await one('SELECT count(*)::int AS c, COALESCE(MAX(no),0) AS last FROM beli_items WHERE tx_id = $1', [id]);
     if (cur.c + n > 100) throw bad('Maksimal 100 keping per transaksi');
     const ids: string[] = [];
     for (let i = 1; i <= n; i++) {
-      const r = await one('INSERT INTO beli_items (tx_id, no, sku, nama, berat, harga) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
+      const r = await one('INSERT INTO beli_items (tx_id, no, sku, nama, berat, harga, jenis, tanpa_serial) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id', [
         id,
         cur.last + i,
         p.sku,
         p.nama,
         p.berat,
         p.harga,
+        p.jenis,
+        tanpaSerial,
       ]);
       ids.push(r.id);
     }
     if (t.step === 'welcome') await q(`UPDATE transactions SET step = 'produk' WHERE id = $1`, [id]);
-    await audit(id, s.nama, 'beli.add', { sku: p.sku, nama: p.nama, jumlah: n, harga: p.harga });
+    await audit(id, s.nama, 'beli.add', { sku: p.sku, jenis: p.jenis, nama: p.nama, berat: p.berat, jumlah: n, harga: p.harga, tanpaSerial });
     await publishTx(t.counter_id);
     return { ids };
   });
@@ -1681,13 +1738,14 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const b = await beliForStaff(s, id);
+    if (b.tanpa_serial) throw bad('Keping ini dicatat tanpa nomor seri');
     const raw = String((req.body as any)?.serial ?? '');
     const serial = normSerial(raw) || null;
     if (serial && !/^[A-Z0-9][A-Z0-9 ./-]{2,39}$/.test(serial)) throw bad('Nomor seri 3–40 karakter: huruf, angka, spasi, titik, - atau /');
     if (serial) {
       const dup = await one(
-        `SELECT t.no FROM beli_items b JOIN transactions t ON t.id = b.tx_id WHERE b.serial = $1 AND b.aktif AND b.id <> $2`,
-        [serial, id],
+        `SELECT t.no FROM beli_items b JOIN transactions t ON t.id = b.tx_id WHERE b.serial = $1 AND b.aktif AND b.id <> $2 AND lower(b.jenis) = lower($3)`,
+        [serial, id, b.jenis],
       );
       if (dup) throw bad(`Nomor seri ${serial} sudah tercatat terjual di transaksi ${dup.no}`);
     }
@@ -2286,7 +2344,7 @@ export async function routes(app: FastifyInstance) {
       if (setuju) {
         if (metode !== 'tunai' && metode !== 'transfer') throw bad('Pilih cara pembayaran');
         if (!pernyataan) throw bad('Centang pernyataan pembelian');
-        if (!tx.beli.length || tx.beli.some((b) => !b.serial)) throw bad('Daftar logam mulia belum lengkap');
+        if (!tx.beli.length || tx.beli.some(kurangSerial)) throw bad('Daftar logam mulia belum lengkap');
         const m = /^data:image\/png;base64,(.+)$/.exec(signature ?? '');
         if (!m) throw bad('Tanda tangan wajib');
         const doc = await createDocument(tx.id, pembelianContent(tx, metode), Buffer.from(m[1], 'base64'), signer(req)).catch((e) => {
@@ -2299,9 +2357,8 @@ export async function routes(app: FastifyInstance) {
         );
         await audit(tx.id, 'pelanggan', 'tx.approve', { total, spb: doc.no, metode, keping: tx.beli.map((b) => ({ sku: b.sku, serial: b.serial, harga: b.harga })) });
       } else {
-        await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [tx.id]);
-        await q('UPDATE beli_items SET aktif = false WHERE tx_id = $1', [tx.id]);
-        await audit(tx.id, 'pelanggan', 'tx.decline', { total });
+        const b = await batalkan(tx, cleanAlasan(tx.jenis, req.body, false), 'pelanggan', null);
+        await audit(tx.id, 'pelanggan', 'tx.decline', { ...b, alasan: teksPembatalan(b), total });
       }
       await publishTx(counter.id);
       return { ok: true, notaUrl: setuju ? `/nota/${notaSlug(tx.id)}` : undefined };
@@ -2326,8 +2383,8 @@ export async function routes(app: FastifyInstance) {
       // E-meterai in the background; a problem there never stops the sale.
       await antreMeterai(tx, doc).catch((e) => req.log.error(e, 'antrean e-meterai'));
     } else {
-      await q(`UPDATE transactions SET status = 'batal', completed_at = now() WHERE id = $1`, [tx.id]);
-      await audit(tx.id, 'pelanggan', 'tx.decline', { estimasi: totalTx(tx, 'awal') });
+      const b = await batalkan(tx, cleanAlasan(tx.jenis, req.body, false), 'pelanggan', null);
+      await audit(tx.id, 'pelanggan', 'tx.decline', { ...b, alasan: teksPembatalan(b), estimasi: totalTx(tx, 'awal') });
     }
     await publishTx(counter.id);
     return { ok: true };

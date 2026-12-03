@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Raja Emas — API CRM
-  version: 1.3.0
+  version: 1.4.0
   description: |
     API read-only untuk menarik data pelanggan yang datang ke toko Raja Emas Indonesia
     beserta setiap kunjungannya (transaksi jual emas di counter).
@@ -151,6 +151,18 @@ paths:
           in: query
           description: Jenis transaksi
           schema: { type: string, enum: [jual, cek, beli, tukar] }
+        - name: outcome
+          in: query
+          description: 'Hasil, satu atau beberapa dipisah koma. Jadi: `sold`. Tidak jadi: `cancelled_by_customer,cancelled`'
+          schema: { type: string, example: 'cancelled_by_customer,cancelled' }
+        - name: reason_code
+          in: query
+          description: Hanya yang tidak jadi dengan kode alasan ini (lihat `cancellation.reason_code`)
+          schema: { type: string, example: harga_tidak_cocok }
+        - name: exclude_demo
+          in: query
+          description: '`true` = tanpa transaksi akun demo'
+          schema: { type: boolean, default: false }
         - name: created_from
           in: query
           description: Kunjungan dibuat pada/sesudah waktu ini
@@ -409,7 +421,24 @@ components:
         step: { type: string, enum: [welcome, cek, persetujuan, validasi, tinjau, pembayaran, tanda_terima, selesai] }
         step_label: { type: string }
         outcome: { type: string, enum: [sold, checked, cancelled_by_customer, cancelled, in_progress] }
-        cancel_reason: { type: string, nullable: true }
+        deal: { type: boolean, nullable: true, description: 'true = jadi, false = tidak jadi, null = masih berjalan atau Cek Emas' }
+        cancel_reason: { type: string, nullable: true, description: 'Alasan tidak jadi dalam satu kalimat (alasan — catatan)' }
+        cancellation:
+          type: object
+          nullable: true
+          description: Rincian tidak jadi; null bila tidak batal
+          properties:
+            reason_code:
+              type: string
+              nullable: true
+              description: Null untuk transaksi lama yang ditolak pelanggan tanpa alasan
+              enum: [harga_tidak_cocok, banding_tempat_lain, hasil_tidak_sesuai, stok_tidak_ada, dana_belum_cukup, cara_bayar, pikir_dulu, berubah_pikiran, proses_lama, dokumen_kurang, emas_tidak_memenuhi, salah_input, lainnya, ditolak_head_store, null]
+            reason: { type: string, nullable: true, example: Harga belum cocok }
+            note: { type: string, nullable: true, example: Minta Rp 2.350.000/g }
+            by: { type: string, nullable: true, enum: [customer, staff, head_store, null] }
+            by_name: { type: string, nullable: true, description: Nama petugas / Head Store }
+            at: { type: string, format: date-time, nullable: true }
+        is_demo: { type: boolean, description: Dibuat akun demo, bukan transaksi sungguhan }
         gold_price_per_gram: { type: integer, nullable: true, description: Harga K24* yang berlaku saat transaksi dibuat (null untuk cek) }
         price_list:
           type: object
@@ -483,16 +512,19 @@ components:
             paid_by: { type: string, nullable: true, description: 'Petugas yang mencatat pembayaran (akun finance / CS)' }
         purchased_bars:
           type: array
-          description: 'Khusus transaction_type = beli: satu entri per keping LM Raja Emas'
+          description: 'Khusus transaction_type = beli: satu entri per keping (LM Raja Emas atau brand lain). Pada pembelian yang tidak jadi: emas yang sempat dipilih.'
           items:
             type: object
             properties:
               no: { type: integer }
-              sku: { type: string, example: LMB-1 }
+              gold_type: { type: string, example: LM Raja Emas, description: Jenis emas / brand }
+              sku: { type: string, nullable: true, example: LMB-1, description: Null untuk brand di luar daftar harga }
               name: { type: string, example: LM Raja Emas 1 g }
               weight_g: { type: number }
               serial_number: { type: string, nullable: true }
-              price: { type: integer }
+              price: { type: integer, description: Harga per keping }
+              price_per_gram: { type: integer }
+              price_source: { type: string, enum: [price_list, manual], description: 'manual = harga diketik CS' }
         rating: { type: integer, nullable: true, minimum: 1, maximum: 5 }
         rating_comment: { type: string, nullable: true }
         google_review:

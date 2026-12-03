@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
-import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
+import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, teksPembatalan, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import { TopBar } from '../../components/ui';
 
@@ -18,6 +18,10 @@ interface Row {
   notaUrl: string;
   hasilUrl: string | null;
   jenis: TxJenis;
+  batal_kode: string | null;
+  batal_alasan: string | null;
+  batal_catatan: string | null;
+  batal_oleh: string | null;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
 }
@@ -70,6 +74,11 @@ export default function Riwayat() {
                   <td data-label="Petugas">{r.staff}</td>
                   <td data-label="Status">
                     <span className={`pill ${r.status === 'lunas' || r.status === 'dicek' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
+                    {r.status === 'batal' && (
+                      <div className="muted" style={{ fontSize: 12, marginTop: 4, maxWidth: 220 }}>
+                        {teksPembatalan({ kode: r.batal_kode, alasan: r.batal_alasan, catatan: r.batal_catatan }) ?? (r.batal_oleh === 'pelanggan' ? 'Pelanggan tidak jadi' : '')}
+                      </div>
+                    )}
                   </td>
                   <td className="num" data-label="Total">{r.jenis === 'cek' ? <span className="muted">–</span> : rupiah(r.total)}</td>
                   <td data-label="Rating" style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { gram, persen, rupiah, type DocRef } from '@rajaemas/shared';
+import { LM_RAJA_EMAS, gram, gramasi, persen, rupiah, type DocRef } from '@rajaemas/shared';
 import { api } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -46,7 +46,7 @@ interface Doc {
     terbilang?: string;
     rekening?: { bank: string; norek: string; atas_nama: string } | null;
     kepemilikan_no?: string | null;
-    keping?: { no: number; sku: string; nama: string; berat: number; serial: string; harga: number }[];
+    keping?: { no: number; sku: string | null; jenis?: string; nama: string; berat: number; serial: string | null; harga: number }[];
     metode_bayar?: string;
     pernyataan: string[];
   };
@@ -187,11 +187,11 @@ export default function Dokumen() {
                     <td>
                       {k.nama}
                       <div className="muted" style={{ fontSize: 12 }}>
-                        {k.sku} · {gram(k.berat, k.berat < 1 ? 1 : 0)}
+                        {[k.sku, gramasi(k.berat)].filter(Boolean).join(' · ')}
                       </div>
                     </td>
                     <td>
-                      <b>{k.serial}</b>
+                      {k.serial ? <b>{k.serial}</b> : 'tanpa nomor seri'}
                     </td>
                     <td style={{ textAlign: 'right' }}>{rupiah(k.harga)}</td>
                   </tr>
@@ -205,7 +205,7 @@ export default function Dokumen() {
             <div className="muted" style={{ textAlign: 'right', fontStyle: 'italic', fontSize: 13 }}>
               {c.terbilang}
             </div>
-            <p style={{ fontSize: 14 }}>Harga menurut daftar harga jual LM Raja Emas. Cara pembayaran: {c.metode_bayar}.</p>
+            <p style={{ fontSize: 14 }}>{c.keping.some((k) => !k.sku) ? 'Harga per keping sebagaimana tercantum di atas.' : c.keping.some((k) => k.jenis && k.jenis !== LM_RAJA_EMAS) ? 'Harga menurut daftar harga jual Raja Emas.' : 'Harga menurut daftar harga jual LM Raja Emas.'} Cara pembayaran: {c.metode_bayar}.</p>
           </>
         )}
         {!buy && <>
