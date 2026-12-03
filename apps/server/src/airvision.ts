@@ -4,7 +4,7 @@ import { env } from './env.ts';
 import { prepareFrame } from './scale.ts';
 
 /**
- * Reads the water scale's display (Alfa Mirage GKS-3000, Matsuhaku TWS-153) from the "air" camera with
+ * Reads the water scale's display (Alfa Mirage GKS-300 / GKS-3000, Matsuhaku TWS-153) from the "air" camera with
  * AI. The same display shows a weight in grams while weighing and the gold content (karat / %) or the
  * density afterwards, so the model reports the number together with the unit it sees and the server
  * decides what the number is. Only on request (one press = one reading); CS checks the numbers next to
@@ -12,20 +12,22 @@ import { prepareFrame } from './scale.ts';
  */
 const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl, timeout: 45_000, maxRetries: 1 }) : null;
 
-const PROMPT = `Foto ini adalah layar alat uji emas berbasis massa jenis (timbangan air), mis. Alfa Mirage GKS-3000.
+const PROMPT = `Foto ini adalah layar alat uji emas berbasis massa jenis (timbangan air), mis. Alfa Mirage GKS-300. Layarnya bisa terlihat miring atau terputar.
 Layar yang sama menampilkan BERAT dalam gram saat menimbang, lalu HASIL setelah pengukuran selesai: karat (K), kadar (%), atau massa jenis (g/cm³, SG).
 
 Salin semua angka pengukuran yang tampil di layar, beserta satuan yang benar-benar terlihat di dekatnya.
-Abaikan merek, label tombol, angka pada badan alat, jam dan tanggal. Jangan menghitung atau menebak: bila ada angka, titik desimal, atau satuan yang tidak yakin terbaca, isi readable false atau unit null.
+Pada Alfa Mirage: angka besar di tengah = berat atau karat; angka kecil di pojok kiri atas = kadar %; "Gold" = mode emas; tulisan kecil seperti "1CA" di kanan = pilihan paduan, BUKAN hasil. "Gold Hi" / "Gold Lo" berarti hasil di luar rentang alat.
+Baca HANYA yang menyala di layar. Abaikan merek dan semua yang tercetak di badan alat (mis. "PLATINUM TESTER", "PURITY %", "Resolution 0.001", daftar FUNCTION), jam dan tanggal. Jangan menghitung atau menebak: bila ada angka, titik desimal, atau satuan yang tidak yakin terbaca, isi readable false atau unit null.
 Hati-hati dengan angka 7-segmen yang mirip (1/7, 3/8, 5/6, 6/8, 0/8, 9/8) dan titik desimal yang kecil.
 
 Balas HANYA satu baris JSON tanpa penjelasan, contoh:
-{"readable":true,"metal":null,"readings":[{"value":"5.18","unit":"g","place":null}]}
+{"readable":true,"metal":"emas","range":null,"readings":[{"value":"5.18","unit":"g","place":null}]}
 
 - value: angka persis seperti di layar sebagai teks, termasuk nol di belakang dan tanda minus.
 - unit: "g", "K", "%", "permil", "g/cm3", atau satuan lain persis seperti terlihat; null bila tidak terlihat.
 - place: "udara" atau "air" hanya bila layar menandai berat itu ditimbang di udara / di dalam air; selain itu null.
 - metal: "emas", "platina", atau "perak" hanya bila layar menunjukkannya; selain itu null.
+- range: "hi" atau "lo" bila layar menampilkan Hi / Lo; selain itu null. Angka % yang tampil bersamanya tetap disalin.
 - readable: false bila layar mati, tertutup, silau, buram, atau angkanya sedang berganti.`;
 
 export interface AirRead {
@@ -48,6 +50,10 @@ export function parseAirAnswer(text: string): AirRead {
   } catch {
     return none('Layar timbangan air tidak terbaca');
   }
+  // "Gold Hi 105%" / "Gold Lo": the device says the result is outside its range, so it is no purity at all.
+  const persenLayar = Array.isArray(o.readings) ? o.readings.find((r: any) => r?.unit === '%')?.value : null;
+  if (o.range === 'hi' || o.range === 'lo' || Number(String(persenLayar).replace(',', '.')) > 100)
+    return none(`Alat menunjukkan hasil di luar rentang (${o.range === 'lo' ? 'Lo' : 'Hi'}${persenLayar != null ? ` ${String(persenLayar).slice(0, 8)}%` : ''}), bukan kadar yang sah — ukur ulang`);
   if (o.readable !== true || !Array.isArray(o.readings) || !o.readings.length) return none('Layar timbangan air tidak terbaca');
   const out = none('');
   out.note = null;

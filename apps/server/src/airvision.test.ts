@@ -26,6 +26,11 @@ test('timbangan air AI: yang meragukan tidak dipakai', () => {
   kosong(ans([{ value: '-0.02', unit: 'g' }]));
   kosong(ans([{ value: '0.00', unit: 'g' }]));
   kosong(ans([{ value: '180', unit: 'K' }]));
+  // real GKS-300 display: "105%  Gold Hi  1CA"
+  for (const r of [ans([{ value: '105', unit: '%' }], { metal: 'emas', range: 'hi' }), ans([{ value: '105', unit: '%' }]), ans([], { range: 'hi' })]) {
+    kosong(r);
+    assert.match(r.note!, /di luar rentang/);
+  }
   kosong(ans([{ value: '5.18', unit: 'g' }, { value: '4.85', unit: 'g' }]));
   kosong(ans([{ value: '90', unit: '%' }], { metal: 'platina' }));
 });

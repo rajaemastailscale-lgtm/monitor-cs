@@ -215,6 +215,9 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai }: { 
           </div>
           <div className="muted" style={{ fontSize: 13, margin: '6px 0' }}>
             {rho != null && `Densitas ${rho.toLocaleString('id-ID')} g/cm³ · `}
+            {num(f.udara) != null && num(f.udara)! < 2 && (
+              <b style={{ display: 'block', color: 'var(--bad, #c0392b)' }}>Di bawah 2 g, batas minimum Alfa Mirage GKS-300: hasil kadar bisa meleset.</b>
+            )}
             {preview != null ? `kadar ≈ ${persen(preview)} (${karat(preview)}K)` : 'Isi salah satu.'}
           </div>
           <button
