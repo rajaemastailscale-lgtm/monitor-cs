@@ -21,10 +21,18 @@ export const STEPS_BELI = [
   { key: 'selesai', label: 'Selesai' },
 ] as const;
 
+/** Cek Emas (jenis 'cek'): the same check as jual, without any price; the result goes to the customer's WhatsApp. */
+export const STEPS_CEK = [
+  { key: 'welcome', label: 'Selamat datang' },
+  { key: 'cek', label: 'Cek emas' },
+  { key: 'selesai', label: 'Hasil cek' },
+] as const;
+
 export type StepKey = (typeof STEPS)[number]['key'] | (typeof STEPS_BELI)[number]['key'];
 export type StepDef = { readonly key: StepKey; readonly label: string };
-/** The steps of a transaction: buying LM has its own, shorter flow. */
-export const stepsFor = (jenis: TxJenis | undefined | null): readonly StepDef[] => (jenis === 'beli' ? STEPS_BELI : STEPS);
+/** The steps of a transaction: buying LM and Cek Emas have their own, shorter flows. */
+export const stepsFor = (jenis: TxJenis | undefined | null): readonly StepDef[] =>
+  jenis === 'beli' ? STEPS_BELI : jenis === 'cek' ? STEPS_CEK : STEPS;
 export const stepLabel = (key: string, jenis?: TxJenis | null) =>
   stepsFor(jenis).find((s) => s.key === key)?.label ?? STEPS_BELI.find((s) => s.key === key)?.label ?? key;
 export type Phase = 'awal' | 'validasi';
@@ -32,12 +40,14 @@ export type Phase = 'awal' | 'validasi';
  * Jual / tukar: aktif → (BAST ditandatangani) menunggu_validasi → (Head Store memvalidasi) menunggu_pembayaran
  *               → (Finance transfer / CS serahkan tunai) lunas. Pelanggan tidak menandatangani tanda terima.
  * Beli LM:      aktif → menunggu_pembayaran → (pembayaran dicatat) dibayar → (TTD serah terima) lunas.
+ * Cek Emas:     aktif → (CS menyelesaikan pemeriksaan) dicek. Tanpa harga, nota, tanda tangan, atau pembayaran.
  * Atau: batal (juga bila Head Store menolak).
  */
-export type TxStatus = 'aktif' | 'batal' | 'menunggu_validasi' | 'menunggu_pembayaran' | 'dibayar' | 'lunas';
+export type TxStatus = 'aktif' | 'batal' | 'dicek' | 'menunggu_validasi' | 'menunggu_pembayaran' | 'dibayar' | 'lunas';
 export const STATUS_LABEL: Record<TxStatus, string> = {
   aktif: 'Aktif',
   batal: 'Batal',
+  dicek: 'Selesai dicek',
   menunggu_validasi: 'Menunggu validasi Head Store',
   menunggu_pembayaran: 'Menunggu pembayaran',
   dibayar: 'Menunggu serah terima',
@@ -53,12 +63,12 @@ export const KEPEMILIKAN_OPTIONS = ['Milik sendiri', 'Milik keluarga'];
 export const JENIS_OPTIONS = ['Perhiasan', 'Logam mulia', 'Koin', 'Lainnya'];
 /**
  * Jenis transaksi dari sisi pelanggan: jual = pelanggan menjual emas (timbang + XRF), beli = pelanggan
- * membeli LM Raja Emas (nomor seri per keping), tukar = label saja (alur jual).
+ * membeli LM Raja Emas (nomor seri per keping), cek = hanya memeriksa berat & kadar tanpa harga, tukar = label saja (alur jual).
  */
-export type TxJenis = 'jual' | 'beli' | 'tukar';
-export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', beli: 'Beli LM Raja Emas', tukar: 'Tukar tambah' };
+export type TxJenis = 'jual' | 'cek' | 'beli' | 'tukar';
+export const JENIS_TX_LABEL: Record<TxJenis, string> = { jual: 'Jual (buyback)', cek: 'Cek Emas', beli: 'Beli LM Raja Emas', tukar: 'Tukar tambah' };
 /** Types offered for new transactions. 'tukar' (tukar tambah) is no longer offered; the label stays for old records. */
-export const JENIS_TX_PILIHAN: readonly TxJenis[] = ['jual', 'beli'];
+export const JENIS_TX_PILIHAN: readonly TxJenis[] = ['jual', 'cek', 'beli'];
 export type MetodeBayar = 'tunai' | 'transfer';
 export const METODE_BAYAR_LABEL: Record<MetodeBayar, string> = { tunai: 'Tunai', transfer: 'Transfer bank' };
 /** Ulasan Google Maps: belum diminta → link diminta/dikirim → sudah mengulas (dikonfirmasi petugas). */
@@ -289,6 +299,8 @@ export interface Transaction {
   bank: { bank: string; norek: string; atasNama: string; bankCode?: string; validasi?: BankValidasi } | null;
   signatureUrl: string | null;          // TTD BAST
   notaUrl: string | null;
+  /** Cek Emas: public result page (weight & kadar of every item, no price), once the check is finished. */
+  hasilUrl: string | null;
   hasKtp: boolean;                      // KTP photo itself is staff-only (GET /api/tx/:id/ktp)
   rating: number | null;
   ratingComment: string | null;
@@ -440,7 +452,8 @@ export function hargaItem(tx: Priced, it: Pick<Item, 'jenis' | 'produkLm'>, p: P
   const k = kadarAcuan(p);
   if (k == null) return { kelas: null, perGram: null };
   const t = tx.hargaTabel;
-  if (!t) return { kelas: `${karat(k)}K`, perGram: Math.round((k / 100) * tx.hargaMurni) }; // legacy transactions
+  // no price list: legacy transactions (kadar × harga murni), or Cek Emas (harga murni 0 = no price at all)
+  if (!t) return { kelas: `${karat(k)}K`, perGram: tx.hargaMurni ? Math.round((k / 100) * tx.hargaMurni) : null };
   // A real bar (kadar ≥ 99.5%) is priced by its product; until CS picks the product there is no
   // price, so a bar never silently gets the top K24* price. A "bar" below 99.5% is priced as jewellery.
   if (it.jenis === LM_JENIS && k >= LM_KADAR_MIN)
@@ -577,8 +590,30 @@ export function waNumber(hp: string): string | null {
   return null;
 }
 
+/** Cek Emas result of one item in one line: "1. Cincin: 5,120 g bersih · Au 75,40% (18K)". */
+function hasilItem(it: Item): string {
+  const p = finalPhase(it);
+  const k = kadarAcuan(p);
+  return `${it.no}. ${it.nama}: ${gram(beratBersih(p))} bersih · kadar emas ${persen(k)}${k != null ? ` (${karat(k)}K)` : ''}`;
+}
+
+/** WhatsApp text of a finished Cek Emas: every item's weight and kadar, never a price. */
+function waMessageCek(tx: Transaction, origin: string): string {
+  return [
+    `Halo ${tx.customer.nama}, terima kasih telah memeriksakan emas Anda di Raja Emas Indonesia (${tx.branch.nama}).`,
+    '',
+    `Hasil Cek Emas ${tx.no}:`,
+    ...tx.items.map(hasilItem),
+    '',
+    `Hasil lengkap dan laporan uji: ${origin}${tx.hasilUrl ?? ''}`,
+    '',
+    'Simpan pesan ini sebagai bukti pemeriksaan.',
+  ].join('\n');
+}
+
 /** WhatsApp message with the customer's documents. `origin` = public web URL. */
 export function waMessage(tx: Transaction, origin: string): string {
+  if (tx.jenis === 'cek') return waMessageCek(tx, origin);
   const beli = tx.jenis === 'beli';
   const lines = [
     `Halo ${tx.customer.nama}, terima kasih telah bertransaksi di Raja Emas Indonesia (${tx.branch.nama}).`,
@@ -602,7 +637,7 @@ export function waMessage(tx: Transaction, origin: string): string {
  * these names, categories and bodies; a template that is not approved yet is refused by the gateway.
  * The name can be overridden per template with WA_TEMPLATE_<KEY> (e.g. WA_TEMPLATE_DANA_TERKIRIM).
  */
-export type WaKind = 'dana_diproses' | 'dana_terkirim' | 'beli_selesai' | 'minta_ulasan';
+export type WaKind = 'dana_diproses' | 'dana_terkirim' | 'beli_selesai' | 'hasil_cek' | 'minta_ulasan';
 export const WA_TEMPLATES: Record<WaKind, { name: string; kategori: 'UTILITY' | 'MARKETING'; kapan: string; body: string; contoh: string[] }> = {
   dana_diproses: {
     name: 're_dana_diproses',
@@ -627,6 +662,14 @@ export const WA_TEMPLATES: Record<WaKind, { name: string; kategori: 'UTILITY' | 
     body:
       'Halo {{1}}, terima kasih telah membeli logam mulia di {{2}}. Transaksi {{3}} sebesar {{4}} untuk {{5}} sudah selesai.\n\nNota beserta nomor seri setiap keping: {{6}}\n\nSimpan pesan ini sebagai bukti pembelian. Terima kasih.',
     contoh: ['Budi Santoso', 'RAJA EMAS - PUSAT', 'RE/2026/00051', 'Rp 21.540.000', '2 keping logam mulia', 'https://monitor-cs.rajaemas.cloud/nota/def456'],
+  },
+  hasil_cek: {
+    name: 're_hasil_cek',
+    kategori: 'UTILITY',
+    kapan: 'Cek Emas: CS menyelesaikan pemeriksaan (juga tombol kirim ulang di konsol)',
+    body:
+      'Halo {{1}}, pemeriksaan emas Anda {{2}} di {{3}} sudah selesai. Hasil: {{4}}.\n\nHasil lengkap dan laporan uji kadar emas: {{5}}\n\nSimpan pesan ini sebagai bukti pemeriksaan. Terima kasih.',
+    contoh: ['Siti Rahayu', 'RE/2026/00063', 'RAJA EMAS - PUSAT', '1 item, berat bersih 5,120 g, kadar emas 75,40% (18K)', 'https://monitor-cs.rajaemas.cloud/hasil/abc123'],
   },
   minta_ulasan: {
     name: 're_minta_ulasan',
@@ -657,8 +700,14 @@ export function waPesan(kind: WaKind, tx: Transaction, origin: string): WaPesan 
     params = [tx.customer.nama, tx.no, total, tx.bank ? `ditransfer ke rekening ${rekening}` : `dibayarkan tunai di ${tx.branch.nama}`, nota];
   else if (kind === 'beli_selesai')
     params = [tx.customer.nama, tx.branch.nama, tx.no, total, `${tx.beli.length} keping logam mulia`, nota];
+  else if (kind === 'hasil_cek') {
+    // a template variable may not hold line breaks, and many items would make it too long: the link has the rest
+    const one = tx.items.length === 1 ? kadarAcuan(finalPhase(tx.items[0])) : null;
+    const ringkas = `${tx.items.length} item, berat bersih ${gram(totalBersih(tx, 'final'))}${one != null ? `, kadar emas ${persen(one)} (${karat(one)}K)` : ''}`;
+    params = [tx.customer.nama, tx.no, tx.branch.nama, ringkas, `${origin}${tx.hasilUrl ?? ''}`];
+  }
   else params = [tx.customer.nama, `Raja Emas Indonesia - ${tx.branch.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}`, tx.branch.googleReviewUrl ?? ''];
-  const final = kind === 'dana_terkirim' || kind === 'beli_selesai';
+  const final = kind === 'dana_terkirim' || kind === 'beli_selesai' || kind === 'hasil_cek';
   return {
     kind,
     params,

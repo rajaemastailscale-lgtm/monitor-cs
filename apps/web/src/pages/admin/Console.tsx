@@ -70,6 +70,7 @@ function pageTitle(tx: Transaction | null): string {
     return (
       { welcome: 'Pembelian logam mulia', produk: 'Pilih produk & nomor seri', persetujuan: 'Menunggu persetujuan pembeli', pembayaran: 'Pembayaran', tanda_terima: 'Serah terima', selesai: 'Transaksi selesai' } as Record<string, string>
     )[tx.step] ?? 'Konsol';
+  if (tx.jenis === 'cek') return ({ welcome: 'Cek Emas', cek: 'Cek Emas', selesai: 'Hasil Cek Emas' } as Record<string, string>)[tx.step] ?? 'Cek Emas';
   const t: Partial<Record<string, string>> = {
     welcome: 'Transaksi baru',
     cek: 'Pemeriksaan emas',
@@ -173,7 +174,7 @@ export default function Console() {
         </div>
         {tx && tx.status !== 'batal' && <StepBar step={tx.step} jenis={tx.jenis} />}
         <div className="infobar">
-          <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />
+          {tx?.jenis !== 'cek' && <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />}
           <button className="btn sm" onClick={() => setPairOpen(true)}>
             <span className="ms" aria-hidden>
               qr_code_2
@@ -552,8 +553,10 @@ function NewTx({
       ? c.nik.length === 16 && (!idvEnabled || !!c.tglLahir)
       : idNomorOk && !!c.tglLahir && (idJenis !== 'paspor' || !!c.kewarganegaraan.trim()));
   // SIM / passport: no Dukcapil (no NIK on those documents) — the document itself is the identity
+  const waOk = jenis !== 'cek' || demo || !!waNumber(c.hp); // Cek Emas: the result is sent there
   const canStart =
     filled &&
+    waOk &&
     (!isKtp || !idvEnabled || knownVerified || idvValid?.result === 'verified' || (idvError?.providerDown && override.trim().length >= 5));
   const chooseDoc = (j: IdJenis) => {
     if (j === idJenis) return;
@@ -704,6 +707,11 @@ function NewTx({
               </button>
             ))}
           </div>
+          {jenis === 'cek' && (
+            <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+              Berat dan kadar emas diperiksa seperti Jual, tanpa harga. Hasilnya dikirim ke WhatsApp pelanggan.
+            </div>
+          )}
           <label className="f">Nama sesuai {docLabel}</label>
           <input className="in" value={c.nama} onChange={(e) => setC({ ...c, nama: e.target.value })} />
           {isKtp ? (
@@ -738,7 +746,7 @@ function NewTx({
             onChange={(e) => setC({ ...c, alamat: e.target.value.toUpperCase().slice(0, 300) })}
             style={{ resize: 'vertical', width: '100%' }}
           />
-          <label className="f">No. HP / WhatsApp (untuk kirim nota & laporan)</label>
+          <label className="f">No. HP / WhatsApp ({jenis === 'cek' ? 'wajib, untuk kirim hasil cek' : 'untuk kirim nota & laporan'})</label>
           <input className="in" inputMode="tel" value={c.hp} onChange={(e) => setC({ ...c, hp: e.target.value })} />
 
           {idvEnabled && isKtp && (
@@ -873,6 +881,7 @@ function ActiveTx({
   const p = item ? item[phase] : null;
   const STEPS = stepsFor(tx.jenis);
   const beli = tx.jenis === 'beli';
+  const cek = tx.jenis === 'cek';
   const keys = STEPS.map((s) => s.key);
   const idx = keys.indexOf(tx.step);
   const goto = (step: StepKey) => run(() => api(`/api/tx/${tx.id}/step`, { body: { step } }));
@@ -934,8 +943,14 @@ function ActiveTx({
             </button>
           )}
           {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && tx.step !== 'validasi' && STEPS[idx + 1] && (
-            <button className="btn gold" onClick={() => goto(keys[idx + 1])}>
-              Lanjut: {STEPS[idx + 1].label} →
+            <button
+              className="btn gold"
+              onClick={() => {
+                if (cek && keys[idx + 1] === 'selesai' && !confirm('Selesaikan Cek Emas? Hasil dikunci dan dikirim ke WhatsApp pelanggan.')) return;
+                goto(keys[idx + 1]);
+              }}
+            >
+              {cek && keys[idx + 1] === 'selesai' ? '✓ Selesai & kirim hasil' : `Lanjut: ${STEPS[idx + 1].label}`} →
             </button>
           )}
           {tx.step === 'persetujuan' && tx.approvedAt && (
@@ -959,7 +974,7 @@ function ActiveTx({
       <>
       <div className="card" style={{ marginBottom: 16 }}>
         <header>
-          Item emas · {phase === 'awal' ? 'cek awal' : 'validasi'}
+          Item emas · {cek ? 'pemeriksaan' : phase === 'awal' ? 'cek awal' : 'validasi'}
           <small>klik baris untuk memilih item yang sedang diperiksa</small>
         </header>
         {autoNote && <div className="auto-next">{autoNote}</div>}
@@ -1063,7 +1078,7 @@ function ActiveTx({
               Timbangan air <small>{(p.airs ?? []).length} pengukuran</small>
             </header>
             <div className="body">
-              <AirScalePanel item={item} phase={phase} live={live} run={run} />
+              <AirScalePanel item={item} phase={phase} live={live} run={run} cek={cek} />
               {!!live.airCam && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
             </div>
           </div>
@@ -1083,7 +1098,7 @@ function ActiveTx({
       )}
       {measuring && item && p && (
         <div style={{ marginTop: 16 }}>
-          <AcuanPicker item={item} phase={phase} run={run} locked={!(phase === 'awal' ? tx.step === 'welcome' || tx.step === 'cek' : tx.step === 'validasi')} />
+          <AcuanPicker cek={cek} item={item} phase={phase} run={run} locked={!(phase === 'awal' ? tx.step === 'welcome' || tx.step === 'cek' : tx.step === 'validasi')} />
         </div>
       )}
       </>
@@ -1215,6 +1230,12 @@ function StepHint({ tx }: { tx: Transaction }) {
     };
     return <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>{h[tx.step]}</div>;
   }
+  if (tx.jenis === 'cek')
+    return (
+      <div className="muted" style={{ maxWidth: 280, fontSize: 13 }}>
+        {tx.step === 'welcome' ? 'Pelanggan mengisi survei di tablet. Tambahkan item emas.' : 'Timbang, foto, dan uji kadar tiap item. Pelanggan jadi menjual? Ganti jenis ke Jual.'}
+      </div>
+    );
   const hint: Partial<Record<StepKey, string>> = {
     welcome: 'Pelanggan mengisi survei di tablet. Tambahkan item emas.',
     cek: 'Timbang, foto, dan upload PDF XRF tiap item.',
@@ -1693,6 +1714,7 @@ function DoneTx({
   const close = () => run(() => api(`/api/counters/${counterId}/close`, { body: {} }));
   const total = totalTx(tx, 'final');
 
+  if (tx.status === 'dicek') return <CekDone tx={tx} run={run} close={close} waGateway={waGateway} />;
   if (tx.status !== 'batal' && tx.jenis === 'beli') return <BeliDone tx={tx} run={run} close={close} />;
   if (tx.status === 'batal')
     return (
@@ -1899,7 +1921,7 @@ function DoneTx({
           <button
             className={tx.status === 'lunas' ? 'btn' : 'btn ghost'}
             onClick={() => {
-              if (tx.status !== 'lunas' && !confirm('Transaksi belum ditandatangani tanda terimanya. Tetap tutup counter?')) return;
+              if (tx.status !== 'lunas' && !confirm('Transaksi belum selesai dibayar. Tetap tutup counter?')) return;
               close();
             }}
           >
@@ -1908,6 +1930,64 @@ function DoneTx({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Finished Cek Emas: the result, its WhatsApp message, and the reports. No price anywhere. */
+function CekDone({ tx, run, close, waGateway }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void; close: () => void; waGateway: boolean }) {
+  const wa = waNumber(tx.customer.hp);
+  return (
+    <>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <header>
+          Hasil Cek Emas · {tx.customer.nama} <span className="pill ok">{STATUS_LABEL[tx.status]}</span>
+        </header>
+        <ItemTable tx={tx} phase="awal" />
+      </div>
+      <div className="card">
+        <header>
+          Kirim hasil ke pelanggan <small>{tx.no}</small>
+        </header>
+        <div className="body">
+          <p style={{ marginTop: 0 }}>
+            {tx.waSentAt
+              ? `✓ Hasil dikirim ke WhatsApp ${tx.customer.hp} pukul ${fmtTime(tx.waSentAt)}.`
+              : waGateway
+                ? 'Hasil belum tercatat terkirim. Bila tetap begini setelah beberapa detik, kirim ulang dari sini.'
+                : 'WhatsApp otomatis belum diatur. Tekan Buka di WhatsApp untuk mengirim hasilnya.'}
+          </p>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {waGateway && wa && (
+              <button className="btn sm" onClick={() => run(() => api(`/api/tx/${tx.id}/whatsapp`, { body: {} }), 'Hasil dikirim ke WhatsApp pelanggan')}>
+                {tx.waSentAt ? 'Kirim ulang WhatsApp' : 'Kirim ke WhatsApp'}
+              </button>
+            )}
+            {wa && (
+              <a
+                className={`btn sm ${waGateway ? 'ghost' : 'gold'}`}
+                href={`https://wa.me/${wa}?text=${encodeURIComponent(waMessage(tx, location.origin))}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ textDecoration: 'none' }}
+              >
+                Buka di WhatsApp
+              </a>
+            )}
+            {!wa && <span className="muted" style={{ fontSize: 13 }}>Nomor HP pelanggan tidak valid untuk WhatsApp.</span>}
+            <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={tx.hasilUrl!} target="_blank">
+              Lihat hasil
+            </a>
+            <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={`${tx.hasilUrl}?print=1`} target="_blank">
+              <span className="ms" aria-hidden>print</span> Cetak hasil
+            </a>
+          </div>
+          <ReviewRequest tx={tx} run={run} waGateway={waGateway} />
+          <button className="btn" style={{ marginTop: 16 }} onClick={close}>
+            Tutup & pelanggan berikutnya
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -1966,7 +2046,10 @@ function TxExtras({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknow
         aria-label="Jenis transaksi"
       >
         {(JENIS_TX_PILIHAN.includes(tx.jenis) ? JENIS_TX_PILIHAN : [...JENIS_TX_PILIHAN, tx.jenis]).map((j) => (
-          <option key={j} value={j} disabled={(j === 'beli') !== (tx.jenis === 'beli') && (tx.step !== 'welcome' || tx.items.length + tx.beli.length > 0)}>
+          <option key={j} value={j} disabled={
+              ((j === 'beli') !== (tx.jenis === 'beli') && (tx.step !== 'welcome' || tx.items.length + tx.beli.length > 0)) ||
+              ((j === 'cek') !== (tx.jenis === 'cek') && tx.step !== 'welcome' && tx.step !== 'cek')
+            }>
             {JENIS_TX_LABEL[j]}
           </option>
         ))}

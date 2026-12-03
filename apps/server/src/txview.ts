@@ -19,6 +19,12 @@ function phase(row: any, prefix: 'awal' | 'val', xrf: XrfPoint[]): PhaseData {
   };
 }
 
+/** Public nota link: only statuses that have a nota. */
+export const notaUrlOf = (id: string, status: string) => (hasNota(status as Transaction['status']) ? `/nota/${notaSlug(id)}` : null);
+
+/** Cek Emas result link: only after the check is finished. */
+export const hasilUrlOf = (id: string, status: string) => (status === 'dicek' ? `/hasil/${notaSlug(id)}` : null);
+
 export async function loadTx(id: string): Promise<Transaction | null> {
   return (await loadTxMany([id]))[0] ?? null;
 }
@@ -116,7 +122,8 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     approvedAt: t.approved_at?.toISOString() ?? null,
     bank: t.bank,
     signatureUrl: fileUrl(t.signature_path),
-    notaUrl: hasNota(t.status) ? `/nota/${notaSlug(t.id)}` : null,
+    notaUrl: notaUrlOf(t.id, t.status),
+    hasilUrl: hasilUrlOf(t.id, t.status),
     hasKtp: !!t.ktp_path,
     idv: t.idv,
     rating: t.rating,
@@ -170,7 +177,9 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
           'info',
           d.jenis === 'beli'
             ? 'Transaksi pembelian logam mulia dimulai · harga jual LM Raja Emas hari ini dikunci untuk transaksi ini'
-            : `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`,
+            : d.jenis === 'cek' || jenis === 'cek' // a check never shows a price, also when it started as jual
+              ? 'Cek Emas dimulai · berat dan kadar emas Anda diperiksa di hadapan Anda'
+              : `Transaksi dimulai · harga emas murni hari ini Rp ${Number(d.hargaMurni).toLocaleString('id-ID')}/g`,
         );
         break;
       case 'beli.add':
@@ -234,6 +243,13 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         }
         push('pelanggan', d.skk ? `Anda menyetujui estimasi harga dan menandatangani Surat Keterangan Kepemilikan Emas (${d.skk})` : 'Anda menyetujui estimasi harga');
         break;
+      case 'tx.jenis':
+        if (d.to === 'cek') push('info', 'Diubah menjadi Cek Emas — pemeriksaan saja, tanpa penjualan');
+        else if (d.from === 'cek' && jenis === 'jual') push('info', `Dilanjutkan ke penjualan · harga emas murni hari ini ${rupiah(Number(d.hargaMurni))}/g`);
+        break;
+      case 'tx.dicek':
+        push('info', 'Pemeriksaan selesai — emas dikembalikan kepada Anda');
+        break;
       case 'tx.decline':
         push('pelanggan', beli ? 'Anda memilih tidak jadi membeli' : 'Anda memilih tidak menjual');
         break;
@@ -272,7 +288,7 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
         );
         break;
       case 'item.acuan':
-        push('info', `Kadar untuk harga item ${noOf(d.itemId)}${fase(d.phase)}: ${d.label}${d.kadar != null ? ` (${persen(Number(d.kadar))})` : ''}`);
+        push('info', `Kadar ${jenis === 'cek' ? 'hasil cek' : 'untuk harga'} item ${noOf(d.itemId)}${fase(d.phase)}: ${d.label}${d.kadar != null ? ` (${persen(Number(d.kadar))})` : ''}`);
         break;
       case 'item.air_hapus':
         push('koreksi', `Satu hasil timbangan air item ${noOf(d.itemId)}${fase(d.phase)} dibatalkan petugas`);
@@ -290,7 +306,9 @@ function buildTimeline(logs: any[], items: Item[], jenis: Transaction['jenis']):
             ? 'Pemberitahuan dana sedang diproses dikirim ke WhatsApp Anda'
             : d.kind === 'minta_ulasan'
               ? 'Permintaan ulasan Google dikirim ke WhatsApp Anda'
-              : 'Nota & laporan dikirim ke WhatsApp Anda',
+              : d.kind === 'hasil_cek'
+                ? 'Hasil Cek Emas dikirim ke WhatsApp Anda'
+                : 'Nota & laporan dikirim ke WhatsApp Anda',
         );
         break;
       case 'tx.cancel':

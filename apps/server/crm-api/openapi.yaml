@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Raja Emas — API CRM
-  version: 1.2.0
+  version: 1.3.0
   description: |
     API read-only untuk menarik data pelanggan yang datang ke toko Raja Emas Indonesia
     beserta setiap kunjungannya (transaksi jual emas di counter).
@@ -150,7 +150,7 @@ paths:
         - name: type
           in: query
           description: Jenis transaksi
-          schema: { type: string, enum: [jual, beli, tukar] }
+          schema: { type: string, enum: [jual, cek, beli, tukar] }
         - name: created_from
           in: query
           description: Kunjungan dibuat pada/sesudah waktu ini
@@ -288,6 +288,7 @@ components:
           properties:
             visit_count: { type: integer, description: Semua kunjungan (termasuk batal) }
             sold_count: { type: integer, description: Kunjungan yang berakhir jual (nota terbit) }
+            checked_count: { type: integer, description: Cek Emas yang selesai }
             cancelled_by_customer_count: { type: integer, description: Pelanggan menolak estimasi harga }
             cancelled_count: { type: integer, description: Dibatalkan petugas }
             in_progress_count: { type: integer }
@@ -303,6 +304,7 @@ components:
               type: object
               properties:
                 jual: { type: integer }
+                cek: { type: integer }
                 beli: { type: integer }
                 tukar: { type: integer }
         review:
@@ -394,21 +396,21 @@ components:
         branch: { $ref: '#/components/schemas/BranchRef' }
         counter: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
         staff: { $ref: '#/components/schemas/StaffRef' }
-        transaction_type: { type: string, enum: [jual, beli, tukar], description: 'Dari sisi pelanggan. jual = pelanggan menjual emas ke toko (buyback).' }
+        transaction_type: { type: string, enum: [jual, cek, beli, tukar], description: 'Dari sisi pelanggan. jual = pelanggan menjual emas ke toko (buyback). cek = hanya memeriksa berat & kadar, tanpa harga.' }
         transaction_type_label: { type: string, example: Jual (buyback) }
         status:
           type: string
-          enum: [aktif, batal, menunggu_validasi, menunggu_pembayaran, dibayar, lunas]
+          enum: [aktif, batal, dicek, menunggu_validasi, menunggu_pembayaran, dibayar, lunas]
           description: |
             aktif = sedang dilayani · menunggu_validasi = BAST ditandatangani, menunggu validasi Head Store ·
             menunggu_pembayaran = divalidasi Head Store, menunggu transfer · dibayar = (beli LM) dibayar, menunggu serah terima ·
-            lunas = selesai (jual: dana dibayarkan) · batal (termasuk ditolak Head Store)
+            lunas = selesai (jual: dana dibayarkan) · dicek = Cek Emas selesai · batal (termasuk ditolak Head Store)
         status_label: { type: string, example: Selesai }
         step: { type: string, enum: [welcome, cek, persetujuan, validasi, tinjau, pembayaran, tanda_terima, selesai] }
         step_label: { type: string }
-        outcome: { type: string, enum: [sold, cancelled_by_customer, cancelled, in_progress] }
+        outcome: { type: string, enum: [sold, checked, cancelled_by_customer, cancelled, in_progress] }
         cancel_reason: { type: string, nullable: true }
-        gold_price_per_gram: { type: integer, description: Harga K24* yang berlaku saat transaksi dibuat }
+        gold_price_per_gram: { type: integer, nullable: true, description: Harga K24* yang berlaku saat transaksi dibuat (null untuk cek) }
         price_list:
           type: object
           nullable: true
@@ -501,6 +503,7 @@ components:
             requested_at: { type: string, format: date-time, nullable: true }
             reviewed_at: { type: string, format: date-time, nullable: true }
         nota_url: { type: string, nullable: true }
+        check_result_url: { type: string, nullable: true, description: Halaman hasil Cek Emas (khusus transaction_type = cek) }
         created_at: { type: string, format: date-time, description: Pelanggan mulai dilayani }
         approved_at: { type: string, format: date-time, nullable: true, description: Pelanggan setuju estimasi }
         signed_at: { type: string, format: date-time, nullable: true, description: BAST ditandatangani }

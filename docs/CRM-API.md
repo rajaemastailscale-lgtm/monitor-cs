@@ -216,7 +216,7 @@ Contoh: `GET /customers?updated_since=2026-11-01T00:00:00%2B07:00&limit=200`
         "average_rating": 5,
         "rating_count": 1,
         "last_sold_at": "2026-11-24T03:10:00.000Z",
-        "visit_count_by_type": { "jual": 2, "beli": 0, "tukar": 0 }
+        "visit_count_by_type": { "jual": 2, "cek": 0, "beli": 0, "tukar": 0 }
       },
       "review": {
         "rated_on_tablet": true,
@@ -247,10 +247,10 @@ Daftar kunjungan (transaksi), diurutkan `updated_at` naik lalu `id`.
 | `updated_since` | waktu | Hanya yang berubah pada atau sesudah waktu ini |
 | `cursor` | teks | `next_cursor` dari halaman sebelumnya |
 | `limit` | 1–100 | Default 50. Kunjungan lebih besar karena berisi item dan titik XRF. |
-| `status` | teks | Satu atau beberapa, dipisah koma: `aktif`, `batal`, `menunggu_pembayaran`, `dibayar`, `lunas` |
+| `status` | teks | Satu atau beberapa, dipisah koma: `aktif`, `batal`, `dicek`, `menunggu_pembayaran`, `dibayar`, `lunas` |
 | `branch` | teks | Kode cabang (`PST`) atau id cabang |
 | `customer_nik` | teks | Kunjungan satu pelanggan |
-| `type` | teks | Jenis transaksi: `jual`, `beli`, `tukar` |
+| `type` | teks | Jenis transaksi: `jual`, `cek`, `beli`, `tukar` |
 | `created_from` / `created_to` | waktu | Rentang waktu mulai dilayani, `[from, to)` |
 
 Contoh satu kunjungan (dipotong pada item kedua):
@@ -381,13 +381,14 @@ Satu kunjungan. `{id}` boleh berupa salah satu:
 | `acquisition_source` | Jawaban survei "tahu Raja Emas dari mana" yang pertama kali diisi: `Kebetulan lewat`, `Dari keluarga/teman`, `Instagram`, `TikTok`, `Google Maps`, `Lainnya` |
 | `stats.visit_count` | Semua kunjungan |
 | `stats.sold_count` | Kunjungan yang berakhir jual (nota terbit) |
+| `stats.checked_count` | Cek Emas yang selesai |
 | `stats.cancelled_by_customer_count` | Pelanggan menolak estimasi harga |
 | `stats.cancelled_count` | Dibatalkan petugas, misalnya pelanggan pergi |
 | `stats.sold_value` | Total nilai nota, termasuk yang menunggu transfer |
 | `stats.paid_value` | Total yang **sudah ditransfer** ke pelanggan |
 | `stats.sold_net_weight_g` / `sold_fine_gold_g` | Total berat bersih dan emas murni yang dijual |
 | `stats.average_rating` | Rata-rata bintang 1–5 yang diberikan pelanggan di tablet |
-| `stats.visit_count_by_type` | Jumlah kunjungan per jenis transaksi (`jual`, `beli`, `tukar`) |
+| `stats.visit_count_by_type` | Jumlah kunjungan per jenis transaksi (`jual`, `cek`, `beli`, `tukar`) |
 | `review.rated_on_tablet` | Pernah memberi bintang di tablet |
 | `review.google_reviewed` | Petugas sudah mengonfirmasi pelanggan mengulas di Google Maps |
 | `review.google_review_requested` | Pelanggan sudah pernah diminta mengulas (link WA atau QR) |
@@ -407,6 +408,7 @@ aktif ──(pelanggan tanda tangan BAST)──> menunggu_pembayaran ──(bukt
 | `menunggu_pembayaran` | Menunggu pembayaran | BAST sudah ditandatangani, nota terbit, dana belum ditransfer |
 | `dibayar` | Menunggu tanda terima | Dana sudah ditransfer |
 | `lunas` | Selesai | Pelanggan menandatangani tanda terima dana |
+| `dicek` | Selesai dicek | Cek Emas selesai (tanpa penjualan) |
 | `batal` | Batal | Tidak jadi jual |
 
 `outcome` menyederhanakannya untuk CRM:
@@ -414,6 +416,7 @@ aktif ──(pelanggan tanda tangan BAST)──> menunggu_pembayaran ──(bukt
 | `outcome` | Kapan |
 |---|---|
 | `sold` | `menunggu_pembayaran`, `dibayar`, atau `lunas` |
+| `checked` | `dicek`: Cek Emas selesai. Tidak ada nota, harga, atau pembayaran; hasilnya di `items` dan `check_result_url` |
 | `cancelled_by_customer` | Pelanggan menekan "tidak jadi jual" pada estimasi harga |
 | `cancelled` | Dibatalkan petugas. Alasannya ada di `cancel_reason`. |
 | `in_progress` | Masih `aktif` |
@@ -453,7 +456,7 @@ Kunjungan lama (sebelum daftar harga resmi dipakai) punya `price_list: null` dan
 
 | Field | Arti |
 |---|---|
-| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback), `beli` = pelanggan **membeli LM Raja Emas** di counter (lihat `purchased_bars`), `tukar` = tukar tambah (label). Untuk `beli`, `items` kosong dan `step` berjalan `welcome` → `produk` → `persetujuan` → `pembayaran` → `tanda_terima` → `selesai`. |
+| `transaction_type` | Jenis transaksi dari sisi pelanggan: `jual` = pelanggan menjual emas ke toko (buyback), `cek` = **Cek Emas**: hanya memeriksa berat & kadar (`gold_price_per_gram`, `price_per_gram`, dan `value` bernilai `null`; `step` `welcome` → `cek` → `selesai`), `beli` = pelanggan **membeli LM Raja Emas** di counter (lihat `purchased_bars`), `tukar` = tukar tambah (label). Untuk `beli`, `items` kosong dan `step` berjalan `welcome` → `produk` → `persetujuan` → `pembayaran` → `tanda_terima` → `selesai`. |
 | `purchased_bars[]` | Khusus `beli`: satu entri per keping — `no`, `sku` (`LMB-01` … `LMB-1000`), `name`, `weight_g`, `serial_number` (unik di semua penjualan yang tidak batal), `price` (harga jual per keping, dibekukan saat transaksi dimulai). Total = jumlah `price` = `totals.nota_total` |
 | `google_review.status` | `belum` (belum diminta), `diminta` (link sudah dikirim lewat WA atau ditandai petugas), `sudah` (petugas mengonfirmasi pelanggan sudah mengulas di Google Maps). Konfirmasi dilakukan manual oleh petugas, karena Google tidak memberi tahu siapa yang mengulas. |
 | `rating`, `rating_comment` | Penilaian bintang 1–5 di tablet pelanggan |
@@ -484,7 +487,7 @@ Setiap transaksi jual menghasilkan dua dokumen yang ditandatangani pelanggan di 
 
 ### 7.7 Tautan
 
-`nota_url`, `report_url`, dan foto (`*_photo_url`) adalah tautan publik tidak tertebak yang sama dengan yang diterima pelanggan lewat WhatsApp. **Simpan tautannya saja, jangan unduh massal.** Foto KTP **tidak** tersedia lewat API.
+`nota_url`, `check_result_url` (Cek Emas), `report_url`, dan foto (`*_photo_url`) adalah tautan publik tidak tertebak yang sama dengan yang diterima pelanggan lewat WhatsApp. **Simpan tautannya saja, jangan unduh massal.** Foto KTP **tidak** tersedia lewat API.
 
 ---
 
@@ -644,6 +647,7 @@ Belum ada di versi 1.0. Bila dibutuhkan, hubungi tim Raja Emas.
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.3.0 | 2026-12-03 | Cek Emas: `transaction_type` `cek`, `status` `dicek`, `outcome` `checked`, `check_result_url`, `stats.checked_count`, `visit_count_by_type.cek` |
 | 1.2.0 | 2026-12-01 | Beli LM Raja Emas (`purchased_bars`, dokumen `pembelian`), `payment` (`method`, `cash_received`, `paid_by`), `items[].*.purity_source`, `items[].*.water_scale`; `payout` bisa `null` (tunai) |
 | 1.1.0 | 2026-11-28 | Jenis transaksi (`transaction_type`, filter `type`), ulasan Google (`google_review`, `review`), kepemilikan (`ownership`), dokumen bertanda tangan (`documents`), `stats.visit_count_by_type` |
 | 1.0.0 | 2026-11-28 | Rilis pertama: `/me`, `/branches`, `/customers`, `/customers/{nik}`, `/visits`, `/visits/{id}` |

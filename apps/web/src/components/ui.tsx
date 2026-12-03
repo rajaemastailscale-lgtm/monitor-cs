@@ -166,6 +166,7 @@ export function ItemTable({
   onSelect?: (id: string) => void;
   renderNonEmas?: (it: Item) => ReactNode;
 }) {
+  const cek = tx.jenis === 'cek'; // Cek Emas: no price columns
   if (!tx.items.length) return <div className="body muted">Belum ada item. Petugas sedang menyiapkan emas Anda.</div>;
   return (
     <table className="items stackable">
@@ -182,8 +183,8 @@ export function ItemTable({
               <th className="num">Berat bersih</th>
               <th className="num">Kadar</th>
               <th>Karat</th>
-              <th className="num">Harga / g</th>
-              <th className="num">Estimasi</th>
+              {!cek && <th className="num">Harga / g</th>}
+              {!cek && <th className="num">Estimasi</th>}
             </>
           ) : (
             <>
@@ -228,11 +229,15 @@ export function ItemTable({
                       {p.xrf.length || p.airs?.length ? labelAcuan(p) : `XRF 0/${XRF_POINTS.awal} titik`}
                     </div>
                   </td>
-                  <td data-label="Kelas harga">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
-                  <td className="num" data-label="Harga / g">{rupiah(hargaItem(tx, it, p).perGram)}</td>
-                  <td className="num" data-label="Estimasi">
-                    <b>{rupiah(nilaiPhase(tx, it, p))}</b>
-                  </td>
+                  <td data-label={cek ? 'Karat' : 'Kelas harga'}>{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? '–'}</span>}</td>
+                  {!cek && (
+                    <>
+                      <td className="num" data-label="Harga / g">{rupiah(hargaItem(tx, it, p).perGram)}</td>
+                      <td className="num" data-label="Estimasi">
+                        <b>{rupiah(nilaiPhase(tx, it, p))}</b>
+                      </td>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
@@ -269,7 +274,7 @@ export function ItemTable({
                     <td className="num" data-label="Berat">
                       {gram(pt.berat)}
                     </td>
-                    <td colSpan={6} className="muted sub-note">
+                    <td colSpan={cek ? 4 : 6} className="muted sub-note">
                       termasuk dalam berat item {it.no}
                     </td>
                   </>

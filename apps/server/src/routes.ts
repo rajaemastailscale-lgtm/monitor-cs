@@ -26,6 +26,7 @@ import {
   type WaKind,
   waNumber,
   type Phase,
+  type PriceTable,
   type StepKey,
   type Transaction,
   type TxStatus,
@@ -52,7 +53,7 @@ import {
   verify,
   type StaffSession,
 } from './auth.ts';
-import { loadTx, loadTxMany } from './txview.ts';
+import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
 import { saveFile, fileUrl } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
@@ -207,11 +208,11 @@ function parseKtpRef(ref: string): string | null {
 }
 
 /** After the final signature: send nota & laporan links over WhatsApp (if a gateway is set). */
-/** Money paid out (jual) or bars handed over (beli): the final WhatsApp may go out. */
-const hasPaid = (tx: Transaction) => tx.status === 'lunas' || (tx.jenis === 'beli' && tx.status === 'dibayar');
+/** Money paid out (jual), bars handed over (beli) or check finished (cek): the final WhatsApp may go out. */
+const isFinal = (tx: Transaction) => tx.status === 'lunas' || tx.status === 'dicek' || (tx.jenis === 'beli' && tx.status === 'dibayar');
 
-/** Final message of a transaction: dana terkirim (jual) or beli selesai (beli LM). */
-const finalKind = (tx: Transaction): WaKind => (tx.jenis === 'beli' ? 'beli_selesai' : 'dana_terkirim');
+/** Final message of a transaction: dana terkirim (jual), beli selesai (beli LM) or the result (Cek Emas). */
+const finalKind = (tx: Transaction): WaKind => (tx.jenis === 'beli' ? 'beli_selesai' : tx.jenis === 'cek' ? 'hasil_cek' : 'dana_terkirim');
 
 /** Automatic WhatsApp (gateway configured, valid number). Final messages mark the nota as sent. */
 async function autoWhatsApp(txId: string, kind?: WaKind) {
@@ -246,6 +247,23 @@ async function nextTxNo(): Promise<string> {
   return `RE/${year}/${String(r!.last).padStart(5, '0')}`;
 }
 
+/** Cek Emas carries no price at all, so none can reach the tablet, the result page or WhatsApp. */
+const TANPA_HARGA: { hargaMurni: number; hargaTabel: PriceTable | null } = { hargaMurni: 0, hargaTabel: null };
+
+/**
+ * Official price list of a branch, to freeze into a transaction. With api-harga configured there is no
+ * silent fallback to the old kadar x harga murni formula. `opsional`: beli LM does not need it.
+ */
+async function hargaCabang(branchId: string, opsional = false): Promise<typeof TANPA_HARGA> {
+  const branch = await one('SELECT harga_murni, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [branchId]);
+  const hargaTabel = hargaApiEnabled() ? branchTable(branch) : null;
+  if (!opsional) {
+    if (hargaApiEnabled() && !hargaTabel) throw bad('Harga emas dari api-harga belum tersedia untuk wilayah cabang ini — cek koneksi server / pengaturan wilayah');
+    if (!hargaTabel && !branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
+  }
+  return { hargaTabel, hargaMurni: hargaTabel ? hargaTabel.karat['K24*'] : (branch.harga_murni ?? 0) };
+}
+
 function stepGuard(tx: Transaction, to: StepKey) {
   const need = (cond: boolean, msg: string) => {
     if (!cond) throw bad(msg);
@@ -259,16 +277,19 @@ function stepGuard(tx: Transaction, to: StepKey) {
       throw bad('Tahap ini berjalan otomatis: pembeli menandatangani persetujuan → pembayaran dicatat → pembeli menandatangani serah terima');
     return;
   }
-  if (to === 'persetujuan') {
+  const cek = tx.jenis === 'cek';
+  if (to === 'persetujuan' || (cek && to === 'selesai')) {
     need(tx.items.length > 0, 'Tambahkan minimal 1 item');
     for (const it of tx.items) {
       need(it.awal.berat != null, `Item ${it.no}: berat belum ditetapkan`);
       need(it.awal.xrf.length > 0 || !!it.awal.airs?.length, `Item ${it.no}: belum ada hasil XRF / timbangan air`);
-      need(kadarAcuan(it.awal) != null, `Item ${it.no}: pilih pengukuran yang dipakai untuk harga (${labelAcuan(it.awal)})`);
+      need(kadarAcuan(it.awal) != null, `Item ${it.no}: pilih pengukuran yang dipakai untuk ${cek ? 'hasil' : 'harga'} (${labelAcuan(it.awal)})`);
+      if (cek) continue; // no price in Cek Emas
       const h = hargaItem(tx, it, it.awal);
       need(h.perGram != null, `Item ${it.no}: belum ada harga (${h.kelas ?? 'kadar di bawah kelas K5 di daftar harga'})`);
     }
   }
+  if (cek) return;
   if (to === 'validasi') need(!!tx.approvedAt, 'Pelanggan belum menyetujui estimasi');
   if (to === 'tinjau') {
     // Validasi = CS confirms the first check. Re-measuring is optional, but once started it must be complete,
@@ -842,24 +863,18 @@ export async function routes(app: FastifyInstance) {
         throw bad('Identitas pelanggan belum diverifikasi ke data kependudukan');
       }
     }
-    const branch = await one('SELECT harga_murni, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [s.branchId]);
-    // Official price list, frozen into the transaction. With api-harga configured there is no
-    // silent fallback to the old kadar x harga murni formula.
-    const hargaTabel = hargaApiEnabled() ? branchTable(branch) : null;
+    // Cek Emas: the result is sent over WhatsApp, so a usable number is required.
+    if (jenis === 'cek' && !demo && !waNumber(cust.hp)) throw bad('No. WhatsApp pelanggan wajib diisi — hasil Cek Emas dikirim ke sana');
+    const harga = jenis === 'cek' ? TANPA_HARGA : await hargaCabang(s.branchId, jenis === 'beli');
+    const { hargaTabel } = harga;
     // Buying LM: the sell-price sheet, frozen the same way. The buy-price table is not needed.
     const hj = jenis === 'beli' ? hargaJual() : null;
-    if (jenis === 'beli') {
-      if (!hj) throw bad('Harga jual LM Raja Emas belum tersedia — cek koneksi server ke Google Sheet harga');
-    } else {
-      if (hargaApiEnabled() && !hargaTabel) throw bad('Harga emas dari api-harga belum tersedia untuk wilayah cabang ini — cek koneksi server / pengaturan wilayah');
-      if (!hargaTabel && !branch.harga_murni) throw bad('Harga emas hari ini belum diatur admin');
-    }
-    if (hargaTabel) branch.harga_murni = hargaTabel.karat['K24*'];
+    if (jenis === 'beli' && !hj) throw bad('Harga jual LM Raja Emas belum tersedia — cek koneksi server ke Google Sheet harga');
     const no = await nextTxNo();
     const t = await one(
       `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, ktp_path, idv, jenis, harga_tabel, harga_jual, demo)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), branch.harga_murni ?? 0, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel), hj && JSON.stringify(hj), demo],
+      [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), harga.hargaMurni, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel), hj && JSON.stringify(hj), demo],
     );
     await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
     await q(
@@ -872,7 +887,7 @@ export async function routes(app: FastifyInstance) {
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
       [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null, alamat || null],
     );
-    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: branch.harga_murni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
+    await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: harga.hargaMurni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
     return { id: t.id };
@@ -912,7 +927,8 @@ export async function routes(app: FastifyInstance) {
     );
     return rows.map(({ docs, ...r }) => ({
       ...r,
-      notaUrl: `/nota/${notaSlug(r.id)}`,
+      notaUrl: notaUrlOf(r.id, r.status),
+      hasilUrl: hasilUrlOf(r.id, r.status),
       documents: docs.map((d: any) => ({ kind: d.kind, no: d.no, url: docUrl(d.id) })),
     }));
   });
@@ -928,6 +944,15 @@ export async function routes(app: FastifyInstance) {
     if (!keys.includes(step)) throw bad('Langkah tidak dikenal');
     if (keys.indexOf(step) > keys.indexOf(tx.step)) stepGuard(tx, step);
     stopWeighing(t.counter_id);
+    if (tx.jenis === 'cek' && step === 'selesai') {
+      // Last step of Cek Emas: results are final, the gold goes back, the result goes out over WhatsApp.
+      const r = await q(`UPDATE transactions SET step = 'selesai', status = 'dicek', completed_at = now() WHERE id = $1 AND status = 'aktif' RETURNING id`, [id]);
+      if (!r.length) throw bad('Transaksi tidak aktif');
+      await audit(id, s.nama, 'tx.dicek', { item: tx.items.map((it) => ({ no: it.no, berat: it.awal.berat, kadar: kadarAcuan(it.awal), acuan: labelAcuan(it.awal) })) });
+      await publishTx(t.counter_id);
+      void autoWhatsApp(id);
+      return { ok: true };
+    }
     await q('UPDATE transactions SET step = $1 WHERE id = $2', [step, id]);
     await audit(id, s.nama, 'tx.step', { from: tx.step, to: step });
     await publishTx(t.counter_id);
@@ -968,8 +993,17 @@ export async function routes(app: FastifyInstance) {
         await q('UPDATE transactions SET harga_jual = $1 WHERE id = $2', [JSON.stringify(hj), id]);
       }
     }
+    // Cek ⇄ jual share the check itself, so the customer may decide to sell after seeing the result:
+    // today's price is frozen at that moment. Once the sale went on (or the check is finished) it is fixed.
+    let baru: typeof TANPA_HARGA | null = null;
+    if ((jenis === 'cek') !== (t.jenis === 'cek')) {
+      if (t.status !== 'aktif' || (t.step !== 'welcome' && t.step !== 'cek')) throw bad('Jenis Cek Emas hanya bisa diubah sebelum pemeriksaan selesai');
+      if (jenis === 'cek' && !t.demo && !waNumber(t.customer.hp)) throw bad('Nomor WhatsApp pelanggan tidak valid — hasil Cek Emas dikirim ke sana');
+      baru = jenis === 'cek' ? TANPA_HARGA : await hargaCabang(t.branch_id, jenis === 'beli');
+      await q('UPDATE transactions SET harga_murni = $1, harga_tabel = $2 WHERE id = $3', [baru.hargaMurni, baru.hargaTabel && JSON.stringify(baru.hargaTabel), id]);
+    }
     await q('UPDATE transactions SET jenis = $1 WHERE id = $2', [jenis, id]);
-    await audit(id, s.nama, 'tx.jenis', { from: t.jenis, to: jenis });
+    await audit(id, s.nama, 'tx.jenis', { from: t.jenis, to: jenis, hargaMurni: baru?.hargaMurni });
     await publishTx(t.counter_id);
     return { ok: true };
   });
@@ -1095,7 +1129,7 @@ export async function routes(app: FastifyInstance) {
     return {
       ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
       rekap: rekap.map((r) => ({ ...r, total: Number(r.total) })),
-      rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: `/nota/${notaSlug(r.id)}` })),
+      rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: notaUrlOf(r.id, r.status) })),
     };
   });
 
@@ -1301,9 +1335,9 @@ export async function routes(app: FastifyInstance) {
     await txForStaff(s, id);
     const tx = (await loadTx(id))!;
     const ulasan = (req.body as any)?.jenis === 'ulasan';
-    if (!tx.notaUrl) throw bad('Nota belum terbit');
+    if (!tx.notaUrl && !tx.hasilUrl) throw bad(tx.jenis === 'cek' ? 'Pemeriksaan belum selesai' : 'Nota belum terbit');
     if (ulasan && !tx.branch.googleReviewUrl) throw bad('Link ulasan Google cabang belum diatur di Pengaturan');
-    if (!ulasan && !hasPaid(tx)) throw bad('Nota dikirim setelah dana dibayarkan');
+    if (!ulasan && !isFinal(tx)) throw bad('Nota dikirim setelah dana dibayarkan');
     const to = waNumber(tx.customer.hp);
     if (!to) throw bad('Nomor HP pelanggan tidak valid');
     const kind: WaKind = ulasan ? 'minta_ulasan' : finalKind(tx);
@@ -2399,7 +2433,7 @@ export async function routes(app: FastifyInstance) {
 
   app.post('/api/display/:token/rating', async (req) => {
     const { token } = req.params as { token: string };
-    const { counter, tx } = await txForDisplay(token, ['menunggu_validasi', 'menunggu_pembayaran', 'dibayar', 'lunas']);
+    const { counter, tx } = await txForDisplay(token, ['dicek', 'menunggu_validasi', 'menunggu_pembayaran', 'dibayar', 'lunas']);
     const b = req.body as { rating: number; comment?: string };
     const rating = Math.round(Number(b.rating));
     if (!(rating >= 1 && rating <= 5)) throw bad('Pilih 1–5 bintang');
@@ -2462,6 +2496,14 @@ export async function routes(app: FastifyInstance) {
     const tx = id ? await loadTx(id) : null;
     if (!tx || !hasNota(tx.status)) throw new HttpError(404, 'Nota tidak ditemukan');
     return tx;
+  });
+
+  // Cek Emas result: only what the page shows (no identity number, phone or address).
+  app.get('/api/public/hasil/:slug', async (req) => {
+    const id = parseNotaSlug((req.params as { slug: string }).slug);
+    const tx = id ? await loadTx(id) : null;
+    if (!tx?.hasilUrl) throw new HttpError(404, 'Hasil cek tidak ditemukan');
+    return { no: tx.no, nama: tx.customer.nama, branch: { nama: tx.branch.nama, alamat: tx.branch.alamat }, staff: tx.staff.nama, completedAt: tx.completedAt ?? tx.createdAt, items: tx.items };
   });
 
   // ---------- WebSockets ----------

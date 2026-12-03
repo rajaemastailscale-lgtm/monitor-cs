@@ -219,9 +219,10 @@ async function txMeta(ids: string[]): Promise<Meta> {
   return m;
 }
 
-/** sold | cancelled_by_customer | cancelled | in_progress */
+/** sold | checked (Cek Emas) | cancelled_by_customer | cancelled | in_progress */
 function outcome(tx: Transaction, meta: Meta) {
   if (hasNota(tx.status)) return 'sold';
+  if (tx.status === 'dicek') return 'checked';
   if (tx.status === 'batal') return meta.get(tx.id)?.decline ? 'cancelled_by_customer' : 'cancelled';
   return 'in_progress';
 }
@@ -257,7 +258,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
     step_label: stepLabel(tx.step, tx.jenis),
     outcome: outcome(tx, meta),
     cancel_reason: m.cancel?.reason ?? null,
-    gold_price_per_gram: tx.hargaMurni,
+    gold_price_per_gram: tx.jenis === 'cek' ? null : tx.hargaMurni,
     price_list: tx.hargaTabel
       ? {
           source: tx.hargaTabel.sumber,
@@ -324,6 +325,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
       reviewed_at: tx.googleReview.reviewedAt,
     },
     nota_url: abs(tx.notaUrl),
+    check_result_url: abs(tx.hasilUrl), // Cek Emas only
     created_at: tx.createdAt,
     approved_at: tx.approvedAt,
     signed_at: iso(m.signedAt),
@@ -383,6 +385,7 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
     stats: {
       visit_count: sorted.length,
       sold_count: sold.length,
+      checked_count: sorted.filter((v) => v.outcome === 'checked').length,
       cancelled_by_customer_count: sorted.filter((v) => v.outcome === 'cancelled_by_customer').length,
       cancelled_count: sorted.filter((v) => v.outcome === 'cancelled').length,
       in_progress_count: sorted.filter((v) => v.outcome === 'in_progress').length,
@@ -396,6 +399,7 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
       last_sold_at: sold.at(-1)?.created_at ?? null,
       visit_count_by_type: {
         jual: sorted.filter((v) => v.transaction_type === 'jual').length,
+        cek: sorted.filter((v) => v.transaction_type === 'cek').length,
         beli: sorted.filter((v) => v.transaction_type === 'beli').length,
         tukar: sorted.filter((v) => v.transaction_type === 'tukar').length,
       },

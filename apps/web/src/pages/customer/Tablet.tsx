@@ -71,6 +71,10 @@ export default function Tablet() {
   const tx = live.tx;
   const [toast, showToast] = useToast();
   const post = (path: string, body: unknown) => api(`/api/display/${token}/${path}`, { body, auth: false }).catch((e) => showToast(e.message));
+  // a new step starts at its title, not where the customer had scrolled in the previous one
+  useEffect(() => {
+    window.scrollTo(0, 0); // braces: newer Chrome returns a Promise here, which React would call as a cleanup
+  }, [tx?.id, tx?.step, tx?.status]);
 
   if (!tx)
     return (
@@ -130,7 +134,9 @@ export default function Tablet() {
       />
       <div className="page">
         {tx.status === 'batal' ? (
-          <Center title="Transaksi dibatalkan" sub="Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas." />
+          <Center title={tx.jenis === 'cek' ? 'Pemeriksaan dibatalkan' : 'Transaksi dibatalkan'} sub="Terima kasih sudah berkunjung. Emas Anda dikembalikan utuh oleh petugas." />
+        ) : tx.status === 'dicek' ? (
+          <CekSelesai tx={tx} post={post} />
         ) : tx.jenis === 'beli' && tx.step === 'produk' ? (
           <BeliProduk tx={tx} />
         ) : tx.jenis === 'beli' && tx.step === 'persetujuan' ? (
@@ -202,7 +208,7 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
         <ol className="steps-list">
           {(beli
             ? ['Pilih produk & cocokkan nomor seri', 'Persetujuan & pembayaran (tunai / transfer)', 'Serah terima logam mulia']
-            : ['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', 'Penawaran harga & persetujuan Anda']
+            : ['Penimbangan dengan timbangan digital', 'Uji kadar dengan mesin XRF', tx.jenis === 'cek' ? 'Hasil dikirim ke WhatsApp Anda' : 'Penawaran harga & persetujuan Anda']
           ).map((t, i) => (
             <li key={t}>
               <span className="num">{i + 1}</span>
@@ -324,7 +330,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'massa jenis'}</small>
             </header>
             <div className="body">
-              <AirReveal item={item} phase={phase} live={live.airLive} frame={live.frames.air} />
+              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} frame={live.frames.air} />
             </div>
           </div>
           <div className="card">
@@ -335,7 +341,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               </small>
             </header>
             <div className="body">
-              <XrfReveal item={item} phase={phase} processing={!!proc && proc.itemId === item.id} />
+              <XrfReveal cek={tx.jenis === 'cek'} item={item} phase={phase} processing={!!proc && proc.itemId === item.id} />
             </div>
           </div>
         </CheckSlider>
@@ -714,7 +720,7 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
             </div>
             {metode === 'tunai' && (
               <p className="muted" style={{ fontSize: 14, marginBottom: 0 }}>
-                Uang tunai <b>{rupiah(total)}</b> diserahkan petugas di counter ini. Hitung bersama petugas sebelum menandatangani tanda terima.
+                Uang tunai <b>{rupiah(total)}</b> diserahkan petugas di counter ini setelah divalidasi Head Store. Hitung bersama petugas saat menerimanya.
               </p>
             )}
           </div>
@@ -811,6 +817,65 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
         </div>
       </div>
     </div>
+  );
+}
+
+/** Cek Emas finished: weight & kadar of every item (no price), and where the result was sent. */
+function CekSelesai({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {open && <DocViewer url={tx.hasilUrl!} title="Hasil Cek Emas" onClose={() => setOpen(false)} />}
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <h1 className="grow">Pemeriksaan emas Anda selesai</h1>
+        <span className="muted">{tx.no}</span>
+      </div>
+      <div className="card" style={{ marginBottom: 16 }}>
+        <ItemTable tx={tx} phase="awal" />
+      </div>
+      <div className="row status-row">
+        <div className="grow status-col">
+          <div className="card">
+            <header>Simpan hasil pemeriksaan</header>
+            <div className="body">
+              <div className="wa-wait" style={{ marginTop: 0 }}>
+                <span className="ms" aria-hidden>
+                  mark_chat_unread
+                </span>
+                <div>
+                  <b>{tx.waSentAt ? 'Hasil sudah dikirim ke WhatsApp Anda' : 'Hasil dikirim ke WhatsApp Anda'}</b>
+                  <div className="muted">{tx.customer.hp ? `Nomor ${tx.customer.hp.replace(/\d(?=\d{4})/g, '•')}` : 'Petugas akan membantu Anda.'}</div>
+                </div>
+              </div>
+              <div className="doc-tiles" style={{ marginTop: 16 }}>
+                <div className="doc-tile">
+                  <Qr value={location.origin + tx.hasilUrl} size={110} />
+                  <b>Hasil Cek Emas</b>
+                  <button className="btn ghost sm" onClick={() => setOpen(true)}>
+                    <span className="ms" aria-hidden>
+                      description
+                    </span>{' '}
+                    Lihat
+                  </button>
+                </div>
+                {tx.branch.googleReviewUrl && (
+                  <div className="doc-tile">
+                    <Qr value={tx.branch.googleReviewUrl} size={110} />
+                    <b>Ulasan Google Maps</b>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="grow status-side">
+          <RatingCard tx={tx} post={post} />
+        </div>
+      </div>
+      <div style={{ marginTop: 16 }}>
+        <Timeline entries={tx.timeline} />
+      </div>
+    </>
   );
 }
 

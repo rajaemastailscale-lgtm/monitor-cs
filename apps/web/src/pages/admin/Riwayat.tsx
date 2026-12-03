@@ -16,6 +16,7 @@ interface Row {
   created_at: string;
   staff: string;
   notaUrl: string;
+  hasilUrl: string | null;
   jenis: TxJenis;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
@@ -68,12 +69,12 @@ export default function Riwayat() {
                   <td data-label="Pelanggan" className="m-title"><b>{r.nama}</b></td>
                   <td data-label="Petugas">{r.staff}</td>
                   <td data-label="Status">
-                    <span className={`pill ${r.status === 'lunas' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
+                    <span className={`pill ${r.status === 'lunas' || r.status === 'dicek' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
                   </td>
-                  <td className="num" data-label="Total">{rupiah(r.total)}</td>
+                  <td className="num" data-label="Total">{r.jenis === 'cek' ? <span className="muted">–</span> : rupiah(r.total)}</td>
                   <td data-label="Rating" style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
                   <td data-label="Ulasan Google">
-                    {hasNota(r.status) ? (
+                    {hasNota(r.status) || r.hasilUrl ? (
                       <select
                         className="in"
                         style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
@@ -95,6 +96,11 @@ export default function Riwayat() {
                       {hasNota(r.status) && (
                         <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={r.notaUrl} target="_blank">
                           Nota
+                        </a>
+                      )}
+                      {r.hasilUrl && (
+                        <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={r.hasilUrl} target="_blank">
+                          Hasil cek
                         </a>
                       )}
                       {r.documents.map((d) => (

@@ -7,6 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "seed": "tsx src/seed.ts",
+    "test": "tsx --test src/*.test.ts",
     "typecheck": "tsc --noEmit",
     "seed:cabang": "tsx src/seed-cabang.ts"
   },

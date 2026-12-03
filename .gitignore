@@ -12,3 +12,6 @@ backups/
 design/*.zip
 akun-*.csv
 akun-*.html
+uji-coba-*/
+screenshot-sistem/
+.dok-tmp/

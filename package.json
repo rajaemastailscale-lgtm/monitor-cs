@@ -16,6 +16,7 @@
     "dev:web": "npm -w apps/web run dev",
     "dev:agent": "npm -w apps/agent run dev",
     "sim:agent": "npm -w apps/agent run sim",
+    "test": "npm -w apps/server test",
     "typecheck": "npm -w apps/server run typecheck && npm -w apps/web run typecheck"
   }
 }

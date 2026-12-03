@@ -9,7 +9,7 @@ const ELEMENT_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', C
  * Customer view of the XRF test. The staff uploads the machine's PDF; the
  * customer only sees the machine analysing and each test point appearing.
  */
-export function XrfReveal({ item, phase, processing }: { item: Item | null; phase: Phase; processing: boolean }) {
+export function XrfReveal({ item, phase, processing, cek }: { item: Item | null; phase: Phase; processing: boolean; cek?: boolean }) {
   const points = item?.[phase].xrf ?? [];
   const need = XRF_POINTS[phase];
   // Reveal new points one by one so the result feels like it comes off the machine.
@@ -63,7 +63,7 @@ export function XrfReveal({ item, phase, processing }: { item: Item | null; phas
             </span>
             <b>Emas {persen(x.au)}</b>
           </div>
-          {chosenXrf === x.id && <div className="air-chosen">✓ dipakai untuk harga</div>}
+          {chosenXrf === x.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
           <div className="stack">
             {Object.entries(x.elements)
               .sort((a, b) => b[1] - a[1])
@@ -194,7 +194,7 @@ const AIR_INFO = (fresh: AirLive | null, shownAir: AirReading | null, airs: AirR
       ? `Pengukuran ${airs.indexOf(shownAir) + 1}${shownAir.densitas != null ? ` · densitas ${shownAir.densitas.toLocaleString('id-ID')} g/cm³` : ''}`
       : 'Menunggu pengukuran — emas ditimbang di udara lalu di dalam air.';
 
-export function AirReveal({ item, phase, live, frame }: { item: Item | null; phase: Phase; live: AirLive | null; frame?: string }) {
+export function AirReveal({ item, phase, live, frame, cek }: { item: Item | null; phase: Phase; live: AirLive | null; frame?: string; cek?: boolean }) {
   const p = item?.[phase];
   const airs = p?.airs ?? [];
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
@@ -230,7 +230,7 @@ export function AirReveal({ item, phase, live, frame }: { item: Item | null; pha
         )}
         <div className="overlay">
           <div className="badge">
-            <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? '✓ DIPAKAI UNTUK HARGA' : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
+            <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? `✓ DIPAKAI UNTUK ${cek ? 'HASIL' : 'HARGA'}` : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
             <b>
               {fresh
                 ? fresh.kadar != null
@@ -260,7 +260,7 @@ export function AirReveal({ item, phase, live, frame }: { item: Item | null; pha
             {a.beratUdara != null && ` · udara ${a.beratUdara.toLocaleString('id-ID')} g`}
             {a.beratAir != null && ` · air ${a.beratAir.toLocaleString('id-ID')} g`}
           </div>
-          {chosen === a.id && <div className="air-chosen">✓ dipakai untuk harga</div>}
+          {chosen === a.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
         </div>
       ))}
     </div>

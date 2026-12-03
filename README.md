@@ -19,6 +19,8 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 
 | Fitur | Ringkas | Bagian |
 |---|---|---|
+| Cek Emas | Pemeriksaan berat & kadar seperti Jual tanpa harga; hasil dikirim ke WhatsApp | [6b](#6b-alur-cek-emas) |
+| WhatsApp Dial by ACS | Menggantikan api.co.id untuk WhatsApp (KTP, Dukcapil, cek rekening tetap api.co.id) | [5.11](#511-template-whatsapp) |
 | Beli LM Raja Emas | Harga jual dari Google Sheet, nomor seri wajib & unik, surat pembelian, serah terima | [6a](#6a-alur-beli-lm-raja-emas) |
 | Timbangan air | Alfa Mirage / Matsuhaku TWS-153 lewat RS232 kedua di Orange Pi, atau input manual | [5.4b](#54b-timbangan-air-alfa-mirage--matsuhaku-tws-153) |
 | Pilihan pengukuran untuk harga | CS memilih satu titik XRF, rata-rata XRF, atau satu hasil timbangan air per item | [7](#7-aturan-bisnis-berat-kadar-karat-harga) |
@@ -511,7 +513,7 @@ tidak ada skrip di laptop/server yang menyentuh alat. Upload PDF PEDX tetap ada 
 2. **Pelanggan tidak lagi menandatangani tanda terima dana.** Selama menunggu validasi / pembayaran,
    pelanggan bisa memberi **rating ★1–5 + komentar** di tablet. Transaksi jual lama yang masih menunggu
    tanda terima (`dibayar`) otomatis dianggap selesai saat server versi ini pertama kali jalan.
-3. Jika `WA_API_CO_ID_KEY` (atau `WA_WEBHOOK_URL`) diisi, pelanggan menerima WhatsApp di setiap momen penting
+3. Jika `WA_DIAL_URL` + `WA_DIAL_TOKEN` (atau `WA_WEBHOOK_URL`) diisi, pelanggan menerima WhatsApp di setiap momen penting
    (lihat [5.11](#511-template-whatsapp)). Konsol juga punya tombol **Buka di WhatsApp** (wa.me) yang bekerja tanpa gateway.
 
 ### 5.8 Identitas pelanggan: KTP & verifikasi Dukcapil (atau SIM / paspor)
@@ -576,17 +578,21 @@ surat kepemilikan, surat persetujuan/pembelian, dan di API CRM (`address`).
 
 WhatsApp Business hanya mengizinkan bisnis **memulai** chat dengan template yang sudah disetujui Meta.
 Setiap pesan otomatis punya template sendiri (didefinisikan di `WA_TEMPLATES`, `packages/shared/src/index.ts`).
-Ajukan keempatnya di **api.co.id → Chat Gateway → Templates** dengan nama, kategori, bahasa **Indonesian (`id`)**,
-dan isi persis seperti di bawah (isi contoh variabel memakai kolom *Contoh*). Server memakai template begitu
-disetujui (status dicek tiap 5 menit). Sebelum itu, pesan dikirim sebagai teks biasa, yang hanya sampai bila
-pelanggan pernah chat ke nomor bisnis dalam 24 jam terakhir. Nama bisa diganti per template lewat
-`WA_TEMPLATE_<KUNCI>` (mis. `WA_TEMPLATE_DANA_TERKIRIM=nama_lain`).
+Pesan dikirim lewat **Dial by ACS** (`WA_DIAL_URL`, `WA_DIAL_TOKEN`). Daftarkan kelimanya di Dial dengan nama,
+kategori, bahasa **Indonesian (`id`)**, dan isi persis seperti di bawah (isi contoh variabel memakai kolom
+*Contoh*). Template yang belum disetujui ditolak gateway; kegagalannya tercatat di audit log dan CS bisa memakai
+*Buka di WhatsApp*. Nama bisa diganti per template lewat `WA_TEMPLATE_<KUNCI>`
+(mis. `WA_TEMPLATE_DANA_TERKIRIM=nama_lain`).
+
+> **Belum dicocokkan dengan dokumentasi API Dial.** Isi permintaan memakai format pesan template WhatsApp
+> Cloud API. Bila Dial memakai format lain, ubah `dialRequest()` dan `dialError()` di `apps/server/src/wa.ts`.
 
 | Kunci | Nama template | Kategori | Terkirim saat |
 |---|---|---|---|
 | `dana_diproses` | `re_dana_diproses` | Utility | Jual transfer: Head Store memvalidasi (tablet: "tunggu notifikasi via WhatsApp") |
 | `dana_terkirim` | `re_dana_terkirim` | Utility | Jual: Finance mentransfer / CS menyerahkan tunai — transaksi selesai; tombol *Kirim ulang WhatsApp* |
 | `beli_selesai` | `re_beli_selesai` | Utility | Beli LM: pembeli menandatangani serah terima; tombol *Kirim ulang WhatsApp* |
+| `hasil_cek` | `re_hasil_cek` | Utility | Cek Emas: CS menyelesaikan pemeriksaan; tombol *Kirim ulang WhatsApp* |
 | `minta_ulasan` | `re_minta_ulasan` | Marketing | Tombol *Minta ulasan (WA)* di konsol setelah transaksi selesai |
 
 **`re_dana_diproses`** (Utility)
@@ -622,6 +628,18 @@ Simpan pesan ini sebagai bukti pembelian. Terima kasih.
 Contoh: `{{1}}` Budi Santoso · `{{2}}` RAJA EMAS - PUSAT · `{{3}}` RE/2026/00051 · `{{4}}` Rp 21.540.000 · `{{5}}` 2 keping logam mulia ·
 `{{6}}` https://monitor-cs.rajaemas.cloud/nota/def456
 
+**`re_hasil_cek`** (Utility)
+
+```
+Halo {{1}}, pemeriksaan emas Anda {{2}} di {{3}} sudah selesai. Hasil: {{4}}.
+
+Hasil lengkap dan laporan uji kadar emas: {{5}}
+
+Simpan pesan ini sebagai bukti pemeriksaan. Terima kasih.
+```
+Contoh: `{{1}}` Siti Rahayu · `{{2}}` RE/2026/00063 · `{{3}}` RAJA EMAS - PUSAT · `{{4}}` 1 item, berat bersih 5,120 g, kadar emas 75,40% (18K) ·
+`{{5}}` https://monitor-cs.rajaemas.cloud/hasil/abc123
+
 **`re_minta_ulasan`** (Marketing)
 
 ```
@@ -632,8 +650,6 @@ Terima kasih atas waktu Anda.
 Contoh: `{{1}}` Siti Rahayu · `{{2}}` Raja Emas Indonesia - PUSAT · `{{3}}` https://g.page/r/xxxx/review
 
 Catatan:
-- Template lama `WA_TEMPLATE` (4 variabel: nama, no. transaksi, total, link nota) tetap dipakai sebagai cadangan untuk
-  pesan akhir (`dana_terkirim`, `beli_selesai`) selama template barunya belum disetujui.
 - Jual **tunai** tidak mengirim *dana diproses* (pelanggan masih di counter); pesan akhir terkirim saat CS mencatat
   penyerahan uang. Penolakan Head Store tidak dikirim ke WhatsApp (pelanggan masih di counter dan emasnya dikembalikan).
 - Setiap pengiriman tercatat di audit log (`tx.whatsapp` / `tx.whatsapp_gagal`, beserta `kind`) dan muncul di linimasa tablet.
@@ -700,6 +716,24 @@ KTP + Dukcapil. Tahapnya sendiri (6 tahap):
   (indeks unik `beli_items(serial) WHERE aktif`). Transaksi batal melepas nomor serinya. Nomor seri dan
   daftar keping terkunci setelah tahap Persetujuan.
 - Jenis bisa diganti dari/ke *beli* hanya di tahap sambutan sebelum ada item.
+
+## 6b. Alur Cek Emas
+
+Jenis **Cek Emas** (`jenis = 'cek'`) untuk pelanggan yang hanya ingin tahu berat dan kadar emasnya. Identitas
+sama dengan Jual (KTP + Dukcapil, atau SIM/paspor); nomor WhatsApp **wajib** karena hasilnya dikirim ke sana.
+
+| Tahap | CS (konsol) | Pelanggan (tablet) |
+|---|---|---|
+| 1 Selamat datang | Tambah item | Sapaan + survei |
+| 2 Cek emas | Per item: foto, timbang, XRF, timbangan air (opsional), pilih pengukuran untuk hasil | Kartu pemeriksaan dan rincian, tanpa kolom harga |
+| 3 Hasil cek | *Selesai & kirim hasil*, kirim ulang WhatsApp, cetak, tutup counter | Hasil tiap item, QR halaman hasil, rating |
+
+- **Tanpa harga**: daftar harga tidak dibekukan ke transaksi (`harga_murni = 0`, `harga_tabel = null`), jadi harga
+  tidak bisa muncul di tablet, halaman hasil, laporan, atau WhatsApp.
+- Status akhir `dicek` (bukan `lunas`): tidak ada nota, dan tidak masuk Head Store, Finance, Checker, atau hitungan deal.
+- Halaman hasil publik `/hasil/<id>.<tanda HMAC>` memuat semua item dan tautan laporan XRF-nya, tanpa NIK/HP/alamat.
+- Pelanggan jadi menjual? Sebelum *Selesai*, ganti jenis ke **Jual**: hasil pemeriksaan dipakai terus dan harga
+  saat itu dibekukan. Sebaliknya juga bisa selama masih di tahap 1–2.
 
 ## 7. Aturan bisnis: berat, kadar, karat, harga
 
@@ -933,11 +967,11 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
 | `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |
 | `API_CO_ID_BASE_URL` | – | Default `https://use.api.co.id` |
-| `WA_API_CO_ID_KEY` | – | WhatsApp lewat api.co.id Chat Gateway (WhatsApp Business API resmi) |
-| `WA_TEMPLATE_DANA_DIPROSES`, `WA_TEMPLATE_DANA_TERKIRIM`, `WA_TEMPLATE_BELI_SELESAI`, `WA_TEMPLATE_MINTA_ULASAN` | `re_dana_diproses`, `re_dana_terkirim`, `re_beli_selesai`, `re_minta_ulasan` | Nama template WhatsApp per pesan (isi & cara pengajuan: [5.11](#511-template-whatsapp)) |
-| `WA_TEMPLATE`, `WA_TEMPLATE_LANG` | –, `id` | Template lama (4 variabel: nama, no. transaksi, total, link nota), cadangan untuk pesan akhir; bahasa semua template |
-| `WA_PHONE_NUMBER_ID` | – | Nomor pengirim (kosong = nomor utama yang tersambung di api.co.id) |
-| `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_API_CO_ID_KEY` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
+| `WA_DIAL_URL`, `WA_DIAL_TOKEN` | – | WhatsApp lewat Dial by ACS: alamat lengkap endpoint kirim pesan dan tokennya |
+| `WA_DIAL_AUTH_HEADER` | `Authorization` | Header pembawa token. `Authorization` = `Bearer <token>`; nama lain = token apa adanya |
+| `WA_TEMPLATE_DANA_DIPROSES`, `WA_TEMPLATE_DANA_TERKIRIM`, `WA_TEMPLATE_BELI_SELESAI`, `WA_TEMPLATE_HASIL_CEK`, `WA_TEMPLATE_MINTA_ULASAN` | `re_dana_diproses`, `re_dana_terkirim`, `re_beli_selesai`, `re_hasil_cek`, `re_minta_ulasan` | Nama template WhatsApp per pesan (isi & cara pengajuan: [5.11](#511-template-whatsapp)) |
+| `WA_TEMPLATE_LANG` | `id` | Bahasa semua template |
+| `WA_WEBHOOK_URL` | – | Gateway WhatsApp lain (dipakai bila `WA_DIAL_URL` / `WA_DIAL_TOKEN` kosong); server mengirim `POST {"to":"628…","message":"…"}` |
 | `WA_WEBHOOK_TOKEN` | – | Dikirim sebagai `Authorization: Bearer …` ke gateway |
 | `HARGA_API_URL` | – | Harga beli emas (default `https://api-harga.rajaemasindonesia.co.id`; kosong = harga manual) |
 | `HARGA_JUAL_CSV_URL` | – | Google Sheet harga jual LM Raja Emas (CSV terbit). Default sheet resmi; kosong = fitur beli tidak punya harga |

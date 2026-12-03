@@ -123,7 +123,7 @@ if (hasWeb) {
       return reply.code(404).send({ error: { code: 'not_found', message: 'Endpoint tidak ada — lihat /api/crm/v1/openapi.yaml' } });
     // Public document links end in "<id>.<signature>": the dot is not a file extension, so these pages
     // always get the app (otherwise nota/laporan/dokumen links shared on WhatsApp would 404).
-    const page = /^\/(nota|laporan|dokumen|tablet|tampilan)\//.test(p);
+    const page = /^\/(nota|hasil|laporan|dokumen|tablet|tampilan)\//.test(p);
     if (/^\/(api|ws|files)(\/|$)/.test(p) || (path.extname(p) && !page)) return reply.code(404).send({ error: 'Not found' });
     reply.header('cache-control', 'no-cache');
     return reply.type('text/html; charset=utf-8').send(fs.createReadStream(path.join(webDist, 'index.html')));

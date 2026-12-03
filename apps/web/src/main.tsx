@@ -33,6 +33,7 @@ const Tablet = lazy(() => import('./pages/customer/Tablet'));
 const TabletMasuk = lazy(() => import('./pages/customer/TabletMasuk'));
 const Laporan = lazy(() => import('./pages/customer/Laporan'));
 const Nota = lazy(() => import('./pages/customer/Nota'));
+const HasilCek = lazy(() => import('./pages/customer/HasilCek'));
 const Dokumen = lazy(() => import('./pages/customer/Dokumen'));
 
 function LegacyTablet() {
@@ -61,6 +62,7 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/tampilan/:token" element={<LegacyTablet />} />
           <Route path="/laporan/:slug" element={<Laporan />} />
           <Route path="/nota/:slug" element={<Nota />} />
+          <Route path="/hasil/:slug" element={<HasilCek />} />
           <Route path="/dokumen/:slug" element={<Dokumen />} />
 
           <Route path="/admin/*" element={<Navigate to="/admin" replace />} />

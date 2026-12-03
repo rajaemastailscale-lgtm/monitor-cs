@@ -11,7 +11,7 @@ type Run = (fn: () => Promise<unknown>, ok?: string) => void;
 const ALAT: Record<string, string> = { 'alfa-mirage': 'Alfa Mirage', 'tws-153': 'Matsuhaku TWS-153', auto: 'timbangan air' };
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 
-export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: Phase; live: CounterLive; run: Run }) {
+export function AirScalePanel({ item, phase, live, run, cek }: { item: Item; phase: Phase; live: CounterLive; run: Run; cek?: boolean }) {
   const airs = item[phase].airs ?? [];
   const chosen = item[phase].acuan;
   const d = live.airLive;
@@ -112,7 +112,7 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
         <div key={a.id} className={`air-saved ${chosen?.sumber === 'air' && chosen.id === a.id ? 'on' : ''}`}>
           <span className="pill ok">#{i + 1}</span> <b>{persen(a.kadar)}</b>
           {a.kadar != null && <span className="karat">{karat(a.kadar)}K</span>}
-          {chosen?.sumber === 'air' && chosen.id === a.id && <span className="pill live">dipakai untuk harga</span>}
+          {chosen?.sumber === 'air' && chosen.id === a.id && <span className="pill live">dipakai untuk {cek ? 'hasil' : 'harga'}</span>}
           <div className="muted" style={{ fontSize: 12, width: '100%' }}>
             {a.densitas != null && `densitas ${a.densitas.toLocaleString('id-ID')} g/cm³ · `}
             {a.kadarDari === 'alat' ? 'kadar dari alat' : 'dihitung dari densitas'} · {a.sumber === 'manual' ? 'input manual' : a.sumber === 'kamera' ? 'dibaca kamera' : 'RS232'} · {fmtTime(a.at)}
@@ -175,10 +175,10 @@ export function AirScalePanel({ item, phase, live, run }: { item: Item; phase: P
  * CS chooses which single measurement sets the kadar for the price of this item in this phase:
  * one of the XRF points, one of the water-scale readings, or the XRF average (default).
  */
-export function AcuanPicker({ item, phase, run, locked }: { item: Item; phase: Phase; run: Run; locked: boolean }) {
+export function AcuanPicker({ item, phase, run, locked, cek }: { item: Item; phase: Phase; run: Run; locked: boolean; cek?: boolean }) {
   const p = item[phase];
   const a = p.acuan ?? null;
-  const pick = (body: object) => run(() => api(`/api/items/${item.id}/acuan`, { body: { phase, ...body } }), 'Pengukuran untuk harga dipilih');
+  const pick = (body: object) => run(() => api(`/api/items/${item.id}/acuan`, { body: { phase, ...body } }), `Pengukuran untuk ${cek ? 'hasil' : 'harga'} dipilih`);
   const k = kadarAcuan(p);
   const opts: { key: string; label: string; sub: string; value: number | null; on: boolean; body: object }[] = [
     { key: 'rata', label: 'Rata-rata XRF', sub: `${p.xrf.length} titik`, value: kadar(p), on: !a, body: { sumber: 'rata' } },
@@ -202,7 +202,7 @@ export function AcuanPicker({ item, phase, run, locked }: { item: Item; phase: P
   return (
     <div className="card acuan-card">
       <header>
-        Kadar untuk harga · item {item.no}
+        Kadar untuk {cek ? 'hasil cek' : 'harga'} · item {item.no}
         <small>
           {k != null ? (
             <>
