@@ -1090,8 +1090,8 @@ function ActiveTx({
               Timbangan air <small>{(p.airs ?? []).length} pengukuran</small>
             </header>
             <div className="body">
-              <AirScalePanel item={item} phase={phase} live={live} run={run} cek={cek} />
-              {!!live.airCam && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
+              <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} />
+              {(!!live.airCam || (scaleOcr && !!live.frames.air)) && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
             </div>
           </div>
 

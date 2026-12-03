@@ -395,6 +395,10 @@ Hasilnya kadar Au % (dari alat, atau dihitung dari massa jenis) sebagai pembandi
    konsol, CS menekan **Catat sebagai pengukuran #N** untuk item terpilih. Satu hasil alat hanya bisa
    dicatat sekali; ukur ulang untuk pengukuran berikutnya (maks. 10 per item per fase).
 4. Tanpa kabel: **Isi manual** — berat di udara + di air, atau massa jenis, atau kadar Au % yang tampil di alat.
+   **Baca layar dengan AI** (perlu `AI_API_KEY` dan kamera peran *Timbangan air*, `apps/server/src/airvision.ts`):
+   sekali tekan membaca berat (g) atau hasil (karat, %, massa jenis) dan mengisi kolomnya. Karat layar diubah
+   ke persen (`K / 24`). Berat 75–97 % dari berat di udara dianggap berat di air. Angka tanpa satuan yang
+   terlihat tidak dipakai. CS mencocokkan dengan gambar lalu mencatat; gambar itu disimpan sebagai bukti.
 5. Tablet pelanggan menampilkan setiap pengukuran (kadar, massa jenis, karat) di kartu keempat layar pemeriksaan.
 
 Bila alat hanya mengirim massa jenis: `kadar = (1/ρ − 1/10,0) / (1/19,32 − 1/10,0)` (emas 19,32 g/cm³,
@@ -998,7 +1002,7 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
 | `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
 | `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
-| `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
+| `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_AIR`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
 | `PUBLIC_WEB_URL` | – | Alamat web publik untuk link nota/laporan di pesan WhatsApp |
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
 | `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |

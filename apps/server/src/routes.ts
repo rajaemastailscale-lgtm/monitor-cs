@@ -75,6 +75,7 @@ import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
+import { airReadById, keepAirRead, readAirFrame } from './airvision.ts';
 import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
 import { cleanOwnership, createDocument, docUrl, kepemilikanContent, loadDocument, parseDocSlug, pembelianContent, persetujuanContent } from './documents.ts';
 import { hargaJual, hargaJualStatus, hargaWajar } from './hargajual.ts';
@@ -793,6 +794,24 @@ export async function routes(app: FastifyInstance) {
     const frame = latestFrame(cid, 'air');
     if (!frame) throw bad('Kamera timbangan air belum mengirim gambar — nyalakan pratinjau kamera dulu');
     return reply.type('image/jpeg').header('cache-control', 'no-store').send(await prepareFrame(frame, c.air_roi));
+  });
+
+  // AI reads the water-scale display (weight, or the gold content after the test) from its camera, once per press.
+  const airBusy = new Set<string>();
+  app.post('/api/counters/:cid/air-baca', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    const c = await counterForStaff(s, cid);
+    const frame = latestFrame(cid, 'air', 5000);
+    if (!frame) throw bad('Kamera timbangan air belum mengirim gambar');
+    if (airBusy.has(cid)) throw bad('AI masih membaca layar — tunggu sebentar');
+    airBusy.add(cid);
+    try {
+      const read = await readAirFrame(frame, c.air_roi);
+      return { id: read.note ? null : keepAirRead(cid, frame, read), ...read, foto: `data:image/jpeg;base64,${frame.toString('base64')}` };
+    } finally {
+      airBusy.delete(cid);
+    }
   });
 
   app.post('/api/counters/:cid/preview', async (req) => {
@@ -1576,7 +1595,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'kamera' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string };
+    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'kamera' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string; bacaId?: string };
     const phase = parsePhase(b.phase);
     if (!phaseOpen(it.step, phase)) throw bad(phase === 'awal' ? 'Hasil cek awal terkunci setelah tahap persetujuan' : 'Timbangan air validasi hanya di tahap validasi');
     const col = phaseCols(phase);
@@ -1599,6 +1618,7 @@ export async function routes(app: FastifyInstance) {
       return n;
     };
     let src: any;
+    const baca = b.from === 'kamera' && b.bacaId ? airReadById(it.counter_id, b.bacaId) : null;
     if (b.from === 'device') {
       const d = deviceAirReading(it.counter_id);
       if (!d) throw bad('Belum ada hasil dari timbangan air — ukur dulu di alat');
@@ -1612,7 +1632,8 @@ export async function routes(app: FastifyInstance) {
         beratAir: num(b.beratAir, 0, 5000),
         densitas: num(b.densitas, 1, 22),
         kadar: num(b.kadar, 0, 100),
-        karat: null,
+        // karat on the display, unless CS corrected the kadar afterwards
+        karat: baca?.read.karat != null && Number(b.kadar) === baca.read.kadar ? baca.read.karat : null,
         alat: null,
         sumber: b.from === 'kamera' ? 'kamera' : 'manual',
       };
@@ -1621,8 +1642,8 @@ export async function routes(app: FastifyInstance) {
     const kadarAlat = src.kadar ?? null;
     const kadarVal = kadarAlat ?? kadarDariDensitas(densitas);
     if (kadarVal == null) throw bad('Isi berat di udara & di air, densitas, atau kadar Au %');
-    // Proof photo: the water-scale camera (edge camera "air") at this moment, when one is set up
-    const airFrame = latestFrame(it.counter_id, 'air', 15_000);
+    // Proof photo: the picture the AI read, else the water-scale camera (edge camera "air") at this moment
+    const airFrame = baca?.frame ?? latestFrame(it.counter_id, 'air', 15_000);
     const foto = airFrame ? await saveFile('air', airFrame) : null;
     const air: AirReading & { deviceAt?: string } = {
       id: crypto.randomUUID(),

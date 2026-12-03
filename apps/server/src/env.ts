@@ -40,6 +40,7 @@ export const env = {
   // steps in when the scale model cannot read the display.
   aiModelScale: process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
   aiModelScaleVerify: process.env.AI_MODEL_SCALE_VERIFY || process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
+  aiModelAir: process.env.AI_MODEL_AIR || process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
   aiModelKtp: process.env.AI_MODEL_KTP || process.env.AI_MODEL || 'claude-opus-5-5',
   aiModelXrf: process.env.AI_MODEL_XRF || process.env.AI_MODEL || 'claude-opus-5-5',
 };
