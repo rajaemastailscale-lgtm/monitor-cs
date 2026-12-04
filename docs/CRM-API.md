@@ -24,14 +24,14 @@ Pelanggan (NIK) ──< Kunjungan / transaksi (id, nomor nota) ──< Item emas
 |---|---|---|
 | Pelanggan: profil dan ringkasan statistik | `GET /customers` | `nik` |
 | Kunjungan: transaksi lengkap dengan item, berat, kadar, dan nilai | `GET /visits` | `id` (UUID) |
-| Cabang | `GET /branches` | `id` (atau `crm_outlet_id` untuk menautkan ke outlet dari CRM lama) |
+| Cabang | `GET /branches` | `id` (atau `crm_outlet_id` untuk menautkan ke outlet dari CRM IONBIT) |
 
 **Jaminan ketepatan data:**
 
 - **Angka sama dengan dokumen pelanggan.** Berat, kadar, karat, dan nilai dihitung dengan fungsi yang sama dengan nota dan laporan uji yang diterima pelanggan.
 - **Nilai yang dibayarkan diambil apa adanya.** `nota_total` adalah angka yang dikunci saat pelanggan menandatangani BAST, bukan hasil hitung ulang.
 - **Titik XRF yang dibatalkan petugas tidak dihitung.** Pembatalan titik tetap tercatat di audit toko.
-- **Transaksi dan pelanggan tidak pernah dihapus.** Transaksi batal tetap ada dengan `status: "batal"`. Cabang tanpa transaksi bisa dihapus, dan nama serta alamat cabang mengikuti CRM lama (ionbit). Jadi simpan cabang berdasarkan `id`, bukan nama atau kode, dan tarik ulang `/branches` setiap hari.
+- **Transaksi dan pelanggan tidak pernah dihapus.** Transaksi batal tetap ada dengan `status: "batal"`. Cabang tanpa transaksi bisa dihapus, dan nama serta alamat cabang mengikuti CRM IONBIT. Jadi simpan cabang berdasarkan `id`, bukan nama atau kode, dan tarik ulang `/branches` setiap hari.
 
 ---
 
@@ -131,17 +131,65 @@ Lanjutkan dengan `cursor` sampai `has_more` = `false`, lalu simpan lagi `next_up
 4. **Pelanggan ikut berubah bila kunjungannya berubah.** Status, pembayaran, dan rating kunjungan ikut menggeser `updated_at` pelanggan, sehingga `stats` di CRM selalu terbaru meskipun CRM hanya menarik `/customers`.
 5. **Kunjungan yang masih berjalan akan berubah lagi.** Kunjungan berstatus `aktif` (pelanggan masih di counter) masih bisa berubah. Simpan saja; versi finalnya akan datang di tarikan berikutnya.
 
-### 5.4 Menggabungkan dengan data CRM lama (ionbit)
+### 5.4 Menggabungkan dengan data CRM IONBIT
 
-CRM baru berisi data dari CRM lama (transaksi terdahulu, cabang, CS, performa CS) dan data dari Monitoring CS lewat API ini. Data Monitoring CS **menambah dan melengkapi**, tidak menimpa riwayat lama.
+Nama yang dipakai di dokumen ini:
+
+| Nama | Arti |
+|---|---|
+| **CRM IONBIT** | CRM yang dipakai sebelumnya |
+| **CRM NEW** | CRM yang sekarang dikerjakan tim internal, yaitu pemakai API ini |
+| **Monitoring CS** | Sistem counter yang menyediakan API ini |
+
+```mermaid
+flowchart TD
+  subgraph IONBIT["CRM IONBIT"]
+    I1["Data lama<br/>riwayat, cabang, CS"]
+    I2["Bisa dimatikan"]
+  end
+  subgraph NEW["CRM NEW"]
+    N1["Salin data lama<br/>ID lama tetap"]
+    N2{"Semua<br/>tersalin?"}
+    N3["Sumber utama<br/>cabang dan CS"]
+    N4["Gabungkan data<br/>tanpa menimpa"]
+    N5["Profil lengkap<br/>riwayat lama + baru"]
+  end
+  subgraph MON["Monitoring CS"]
+    M1["Data acuan<br/>cabang, CS, counter"]
+    M2["CS isi identitas"]
+    M3["Transaksi dibuka"]
+    M4["Jual, beli, atau cek<br/>jadi atau tidak"]
+    M5["CS tutup layanan"]
+  end
+  subgraph ANT["Antrian"]
+    A1["Daftar counter<br/>beserta nama CS"]
+    A2["Panggil nomor"]
+    A3["Tiket dilayani"]
+    A4["Tiket selesai"]
+  end
+  I1 --> N1 --> N2
+  N2 -- "Belum: cabang dan CS dari CRM IONBIT" --> M1
+  N2 -- Ya --> N3
+  N3 -- "cabang dan CS" --> M1
+  N3 --> I2
+  N1 --> N4
+  M1 --> A1 --> A2 --> M2
+  M2 --> M3 --> M4 --> M5
+  M3 -- service.started --> A3
+  M4 -- "/customers dan /visits" --> N4 --> N5
+  M5 -- service.finished --> A4
+  A4 -- "nomor berikutnya" --> A2
+```
+
+CRM NEW berisi data dari CRM IONBIT (transaksi terdahulu, cabang, CS, performa CS) dan data dari Monitoring CS lewat API ini. Data Monitoring CS **menambah dan melengkapi**, tidak menimpa riwayat lama.
 
 **Siapa pemilik data**
 
-| Data | Pemilik | Aturan di CRM baru |
+| Data | Pemilik | Aturan di CRM NEW |
 |---|---|---|
-| Transaksi sebelum cabang memakai Monitoring CS | CRM lama | Jangan diubah oleh data dari API ini |
+| Transaksi sebelum cabang memakai Monitoring CS | CRM IONBIT | Jangan diubah oleh data dari API ini |
 | Transaksi di counter sejak cabang memakai Monitoring CS | Monitoring CS | Upsert dari `/visits` |
-| Cabang dan CS | Saat ini CRM lama; Monitoring CS menyalinnya tiap 30 menit | Cocokkan lewat `crm_outlet_id` dan `crm_cs_id`. Jangan membuat cabang atau CS baru dari nama. |
+| Cabang dan CS | Saat ini CRM IONBIT; Monitoring CS menyalinnya tiap 30 menit | Cocokkan lewat `crm_outlet_id` dan `crm_cs_id`. Jangan membuat cabang atau CS baru dari nama. |
 | CS bertugas di counter mana | Monitoring CS | Lihat `staff` dan `counter` di setiap kunjungan |
 | Identitas pelanggan | Monitoring CS bila `identity.verified` = `true`, selain itu yang sudah ada | Lihat aturan pelanggan di bawah |
 
@@ -149,7 +197,7 @@ CRM baru berisi data dari CRM lama (transaksi terdahulu, cabang, CS, performa CS
 
 1. Simpan asal data di setiap transaksi, dengan kunci unik **(`sumber`, `id_sumber`)**: `('ionbit', <id lama>)` atau `('monitoring_cs', visits[].id)`. Upsert dari API ini hanya boleh menyentuh baris `sumber = 'monitoring_cs'`.
 2. Jangan mencocokkan transaksi lewat nomor nota, nama, atau tanggal. Nomor `RE/…` adalah nomor Monitoring CS sendiri.
-3. Tetapkan **tanggal mulai per cabang**. Sejak tanggal itu, transaksi counter cabang tersebut hanya diambil dari Monitoring CS. Bila toko masih mengisi transaksi yang sama di CRM lama, transaksi itu akan terhitung dua kali.
+3. Tetapkan **tanggal mulai per cabang**. Sejak tanggal itu, transaksi counter cabang tersebut hanya diambil dari Monitoring CS. Bila toko masih mengisi transaksi yang sama di CRM IONBIT, transaksi itu akan terhitung dua kali.
 
 **Pelanggan**
 
@@ -161,13 +209,98 @@ CRM baru berisi data dari CRM lama (transaksi terdahulu, cabang, CS, performa CS
 
 **Statistik dan performa CS**
 
-- `stats` hanya menghitung kunjungan di Monitoring CS. **Jangan menimpa total lama dengan `stats`.** Total pelanggan = transaksi lama + transaksi Monitoring CS, dihitung dari tabel transaksi CRM baru.
+- `stats` hanya menghitung kunjungan di Monitoring CS. **Jangan menimpa total lama dengan `stats`.** Total pelanggan = transaksi lama + transaksi Monitoring CS, dihitung dari tabel transaksi CRM NEW.
 - `first_visit_at` adalah kunjungan pertama di Monitoring CS. Bila ada transaksi lama yang lebih awal, pakai yang lebih awal.
 - Performa CS = performa lama sampai tanggal mulai cabang, ditambah hitungan dari `/visits` sejak tanggal itu, digabung lewat `staff.crm_cs_id`.
 
-**Setelah CRM lama dimatikan**, Monitoring CS tetap memakai daftar cabang dan CS terakhir, tetapi cabang atau CS baru tidak masuk lagi. Supaya tersambung kembali, CRM baru perlu menyediakan `GET /api/v1/outlets` dan `GET /api/v1/customer-services` dengan format yang sama dan **ID lama yang dipertahankan**. ID untuk cabang dan CS baru harus melanjutkan nomor lama. Bila ID diganti, Monitoring CS menganggap semuanya CS baru dan menonaktifkan akun yang ada.
+### 5.5 Memindahkan sumber cabang dan CS ke CRM NEW
 
-### 5.5 Mana yang ditarik?
+Monitoring CS mengambil daftar cabang dan CS dari CRM IONBIT tiap 30 menit. Setelah semua data lama tersalin, sumbernya dipindah ke CRM NEW dan CRM IONBIT bisa dimatikan. Bila CRM IONBIT mati sebelum sumbernya dipindah, Monitoring CS tetap memakai daftar terakhir, tetapi cabang dan CS baru tidak masuk.
+
+#### Syarat sebelum pindah
+
+- [ ] Cabang, CS, pelanggan, transaksi, dan performa CS sudah ada di CRM NEW, dan jumlahnya sama dengan CRM IONBIT.
+- [ ] **ID lama cabang dan CS dipertahankan.** Bila ID CS berubah, Monitoring CS menonaktifkan akun yang ada dan membuat akun baru tanpa PIN. Bila ID cabang berubah, cabang bisa terbuat ganda.
+- [ ] ID untuk cabang dan CS baru lebih besar dari ID tertinggi di CRM IONBIT, dan ID lama tidak pernah dipakai ulang.
+- [ ] Semua toko sudah berhenti mengisi CRM IONBIT, dan penyalinan terakhir dijalankan setelah toko terakhir berhenti.
+- [ ] CRM NEW menyediakan dua endpoint di bawah.
+
+#### Yang harus disediakan CRM NEW
+
+| Hal | Aturan |
+|---|---|
+| Endpoint | `GET /api/v1/outlets` dan `GET /api/v1/customer-services`, lewat HTTPS |
+| Kunci | Header `X-API-Key`. Kunci salah dijawab HTTP 401. |
+| Halaman | Parameter `page` (mulai 1) dan `per_page`. Monitoring CS meminta `per_page=200`. |
+| Urutan | Tetap, misalnya menurut `id`, supaya tidak ada data yang terlewat antarhalaman |
+| `success` | Wajib `true`. Selain itu sinkronisasi dibatalkan dan data tidak diubah. |
+| `meta` | Wajib berisi `current_page` dan `last_page` |
+| Waktu jawab | Di bawah 20 detik per halaman |
+| Terlalu banyak permintaan | HTTP 429 dengan header `Retry-After` (detik) |
+
+> **Daftar CS harus selalu lengkap.** CS yang tidak ada di jawaban dianggap sudah keluar dan akunnya dinonaktifkan. Tanpa `meta`, hanya halaman pertama yang terbaca, sehingga CS di halaman berikutnya ikut nonaktif. Bila datanya sedang tidak lengkap, jawab dengan error, bukan daftar sebagian.
+
+`GET /api/v1/outlets?per_page=200&page=1`
+
+```json
+{
+  "success": true,
+  "message": "OK",
+  "data": [
+    {
+      "id": 12,
+      "name": "Outlet - Lembang Bandung",
+      "phone": "0221234567",
+      "address": "Jl. …",
+      "city": { "id": 3273, "name": "BANDUNG" },
+      "province": "JAWA BARAT"
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 1, "per_page": 200, "total": 146 }
+}
+```
+
+`GET /api/v1/customer-services?per_page=200&page=1`
+
+```json
+{
+  "success": true,
+  "message": "OK",
+  "data": [
+    {
+      "id": 345,
+      "name": "CS SATU",
+      "email": "cs.satu@example.com",
+      "outlet": { "id": 12, "name": "Outlet - Lembang Bandung" }
+    }
+  ],
+  "meta": { "current_page": 1, "last_page": 8, "per_page": 200, "total": 1471 }
+}
+```
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `outlets[].id` | bilangan bulat, wajib | Sama dengan ID di CRM IONBIT. Menjadi `crm_outlet_id` di API ini. |
+| `outlets[].name` | teks, wajib | Awalan `Outlet` atau `REI` dihapus untuk nama cabang. Nama persis `Shopee`, `TikTok`, `TikTok Shop`, `Tokopedia`, `Lazada`, `Event`, `App REI`, dan `Admin Sistem` dilewati karena bukan toko. |
+| `outlets[].phone`, `address`, `province` | teks atau `null` | Alamat `null` atau kosong tidak menghapus alamat yang sudah ada. |
+| `outlets[].city` | `{ id, name }` atau `null` | |
+| `customer-services[].id` | bilangan bulat, wajib | Sama dengan ID di CRM IONBIT. Menjadi `crm_cs_id` di API ini. |
+| `customer-services[].name` | teks, wajib | Mengganti nama di Monitoring CS |
+| `customer-services[].email` | teks atau `null` | Dipakai untuk membuat username CS baru |
+| `customer-services[].outlet` | `{ id, name }` atau `null` | Cabang CS. `null` = akun CS dinonaktifkan. |
+
+Hanya CS yang masih aktif yang boleh muncul di daftar ini. Field lain boleh ada dan diabaikan.
+
+#### Langkah pindah
+
+1. Bandingkan kedua CRM: jumlah cabang dan CS sama, dan setiap ID menunjuk ke cabang atau orang yang sama.
+2. Pindah di luar jam buka toko. Admin server mengganti `CRM_API_URL` dan `CRM_API_KEY` di Monitoring CS, lalu men-deploy ulang. Sinkronisasi **langsung berjalan** saat server menyala.
+3. Periksa hasilnya di **Pengaturan → Cabang & CS dari CRM** dan di log server (`[crm]`). Perpindahan yang benar hampir tidak mengubah apa pun. Banyak CS baru atau nonaktif berarti ID-nya tidak sama.
+4. Biarkan CRM IONBIT menyala beberapa hari sebagai cadangan, lalu matikan.
+
+Bila hasilnya salah, kembalikan `CRM_API_URL` dan `CRM_API_KEY` yang lama lalu deploy ulang. Akun CS lama aktif lagi dengan PIN yang sama. Akun dan cabang yang terlanjur dibuat dari ID yang salah perlu dibereskan oleh tim Monitoring CS.
+
+### 5.6 Mana yang ditarik?
 
 | Kebutuhan CRM | Tarik |
 |---|---|
@@ -208,7 +341,7 @@ Daftar cabang. Kunci yang dibatasi satu cabang hanya melihat cabang itu.
 }
 ```
 
-`crm_outlet_id` adalah ID outlet di CRM lama (ionbit), dan `crm_cs_id` (di `staff`) adalah ID customer service di sana. CRM baru harus menyimpan ID lama ini. Keduanya ikut di setiap `branch` dan `staff` pada `/customers` dan `/visits`, jadi tidak perlu mencocokkan lewat nama. Nilainya `null` bila cabang belum ditautkan, atau bila petugas bukan CS dari CRM (misalnya admin). Pakai `/branches` sebagai acuan tautan terbaru, karena perubahan tautan tidak menggeser `updated_at` kunjungan.
+`crm_outlet_id` adalah ID outlet di CRM IONBIT, dan `crm_cs_id` (di `staff`) adalah ID customer service di sana. CRM NEW harus menyimpan ID lama ini. Keduanya ikut di setiap `branch` dan `staff` pada `/customers` dan `/visits`, jadi tidak perlu mencocokkan lewat nama. Nilainya `null` bila cabang belum ditautkan, atau bila petugas bukan CS dari CRM (misalnya admin). Pakai `/branches` sebagai acuan tautan terbaru, karena perubahan tautan tidak menggeser `updated_at` kunjungan.
 
 ### 6.3 `GET /customers`
 
@@ -799,7 +932,7 @@ Belum ada. Tarik berkala dengan `updated_since`. Bila dibutuhkan, hubungi tim Ra
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
-| 1.6.0 | 2026-12-04 | ID dari CRM lama (ionbit): `crm_outlet_id` di setiap `branch`, `crm_cs_id` di setiap `staff`; `city` dan `phone` di `/branches`. **Arti berubah:** `stats.sold_*`, `paid_value`, dan `last_sold_at` hanya untuk pelanggan yang menjual; pembelian pindah ke `stats.bought_*` dan `last_bought_at`. `/customers` tidak lagi menghitung transaksi demo. `water_scale[].source` bisa `kamera`. Diubah tanpa `/v2` karena belum ada sistem yang memakai API ini. |
+| 1.6.0 | 2026-12-04 | ID dari CRM IONBIT: `crm_outlet_id` di setiap `branch`, `crm_cs_id` di setiap `staff`; `city` dan `phone` di `/branches`. **Arti berubah:** `stats.sold_*`, `paid_value`, dan `last_sold_at` hanya untuk pelanggan yang menjual; pembelian pindah ke `stats.bought_*` dan `last_bought_at`. `/customers` tidak lagi menghitung transaksi demo. `water_scale[].source` bisa `kamera`. Diubah tanpa `/v2` karena belum ada sistem yang memakai API ini. |
 | 1.5.0 | 2026-12-03 | Alasan tidak jadi terakhir per pelanggan: `last_cancellation` di `/customers` dan `/customers/{nik}` |
 | 1.4.0 | 2026-12-03 | Alasan tidak jadi per kunjungan: `deal`, `cancellation`, filter `outcome` dan `reason_code` di `/visits` |
 | 1.3.0 | 2026-12-03 | Cek Emas: `transaction_type` `cek`, `status` `dicek`, `outcome` `checked`, `check_result_url`, `stats.checked_count`, `visit_count_by_type.cek` |

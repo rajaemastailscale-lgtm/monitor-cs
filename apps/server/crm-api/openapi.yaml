@@ -261,7 +261,7 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        crm_outlet_id: { type: integer, nullable: true, example: 12, description: ID outlet di CRM lama (ionbit). Null bila cabang belum ditautkan. }
+        crm_outlet_id: { type: integer, nullable: true, example: 12, description: ID outlet di CRM IONBIT. Null bila cabang belum ditautkan. }
         code: { type: string, example: PST }
         name: { type: string, example: RAJA EMAS - PUSAT }
     Branch:
@@ -362,7 +362,7 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
-        crm_cs_id: { type: integer, nullable: true, example: 345, description: ID customer service di CRM lama (ionbit). Null bila petugas bukan dari CRM. }
+        crm_cs_id: { type: integer, nullable: true, example: 345, description: ID customer service di CRM IONBIT. Null bila petugas bukan dari CRM. }
         name: { type: string }
     Phase:
       type: object

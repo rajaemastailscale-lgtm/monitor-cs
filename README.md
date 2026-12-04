@@ -1184,6 +1184,18 @@ spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/op
 | GET | `/api/crm/v1/visits/:id` | UUID atau nomor nota (`RE-2026-00012`) |
 | GET/POST | `/api/admin/api-keys`, `/api/admin/api-keys/:id/revoke` | Kelola kunci (khusus superadmin) |
 
+**Sumber cabang dan CS: CRM IONBIT, nanti CRM NEW**
+
+Kebalikan dari API di atas: server ini menarik cabang dan CS dari `CRM_API_URL` saat menyala dan tiap 30 menit
+(`apps/server/src/crmsource.ts`). Saat ini sumbernya CRM IONBIT. Setelah semua data lama tersalin ke CRM NEW:
+
+1. Pastikan syarat dan format di [docs/CRM-API.md](docs/CRM-API.md) bagian 5.5 terpenuhi, terutama **ID lama cabang dan CS tetap sama**.
+2. Di luar jam buka toko, ganti `CRM_API_URL` dan `CRM_API_KEY` di panel deploy, lalu deploy ulang.
+3. Cek log `[crm] sumber …` dan kartu *Cabang & CS dari CRM* di Pengaturan. Banyak CS baru atau nonaktif berarti ID-nya berbeda:
+   kembalikan nilai lama dan deploy ulang.
+
+`apps/server/.env` di komputer pengembang bisa menunjuk ke database produksi. Jangan mencoba sumber baru dengan `.env` itu.
+
 **API mesin antrian (untuk tim lain, kunci `ANTRIAN_API_KEY`)**
 
 Saat CS menekan *Tutup & pelanggan berikutnya*, server mengirim `service.finished` ke `ANTRIAN_WEBHOOK_URL`, supaya
