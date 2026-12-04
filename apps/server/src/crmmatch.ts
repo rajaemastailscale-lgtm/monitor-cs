@@ -43,6 +43,24 @@ function weighted(al: string[], bl: string[], w: (t: string) => number) {
   return wa + wb ? (2 * inter) / (wa + wb) : 0;
 }
 
+// CRM outlets that are not shops: online channels, the app, back-office accounts.
+const BUKAN_TOKO = /^(admin sistem|app rei|event|shopee|tik ?tok( shop)?|tokopedia|lazada)$/i;
+// Listed twice in the CRM: 110 is the same shop as 103 (Pangkal Pinang), and the staff are under 103.
+const GANDA = new Set([110]);
+/** Never linked or turned into a branch by the sync. An admin can still link one by hand. */
+export const lewatiOutlet = (o: { id: number; name: string }) => GANDA.has(o.id) || BUKAN_TOKO.test(o.name.trim().replace(/\s+/g, ' '));
+
+/** CRM outlet name as customers should read it: "Outlet -  Kendal" → "Kendal", "REI-Cilegon" → "Cilegon". */
+export function namaOutlet(name: string) {
+  const n = name.replace(/\s+/g, ' ').trim();
+  const bersih = n
+    .replace(/^(outlet|outler|rei)\b[\s\-–]*/i, '')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim();
+  return bersih || n;
+}
+
 export interface OutletIn { id: number; name: string; city?: string | null; address?: string | null }
 export interface BranchIn { id: string; nama: string; alamat?: string | null }
 

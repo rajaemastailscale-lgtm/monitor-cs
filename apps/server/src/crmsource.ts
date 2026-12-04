@@ -1,7 +1,8 @@
 // Cabang & CS (customer service) dari RajaEmas CRM — API v1, read-only, header X-API-Key.
 //   GET /outlets            → cabang: tiap outlet = satu cabang. Outlet baru ditautkan ke cabang yang
 //                             sudah ada bila namanya jelas cocok (crmmatch.ts), selain itu dibuat cabang
-//                             baru (+ Counter 1). Nama, alamat, telepon, kota selalu mengikuti CRM.
+//                             baru (+ Counter 1). Nama (tanpa awalan "Outlet" / "REI"), alamat, telepon, kota
+//                             selalu mengikuti CRM. Yang bukan toko (Shopee, event, …) dilewati (lewatiOutlet).
 //                             Outlet yang hilang dari CRM: cabangnya dibiarkan (riwayat transaksi).
 //   GET /customer-services  → CS beserta outlet-nya
 // CS mendapat cabang dari outlet-nya, sebagai petugas (role cs).
@@ -11,7 +12,7 @@
 import type { PoolClient } from 'pg';
 import { one, pool, q, audit } from './db.ts';
 import { randomToken } from './auth.ts';
-import { matchOutlets } from './crmmatch.ts';
+import { lewatiOutlet, matchOutlets, namaOutlet } from './crmmatch.ts';
 
 const base = (process.env.CRM_API_URL ?? '').trim().replace(/\/+$/, '');
 export const CRM_API_URL = !base ? '' : /\/api\/v\d+$/.test(base) ? base : base + '/api/v1';
@@ -116,6 +117,11 @@ async function doSync(actor: string): Promise<SyncResult> {
       const branchOf = new Map<number, string>(
         (await c.query('SELECT id, crm_outlet_id FROM branches WHERE crm_outlet_id IS NOT NULL')).rows.map((b) => [b.crm_outlet_id, b.id]),
       );
+      // Everyone at once: the CRM has well over a thousand CS, and a query for each would keep this transaction open for minutes.
+      const staff = (await c.query('SELECT id, nama, username, email, branch_id, active, crm_cs_id FROM staff')).rows;
+      const byCrm = new Map(staff.filter((x) => x.crm_cs_id != null).map((x) => [x.crm_cs_id, x]));
+      const manualByEmail = new Map(staff.filter((x) => x.crm_cs_id == null && x.email).map((x) => [x.email.toLowerCase(), x]));
+      const usernames = new Set(staff.map((x) => x.username));
       const kept: number[] = [];
       for (const cs of css) {
         const branchId = cs.outlet ? branchOf.get(cs.outlet.id) : undefined;
@@ -123,41 +129,33 @@ async function doSync(actor: string): Promise<SyncResult> {
         kept.push(cs.id);
         const nama = cs.name.trim().toUpperCase();
         const email = cs.email?.trim().toLowerCase() || null;
-        const cur = (await c.query('SELECT id, nama, email, branch_id, active FROM staff WHERE crm_cs_id = $1', [cs.id])).rows[0];
+        const cur = byCrm.get(cs.id);
         if (cur) {
-          if (cur.nama !== nama || cur.email !== email || cur.branch_id !== branchId || !cur.active) changes.updated.push(nama);
-          await c.query('UPDATE staff SET nama = $2, email = $3, branch_id = $4, active = true, crm_synced_at = now() WHERE id = $1', [
-            cur.id,
-            nama,
-            email,
-            branchId,
-          ]);
+          if (cur.nama === nama && cur.email === email && cur.branch_id === branchId && cur.active) continue;
+          changes.updated.push(nama);
+          await c.query('UPDATE staff SET nama = $2, email = $3, branch_id = $4, active = true WHERE id = $1', [cur.id, nama, email, branchId]);
           continue;
         }
         // A staff member added by hand earlier with the same email becomes this CRM CS (keeps PIN & history).
-        const manual = email
-          ? (await c.query('SELECT id FROM staff WHERE crm_cs_id IS NULL AND lower(email) = $1 LIMIT 1', [email])).rows[0]
-          : null;
+        const manual = email ? manualByEmail.get(email) : null;
         if (manual) {
-          await c.query('UPDATE staff SET crm_cs_id = $2, nama = $3, branch_id = $4, active = true, crm_synced_at = now() WHERE id = $1', [
-            manual.id,
-            cs.id,
-            nama,
-            branchId,
-          ]);
+          manualByEmail.delete(email!);
+          await c.query('UPDATE staff SET crm_cs_id = $2, nama = $3, branch_id = $4, active = true WHERE id = $1', [manual.id, cs.id, nama, branchId]);
           changes.updated.push(nama);
           continue;
         }
         let username = usernameFrom(cs);
-        if ((await c.query('SELECT 1 FROM staff WHERE username = $1', [username])).rowCount) username = `${username.slice(0, 22)}.${cs.id}`;
+        if (usernames.has(username)) username = `${username.slice(0, 22)}.${cs.id}`;
+        usernames.add(username);
         // No PIN yet (empty hash): the admin sets one before this CS can log in.
         await c.query(
-          `INSERT INTO staff (branch_id, nama, username, pin_hash, role, crm_cs_id, email, active, crm_synced_at)
-           VALUES ($1,$2,$3,'','cs',$4,$5,true, now())`,
+          `INSERT INTO staff (branch_id, nama, username, pin_hash, role, crm_cs_id, email, active)
+           VALUES ($1,$2,$3,'','cs',$4,$5,true)`,
           [branchId, nama, username, cs.id, email],
         );
         changes.added.push(nama);
       }
+      await c.query('UPDATE staff SET crm_synced_at = now() WHERE crm_cs_id = ANY($1::int[])', [kept]);
       const gone = await c.query(
         `UPDATE staff SET active = false WHERE crm_cs_id IS NOT NULL AND active AND NOT (crm_cs_id = ANY($1::int[])) RETURNING nama`,
         [kept],
@@ -189,25 +187,25 @@ async function doSync(actor: string): Promise<SyncResult> {
 }
 
 const branchName = (o: CrmOutlet) => {
-  const n = o.name.trim().replace(/\s+/g, ' ').toUpperCase();
+  const n = namaOutlet(o.name).toUpperCase();
   return /^RAJA EMAS\b/.test(n) ? n : `RAJA EMAS - ${n}`;
 };
 const branchKode = (o: CrmOutlet) =>
-  o.name
+  namaOutlet(o.name)
     .toUpperCase()
     .replace(/[^A-Z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 30) || `OUTLET-${o.id}`;
 
-/** Every CRM outlet gets a branch: keep the link, else pair with an existing branch, else create one. */
+/** Every CRM shop gets a branch: keep the link, else pair with an existing branch, else create one. */
 async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges['branches']) {
   const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id FROM branches')).rows;
   const linked = new Set(rows.filter((b) => b.crm_outlet_id != null).map((b) => b.crm_outlet_id));
-  const fresh = outlets.filter((o) => !linked.has(o.id));
+  const fresh = outlets.filter((o) => !linked.has(o.id) && !lewatiOutlet(o));
   if (fresh.length) {
     const free = rows.filter((b) => b.crm_outlet_id == null);
     const pairs = matchOutlets(
-      fresh.map((o) => ({ id: o.id, name: o.name, city: o.city?.name, address: o.address })),
+      fresh.map((o) => ({ id: o.id, name: namaOutlet(o.name), city: o.city?.name, address: o.address })),
       free.map((b) => ({ id: b.id, nama: b.nama, alamat: b.alamat })),
     );
     for (const o of fresh) {
