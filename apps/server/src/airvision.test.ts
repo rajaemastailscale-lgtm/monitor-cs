@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseAirAnswer } from './airvision.ts';
+import { parseAirAnswer, tanyaBerurutan } from './airvision.ts';
 
 const ans = (readings: unknown[], extra = {}) => parseAirAnswer(JSON.stringify({ readable: true, metal: null, readings, ...extra }));
 
@@ -63,4 +63,28 @@ test('timbangan air AI: layar asli GKS-300', () => {
   assert.deepEqual([s.kadar, s.kadarDariKarat], [66.67, true]);
   assert.match(ans([{ ...p, value: '84.7' }, k]).note!, /tidak cocok/);
   assert.equal(ans([{ ...k, value: '1.335' }]).kadar, null);
+});
+
+test('timbangan air AI: model cadangan', async () => {
+  const j = (readings: unknown[], extra = {}) => JSON.stringify({ readable: true, readings, ...extra });
+  const baik = j([{ value: '1.335', unit: 'g', main: true }]);
+  const mati = j([], { readable: false });
+  const raguKoma = j([{ value: '378', unit: '%' }, { value: '9', unit: 'K', main: true }]);
+  const jalan = async (a: string | Error, b: string | Error) => {
+    const dipakai: string[] = [];
+    const out = await tanyaBerurutan(['a', 'b'], async (m) => {
+      dipakai.push(m);
+      const x = m === 'a' ? a : b;
+      if (x instanceof Error) throw x;
+      return x;
+    });
+    return [out, dipakai.join('')];
+  };
+  assert.deepEqual(await jalan(baik, mati), [baik, 'a']);
+  assert.deepEqual(await jalan(mati, baik), [mati, 'a']); // layar mati: tidak ditanyakan lagi
+  assert.deepEqual(await jalan(new Error('kuota habis'), baik), [baik, 'ab']);
+  assert.deepEqual(await jalan('', baik), [baik, 'ab']);
+  assert.deepEqual(await jalan(raguKoma, baik), [baik, 'ab']);
+  assert.deepEqual(await jalan(raguKoma, new Error('mati')), [raguKoma, 'ab']);
+  assert.deepEqual(await jalan(new Error('x'), new Error('y')), [null, 'ab']);
 });

@@ -19,6 +19,9 @@ function s3Env() {
   return { ...v, region: (process.env.S3_REGION || '').trim() || 'us-east-1' };
 }
 
+// The SDK adds /v1 itself.
+const aiBaseUrl = (process.env.AI_BASE_URL || '').trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+
 export const env = {
   port: Number(process.env.PORT ?? 8787),
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://rajaemas:rajaemas@localhost:5433/rajaemas',
@@ -29,7 +32,7 @@ export const env = {
   s3: s3Env(),
   // Own names (not ANTHROPIC_*) so a machine-wide Anthropic config never overrides them.
   aiApiKey: process.env.AI_API_KEY ?? '',
-  aiBaseUrl: process.env.AI_BASE_URL || undefined, // e.g. https://router.classai.id
+  aiBaseUrl: aiBaseUrl || undefined, // e.g. https://router.classai.id
   aiEnabled: !!process.env.AI_API_KEY,
   // Training pictures of the water scale's display kept on the server (about 100 KB each); 0 = do not collect
   airLatihMax: Math.max(0, Number(process.env.AIR_LATIH_MAX || 3000) || 0),
@@ -66,7 +69,16 @@ export const env = {
   // steps in when the scale model cannot read the display.
   aiModelScale: process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
   aiModelScaleVerify: process.env.AI_MODEL_SCALE_VERIFY || process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
-  aiModelAir: process.env.AI_MODEL_AIR || process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5',
+  // Water scale display. May be several models separated by commas: the next one steps in when one is used up, busy or unsure.
+  // Tested 2026-12-04 on 18 pictures x 3: claude-sonnet-5.5 54 right; kai-baik (free in the package, at most 4 requests at
+  // once) 44 right, none wrong, the rest refused. deepseek-v4-flash(-0731) cannot see pictures at all.
+  aiModelAir: (
+    process.env.AI_MODEL_AIR ||
+    (/(^|\.|\/)classai\.id(\/|$)/.test(aiBaseUrl) ? 'claude-sonnet-5.5' : process.env.AI_MODEL_SCALE || process.env.AI_MODEL || 'claude-opus-5-5')
+  )
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean),
   aiModelKtp: process.env.AI_MODEL_KTP || process.env.AI_MODEL || 'claude-opus-5-5',
   aiModelXrf: process.env.AI_MODEL_XRF || process.env.AI_MODEL || 'claude-opus-5-5',
 };

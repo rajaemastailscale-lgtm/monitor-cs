@@ -10,7 +10,7 @@ import { prepareFrame } from './scale.ts';
  * decides what the number is. The console asks whenever the display changed (airAuto.ts); CS checks the numbers next to
  * the picture they were read from before recording them.
  */
-const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl, timeout: 45_000, maxRetries: 1 }) : null;
+const client = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl, timeout: 20_000, maxRetries: 1 }) : null;
 
 const PROMPT = `Foto ini adalah layar alat uji emas berbasis massa jenis (timbangan air), mis. Alfa Mirage GKS-300. Layarnya bisa terlihat miring atau terputar.
 Layar yang sama menampilkan BERAT dalam gram saat menimbang, lalu HASIL setelah pengukuran selesai: karat (K), kadar (%), atau massa jenis (g/cm³, SG).
@@ -112,18 +112,43 @@ export function parseAirAnswer(text: string): AirRead {
   return out;
 }
 
-/** jawaban = the AI's raw answer, null when there was none (service down, refused). */
+/** The model saw numbers, but they cannot be right (point missed, karat and % disagree) or their unit was not seen. */
+function ragu(jawaban: string): boolean {
+  const r = parseAirAnswer(jawaban);
+  return r.berat == null && r.kadar == null && r.densitas == null && !/"readable"\s*:\s*false/.test(jawaban);
+}
+
+/** Asks the models in order (env.aiModelAir, usually just one). The next one is asked when
+ *  a model is used up, busy, down, gives no answer, or its numbers are doubtful. A display that is off or
+ *  covered is final: that is most pictures, and asking again would only cost money. Exported for tests. */
+export async function tanyaBerurutan(models: string[], tanya: (model: string) => Promise<string>): Promise<string | null> {
+  let terakhir: string | null = null;
+  for (const model of models) {
+    try {
+      const jawaban = await tanya(model);
+      if (!jawaban.trim()) {
+        console.warn(`[air] ${model}: jawaban kosong`);
+        continue;
+      }
+      if (!ragu(jawaban)) return jawaban;
+      terakhir = jawaban;
+    } catch (err) {
+      console.warn(`[air] ${model} gagal:`, err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
+    }
+  }
+  return terakhir;
+}
+
+/** jawaban = the AI's raw answer, null when there was none (every model down or used up, refused). */
 export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<{ read: AirRead; jawaban: string | null }> {
   if (!client) return { read: none('AI belum diatur di server (AI_API_KEY)'), jawaban: null };
-  try {
-    const crop = roi ? await prepareFrame(jpeg, roi) : jpeg;
-    const image = (b: Buffer) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: b.toString('base64') } });
-    const res = await client.beta.messages.create({
-      model: env.aiModelAir,
-      max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low' },
+  const crop = roi ? await prepareFrame(jpeg, roi).catch(() => jpeg) : jpeg;
+  const image = (b: Buffer) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: b.toString('base64') } });
+  const jawaban = await tanyaBerurutan(env.aiModelAir, async (model) => {
+    const res = await client.messages.create({
+      model,
+      max_tokens: 2500, // some models think first, and that counts too
+      ...(/^claude-(opus|sonnet|haiku)-5/.test(model) ? { output_config: { effort: 'low' as const } } : {}),
       messages: [
         {
           role: 'user',
@@ -135,13 +160,11 @@ export async function readAirFrame(jpeg: Buffer, roi: ScaleRoi | null): Promise<
         },
       ],
     });
-    if (res.stop_reason === 'refusal') return { read: none('Layar timbangan air tidak terbaca'), jawaban: null };
-    const jawaban = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-    return { read: parseAirAnswer(jawaban), jawaban };
-  } catch (err) {
-    console.warn('[air] AI gagal:', err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : err);
-    return { read: none('Layanan AI sedang tidak bisa dihubungi — coba lagi atau isi manual'), jawaban: null };
-  }
+    // cut off halfway = no answer
+    return res.stop_reason === 'max_tokens' || res.stop_reason === 'refusal' ? '' : res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+  });
+  if (jawaban == null) return { read: none('Layanan AI sedang tidak bisa dihubungi — coba lagi atau isi manual'), jawaban: null };
+  return { read: parseAirAnswer(jawaban), jawaban };
 }
 
 /** Latest AI readings per counter with their pictures: the proof photo when CS records the numbers. Several, because

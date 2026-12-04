@@ -126,7 +126,8 @@ npm -w apps/server run seed:cabang -- --dry-run                                 
 
 Untuk setiap cabang yang **belum ada** (dicocokkan dari kodenya), skrip membuat:
 - data cabang beserta wilayah harganya
-- **Counter 1–3**
+- **Counter 1–3** (ubah dengan `--counters=N`, paling banyak 10). Jumlah counter per cabang tidak
+  dibatasi: admin menambahnya di *Pengaturan*, sampai 10 sekaligus
 - akun admin cabang `admin.<kode>` (mis. `admin.kelapa-gading`) dengan PIN 6 digit acak
 
 Cabang yang sudah ada dilewati, jadi skrip aman dijalankan ulang, misalnya setelah outlet baru
@@ -1043,7 +1044,8 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `AI_API_KEY` | – | Kunci AI. Kosong = timbangan diketik manual & PDF hanya dibaca dari teks |
 | `AI_BASE_URL` | – | Endpoint kompatibel Anthropic, mis. `https://router.classai.id`; kosong = Anthropic langsung |
 | `AI_MODEL` | – | Model AI (default `claude-opus-5-5`; di router: `claude-opus-5.5`) |
-| `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_AIR`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
+| `AI_MODEL_SCALE`, `AI_MODEL_SCALE_VERIFY`, `AI_MODEL_KTP`, `AI_MODEL_XRF` | – | Model per tugas (default `AI_MODEL`). Pada uji foto layar 7-segmen: Opus 5.5 benar 13/14, Sonnet 5.5 6/14, Haiku 5.5 5/14 — uji dengan foto asli sebelum memakai model kecil. `AI_MODEL_SCALE_VERIFY` (bila beda) memeriksa ulang berat sebelum dianggap stabil |
+| `AI_MODEL_AIR` | `claude-sonnet-5.5` di router.classai.id; selain itu `AI_MODEL` | Model pembaca layar timbangan air. Boleh beberapa, dipisah koma: berikutnya dipakai bila yang sebelumnya habis, sibuk (kai-baik: maks. 4 permintaan bersamaan, 40/menit per akun), gagal, atau angkanya meragukan. Uji 4 Des 2026, 54 bacaan: Sonnet 5.5 benar 54 (±Rp9/baca), kai-baik benar 44 tanpa salah angka (gratis di paket), minimax-m3 benar 47 (±Rp3). `deepseek-v4-flash-0731` tidak bisa melihat gambar |
 | `PUBLIC_WEB_URL` | – | Alamat web publik untuk link nota/laporan di pesan WhatsApp |
 | `API_CO_ID_KEY` | – | Kunci api.co.id untuk KTP OCR & verifikasi Dukcapil. Jika diisi, transaksi wajib terverifikasi |
 | `PASSPORT_OCR_PATH` | `/ocr/passport-extract` | Jalur OCR paspor api.co.id (OCR SIM: `/ocr/sim-extract`) |
