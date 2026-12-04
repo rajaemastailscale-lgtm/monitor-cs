@@ -16,6 +16,10 @@
     "dev:web": "npm -w apps/web run dev",
     "dev:agent": "npm -w apps/agent run dev",
     "sim:agent": "npm -w apps/agent run sim",
+    "uji:server": "node apps/server/uji-ezmeterai.mjs server",
+    "uji:seed": "node apps/server/uji-ezmeterai.mjs seed",
+    "uji:surat": "node apps/server/uji-ezmeterai.mjs surat",
+    "uji:web": "API_URL=http://localhost:8788 npm -w apps/web run dev -- --port 5174 --strictPort",
     "test": "npm -w apps/server test",
     "typecheck": "npm -w apps/server run typecheck && npm -w apps/web run typecheck"
   }

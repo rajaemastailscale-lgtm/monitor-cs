@@ -28,6 +28,9 @@ class EzError extends Error {
   }
 }
 
+/** The letter itself can never be stamped: no use trying again by itself. */
+class SuratTidakLengkap extends Error {}
+
 async function ez(method: string, url: string, body?: unknown, pdf?: Buffer): Promise<Response> {
   let res: Response;
   try {
@@ -47,7 +50,8 @@ async function ez(method: string, url: string, body?: unknown, pdf?: Buffer): Pr
   if (res.ok) return res;
   const j: any = await res.json().catch(() => null);
   const msg = typeof j?.msg === 'string' ? j.msg : typeof j?.message === 'string' ? j.message : '';
-  if (/whitelist/i.test(msg)) throw new EzError(res.status, 'IP server belum didaftarkan di ezMeterai (menu Integrasi → Whitelist IP)');
+  const ip = /IP address (\S+) not allowed/i.exec(msg)?.[1];
+  if (ip || /whitelist/i.test(msg)) throw new EzError(res.status, `IP server${ip ? ` ${ip}` : ''} belum didaftarkan di ezMeterai (menu Integrasi → Whitelist IP)`);
   if (res.status === 402) throw new EzError(402, 'Kuota e-Meterai habis — isi ulang di ezMeterai, pembubuhan dilanjutkan otomatis');
   if (res.status === 401) throw new EzError(401, 'API Key ezMeterai ditolak');
   throw new EzError(res.status, `ezMeterai menjawab HTTP ${res.status}${msg ? `: ${msg}` : ''}`);
@@ -64,7 +68,9 @@ export const bboxOf = (b: MeteraiBox) => ({
 const pdfOf = async (docId: string) => {
   const d = await one('SELECT content, signature_path, signed_at, content_hash FROM documents WHERE id = $1', [docId]);
   if (!d) throw new Error('Surat tidak ditemukan');
-  const sig = await readStored(d.signature_path);
+  const sig = await readStored(d.signature_path).catch((e) => {
+    throw e.code === 'ENOENT' ? new SuratTidakLengkap('Gambar tanda tangan surat ini sudah tidak ada di penyimpanan, jadi e-meterai tidak bisa dibubuhkan') : e;
+  });
   return suratKepemilikanPdf(d.content, sig, d.signed_at, d.content_hash);
 };
 
@@ -158,7 +164,7 @@ async function satu(m: any) {
     else await cekHasil(m);
   } catch (e: any) {
     const s = e instanceof EzError ? e.status : -1;
-    if (s === 400 && m.status === 'antre') {
+    if ((s === 400 && m.status === 'antre') || e instanceof SuratTidakLengkap) {
       // The request itself is refused: trying again changes nothing.
       await q(`UPDATE meterai SET status = 'gagal', error = $2 WHERE doc_id = $1`, [m.doc_id, e.message]);
     } else {

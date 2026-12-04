@@ -17,7 +17,7 @@ const PDF = Buffer.from('%PDF-1.7 bermeterai');
 // ---- Fake ezMeterai, as described at ezmeterai.id/docs
 const stamped = new Map<string, { status: string; n: number; body: any }>();
 const uploads: Buffer[] = [];
-let mode: 'ok' | 'putus' | 'kuota' = 'ok';
+let mode: 'ok' | 'putus' | 'kuota' | 'ip' = 'ok';
 const fake = http.createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
@@ -32,6 +32,7 @@ const fake = http.createServer(async (req, res) => {
   }
   if (req.url === '/v1/doc/stamp') {
     const b = JSON.parse(raw.toString());
+    if (mode === 'ip') return json(403, { msg: 'IP address 10.0.0.9 not allowed' });
     if (mode === 'kuota') return json(402, { msg: 'kuota tidak cukup' });
     const old = stamped.get(b.external_id);
     if (old) return json(409, { msg: 'external_id sudah dipakai' });
@@ -188,6 +189,26 @@ test('antrean e-meterai', { skip: !DB }, async (t) => {
     await tunggu(s.doc.id, (x) => x.status === 'gagal');
     await ulangiMeterai((await loadTx(s.txId))!);
     assert.equal((await tunggu(s.doc.id, (x) => x.status === 'proses')).external_id, a.external_id + '-3');
+  });
+
+  await t.test('IP belum terdaftar: alasan jelas, tetap antre', async () => {
+    const s = await surat();
+    mode = 'ip';
+    await antreMeterai({ demo: false }, s.doc);
+    const m = await tunggu(s.doc.id, (x) => !!x.error);
+    mode = 'ok';
+    assert.equal(m.status, 'antre');
+    assert.match(m.error, /IP server 10\.0\.0\.9 belum didaftarkan/);
+  });
+
+  await t.test('gambar tanda tangan hilang: gagal, tidak dicoba terus', async () => {
+    const s = await surat();
+    await q(`UPDATE documents SET signature_path = 'ttd/2026-01-01/hilang.png' WHERE id = $1`, [s.doc.id]);
+    const n = uploads.length;
+    await antreMeterai({ demo: false }, s.doc);
+    const m = await tunggu(s.doc.id, (x) => x.status === 'gagal');
+    assert.match(m.error, /tanda tangan/);
+    assert.equal(uploads.length, n);
   });
 
   await t.test('demo tidak pernah dibubuhi', async () => {

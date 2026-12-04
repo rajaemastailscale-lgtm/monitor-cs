@@ -70,7 +70,7 @@ function canonical(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 const sha = (b: string | Buffer) => crypto.createHash('sha256').update(b).digest('hex');
-const hashDoc = (content: unknown, sig: Buffer) => sha(canonical(content) + '\n' + sha(sig));
+export const hashDoc = (content: unknown, sig: Buffer) => sha(canonical(content) + '\n' + sha(sig));
 
 const DOC_PREFIX: Record<DocKind, string> = { kepemilikan: 'SKK', persetujuan: 'SPT', pembelian: 'SPB' };
 const docNo = (kind: DocKind, txNo: string) => `${DOC_PREFIX[kind]}/${txNo.replace(/^RE\//, '')}`;

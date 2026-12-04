@@ -610,6 +610,21 @@ terdaftar: surat tetap antre dan dicoba lagi tiap 15 menit. Bila ezMeterai menya
 Yang harus diatur di ezmeterai.id → Integrasi: **Whitelist IP** = IP keluar server produksi (tanpa ini semua permintaan
 ditolak) dan **Webhook URL** = `<PUBLIC_WEB_URL>/api/webhooks/ezmeterai`. Sisa kuota dan masalahnya tampil di **Pengaturan**.
 
+**Uji di sandbox.** Isi kunci sandbox dan `EZMETERAI_BASE_URL=https://api-sandbox.ezmeterai.id` di `apps/server/.env`
+(`sandbox.ezmeterai.id` hanya halaman webnya), lalu daftarkan IP komputer di Whitelist IP akun sandbox. Meterai sandbox tidak
+sah, jadi jangan dipakai dengan database produksi. Perintah berikut memakai database lokal `rajaemas_uji` (Postgres di port 5433)
+dan dari `.env` hanya mengambil `EZMETERAI_*`:
+
+```bash
+npm run uji:seed     # sekali: cabang, counter, login uji (cs1 / 123456)
+npm run uji:surat    # satu surat uji → e-meterai sandbox, hasilnya ditampilkan
+npm run uji:server   # server uji, port 8788
+npm run uji:web      # web uji, http://localhost:5174
+```
+
+`npm run dev:server` memakai database dan S3 dari `.env` (bisa data asli). Karena itu e-meterai, sinkron CRM, dan mesin antrian
+selalu mati di sana: pekerjaan otomatis itu tugas server produksi, dan server kedua akan ikut memproses surat pelanggan asli.
+
 ### 5.11 Template WhatsApp
 
 WhatsApp Business hanya mengizinkan bisnis **memulai** chat dengan template yang sudah disetujui Meta.
