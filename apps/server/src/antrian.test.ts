@@ -41,7 +41,8 @@ test('mesin antrian: webhook, urutan, coba lagi, dan API tarik', { skip: TEST_DA
 
   const suffix = randomUUID().slice(0, 8);
   const kode = `AN-${suffix}`;
-  const branch = await one(`INSERT INTO branches (kode, nama, harga_murni) VALUES ($1, 'Cabang Antrian', 2000000) RETURNING id`, [kode]);
+  const outlet = Math.floor(Math.random() * 1e9) + 1;
+  const branch = await one(`INSERT INTO branches (kode, nama, harga_murni, crm_outlet_id) VALUES ($1, 'Cabang Antrian', 2000000, $2) RETURNING id`, [kode, outlet]);
   const counter = await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'Counter 1', $2, $3) RETURNING id`, [branch.id, randomUUID(), randomUUID()]);
   const staff = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'CS UJI',$2,$3,'cs') RETURNING id`, [branch.id, `cs-${suffix}`, hashPin(PIN)]);
   const app = Fastify({ logger: false });
@@ -98,13 +99,39 @@ test('mesin antrian: webhook, urutan, coba lagi, dan API tarik', { skip: TEST_DA
   assert.equal(f.auth, `Bearer ${KUNCI}`);
   assert.equal(f.eventId, String(f.body.id));
   assert.equal(f.body.test, false);
-  assert.deepEqual(f.body.branch, { id: branch.id, code: kode, name: 'Cabang Antrian' });
-  assert.deepEqual(f.body.counter, { id: counter.id, name: 'Counter 1', status: 'available' });
+  assert.deepEqual(masuk.map((m) => m.body.call_next), [false, true]);
+  assert.deepEqual(f.body.branch, { id: branch.id, crm_outlet_id: outlet, code: kode, name: 'Cabang Antrian' });
+  assert.deepEqual(f.body.counter, { id: counter.id, name: 'Counter 1', status: 'available', staff: { id: staff.id, crm_cs_id: null, name: 'CS UJI' } });
   assert.equal(f.body.service.result, 'completed');
   assert.ok(f.body.service.finished_at);
   assert.doesNotMatch(JSON.stringify(masuk), /RAHASIA|3201010101010009|081234567890/, 'tanpa data pelanggan');
   c = (await api('GET', `/counters?branch=${kode}`)).body.data;
   assert.deepEqual([c[0].status, c[0].service], ['available', null]);
+
+  // ---- who is on duty: follows the customer tablet, also when another CS takes the counter ----
+  const petugas = async () => (await api('GET', `/counters?branch=${kode}`)).body.data[0].staff;
+  assert.equal(await petugas(), null, 'belum ada tablet di counter');
+  const crmId = Math.floor(Math.random() * 1e9) + 1;
+  const cs2 = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role, crm_cs_id) VALUES ($1,'CS DUA',$2,$3,'cs',$4) RETURNING id`, [branch.id, `cs2-${suffix}`, hashPin(PIN), crmId]);
+  const demo = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role, demo) VALUES ($1,'CS DEMO',$2,$3,'cs',true) RETURNING id`, [branch.id, `demo-${suffix}`, hashPin(PIN)]);
+  const jaga = async (username: string) => {
+    const r = await app.inject({ method: 'POST', url: '/api/login', payload: { username, pin: PIN } });
+    const p = await app.inject({ method: 'POST', url: '/api/tablet/pair', headers: { authorization: `Bearer ${r.json().token}` }, payload: { counterId: counter.id } });
+    assert.equal(p.statusCode, 200, p.body);
+  };
+  await jaga(`cs-${suffix}`);
+  assert.deepEqual(await petugas(), { id: staff.id, crm_cs_id: null, name: 'CS UJI' });
+  await jaga(`cs2-${suffix}`);
+  assert.deepEqual(await petugas(), { id: cs2.id, crm_cs_id: crmId, name: 'CS DUA' });
+  await q('UPDATE staff SET active = false WHERE id = $1', [cs2.id]);
+  assert.equal(await petugas(), null, 'akun nonaktif');
+  await q('UPDATE staff SET active = true WHERE id = $1', [cs2.id]);
+  await jaga(`demo-${suffix}`);
+  assert.equal(await petugas(), null, `akun demo ${demo.id}`);
+  await jaga(`cs2-${suffix}`);
+  await mulai('aktif');
+  assert.equal((await petugas()).name, 'CS UJI', 'yang sedang melayani lebih dulu');
+  await q('UPDATE counters SET active_tx_id = NULL WHERE id = $1', [counter.id]);
 
   // ---- demo account: the real queue does not move ----
   await mulai('batal', true);
@@ -160,6 +187,38 @@ test('mesin antrian: webhook, urutan, coba lagi, dan API tarik', { skip: TEST_DA
   assert.deepEqual((await api('GET', `/events?branch=${kode}&after=${awal.last_id}`)).body, { data: [], last_id: awal.last_id, has_more: false });
   assert.equal((await api('GET', '/events?after=abc')).status, 400);
   assert.equal((await api('GET', '/events?branch=tidak-ada')).status, 404);
+
+  // ---- next customer opened while the finished one was never closed: the old ticket ends, nobody is called ----
+  const { sign } = await import('./auth.ts');
+  const lupa = await mulai('lunas');
+  const awalan = masuk.length;
+  const buka = () =>
+    app.inject({
+      method: 'POST',
+      url: `/api/counters/${counter.id}/transactions`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        jenis: 'cek',
+        ktpRef: `ktp/uji.jpg|${sign('ktp:ktp/uji.jpg')}`,
+        customer: { nama: 'PELANGGAN DUA', nik: String(Math.random()).slice(2).padEnd(16, '1').slice(0, 16), hp: '081234567891', tglLahir: '01-02-1990', alamat: 'JL. UJI NO. 1 BANDUNG' },
+      },
+    });
+  const baru = await buka();
+  assert.equal(baru.statusCode, 200, baru.body);
+  await kirimAntrian();
+  assert.deepEqual(
+    masuk.slice(awalan).map((m) => [m.body.event, m.body.service.id, m.body.call_next, m.body.counter.status]),
+    [
+      ['service.finished', lupa, false, 'serving'],
+      ['service.started', baru.json().id, false, 'serving'],
+    ],
+  );
+  assert.equal((await buka()).statusCode, 400, 'masih ada transaksi aktif');
+  await q(`UPDATE transactions SET status = 'dicek' WHERE id = $1`, [baru.json().id]);
+  await tutup();
+  await buka();
+  await kirimAntrian();
+  assert.deepEqual(masuk.slice(awalan + 2).map((m) => [m.body.event, m.body.call_next]), [['service.finished', true], ['service.started', false]], 'counter kosong: tidak ada finished tambahan');
 
   // ---- sample event for the queue team ----
   const uji = await api('POST', '/test', { counter_id: counter.id });

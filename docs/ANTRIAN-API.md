@@ -4,9 +4,10 @@ Panduan untuk tim yang membuat mesin antrian. Sistem counter Raja Emas memberi t
 
 | | |
 |---|---|
-| **Versi** | 1.0 |
+| **Versi** | 1.1 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/antrian/v1` |
 | **Format** | JSON UTF-8, waktu ISO 8601 UTC (akhiran `Z`; WIB = UTC+7) |
+| **Sumber cabang, counter, dan CS** | Monitoring CS. Antrian tidak menyimpan daftar sendiri (lihat [bagian 5.2](#52-get-counters)). |
 | **Data pelanggan** | Tidak ada. Nama, NIK, dan nomor HP tidak pernah dikirim. |
 
 ---
@@ -22,15 +23,30 @@ Sistem counter ── POST service.finished ──▶ Mesin antrian ──▶ pa
 
 | Event | Kapan dikirim | Yang dilakukan mesin antrian |
 |---|---|---|
-| `service.finished` | CS menekan **Tutup & pelanggan berikutnya**. Counter sudah kosong. | **Panggil nomor berikutnya** ke counter ini |
-| `service.started` | CS membuka transaksi, setelah data identitas pelanggan diisi | Opsional: tampilkan "sedang dilayani" |
+| `service.finished` | CS menekan **Tutup & pelanggan berikutnya**. Counter sudah kosong. | Tutup tiket di counter ini. Bila `call_next` bernilai `true`, **panggil nomor berikutnya**. |
+| `service.started` | CS membuka transaksi, setelah data identitas pelanggan diisi | Tampilkan "sedang dilayani" (opsional). Bila tiket lama di counter ini masih terbuka dengan `service.id` lain, tutup tiket itu. |
 
 Yang perlu diketahui:
 
 - **Selesai berarti counter kosong, bukan pembayaran lunas.** Event tetap dikirim bila pelanggan tidak jadi bertransaksi.
 - **Nomor antrian diatur mesin antrian.** Sistem counter tidak tahu nomor tiket. Cocokkan lewat counter: tiket yang sedang dipanggil di counter itu sudah selesai.
+- **CS bisa langsung membuka pelanggan berikutnya tanpa menutup yang lama.** Sistem counter lalu mengirim `service.finished` untuk layanan lama dengan `call_next: false`, disusul `service.started` untuk yang baru. Tutup tiket lama, tetapi **jangan memanggil siapa pun**, karena counter sudah terisi.
+- **`service.started` dengan `service.id` berbeda berarti layanan sebelumnya di counter itu sudah selesai.** `service.finished` yang gagal terkirim dilewati bila sudah ada event lebih baru, jadi jangan hanya mengandalkan `service.finished` untuk menutup tiket.
 - **Pelanggan yang tidak datang** saat dipanggil tidak menghasilkan event, karena CS belum membuka transaksi. Mesin antrian perlu tombol panggil ulang atau lewati sendiri.
 - **Akun demo tidak mengirim apa pun**, jadi latihan CS tidak menggerakkan antrian.
+
+### Tombol yang perlu ada di panel antrian
+
+Sistem counter hanya memberi tahu kapan counter kosong. Hal berikut diatur di mesin antrian:
+
+| Tombol | Untuk |
+|---|---|
+| **Panggil pertama** | Awal hari, atau saat antrian sempat kosong. Belum ada `service.finished` yang memicu panggilan. |
+| **Panggil ulang** | Pelanggan belum datang ke counter |
+| **Lewati** | Pelanggan tidak datang. Panggil nomor berikutnya. |
+| **Jeda** | CS istirahat atau counter tutup. Selama jeda, `service.finished` tidak memanggil nomor. |
+
+Jangan menambah tombol **Selesai** yang juga memanggil nomor berikutnya. CS sudah menekan **Tutup & pelanggan berikutnya** di sistem counter, jadi nomor akan terpanggil dua kali. Bila antrian sedang kosong saat `service.finished` datang, tandai counter siap dan panggil begitu ada tiket baru.
 
 ---
 
@@ -53,7 +69,7 @@ Data eventnya sama. Pakai salah satu saja untuk memanggil nomor, supaya tidak me
 |---|---|
 | Raja Emas | Kunci API. Satu kunci dipakai di dua arah. |
 | Tim antrian | Alamat webhook, bila memakai cara A. Satu alamat untuk semua cabang. |
-| Tim antrian | Pemetaan counter: nomor loket di mesin antrian ke `counter.id` dari `GET /counters`. Pakai `id`, karena nama counter bisa berubah dan sama di cabang lain. |
+| Tim antrian | Pemetaan counter: nomor loket di mesin antrian ke `counter.id` dari `GET /counters`. Pakai `id`, karena nama counter bisa berubah dan sama di cabang lain. Perbarui terus dari `GET /counters` (bagian 5.2). |
 
 Kirim kunci lewat saluran yang aman, bukan grup chat. Jangan simpan kunci di kode atau halaman yang terbuka di browser.
 
@@ -76,8 +92,10 @@ X-Event-Id: 1024
   "event": "service.finished",
   "occurred_at": "2026-12-03T04:21:09.512Z",
   "test": false,
-  "branch": { "id": "d9026a01-9e16-4baa-aae6-2a81af75ec1c", "code": "PST", "name": "RAJA EMAS - PUSAT" },
-  "counter": { "id": "042d2f6c-2ba3-4e3c-9395-4fb39a75411d", "name": "Counter 1", "status": "available" },
+  "call_next": true,
+  "branch": { "id": "d9026a01-9e16-4baa-aae6-2a81af75ec1c", "crm_outlet_id": 12, "code": "PST", "name": "RAJA EMAS - PUSAT" },
+  "counter": { "id": "042d2f6c-2ba3-4e3c-9395-4fb39a75411d", "name": "Counter 1", "status": "available",
+    "staff": { "id": "0a9d3c1e-5b7f-4c1a-9a53-6f1c2f0b7d11", "crm_cs_id": 345, "name": "CS SATU" } },
   "service": {
     "id": "c91274e3-0ffc-4332-9b51-f86f55e1d8ac",
     "no": "RE/2026/00012",
@@ -98,14 +116,16 @@ X-Event-Id: 1024
 | `event` | `service.finished` atau `service.started`. Abaikan nilai lain yang belum dikenal. |
 | `occurred_at` | Waktu kejadian |
 | `test` | `true` = event percobaan. **Jangan memanggil nomor sungguhan.** |
-| `branch` | Cabang. `code` adalah kode cabang. |
+| `call_next` | `true` = counter kosong, panggil nomor berikutnya. `false` = jangan memanggil. Selalu `false` di `service.started`. |
+| `branch` | Cabang. `code` adalah kode cabang, misalnya `PST` atau `OUTLET-LEMBANG-BANDUNG`. `crm_outlet_id` adalah ID outlet di CRM, `null` bila belum ditautkan. |
 | `counter.status` | `available` (kosong) atau `serving` (sedang melayani) |
+| `counter.staff` | CS di counter itu: yang sedang atau baru saja melayani, selain itu CS yang tablet pelanggannya terpasang di counter. `crm_cs_id` adalah ID CS di CRM. `null` bila belum ada CS. |
 | `service.id`, `service.no` | ID dan nomor transaksi |
 | `service.type` | `jual` (pelanggan menjual emas), `beli` (pelanggan membeli emas), `cek` (cek emas) |
 | `service.started_at`, `service.finished_at` | Mulai dan selesai. `finished_at` bernilai `null` di `service.started`. |
 | `service.result` | `completed` = selesai. `cancelled` = tidak jadi. `awaiting_payment` = counter ditutup, pembayaran menyusul. `null` di `service.started`. |
 
-Ketiga nilai `result` sama-sama berarti counter kosong. Panggil nomor berikutnya apa pun hasilnya. Field baru bisa ditambahkan sewaktu-waktu, jadi abaikan field yang tidak dikenal.
+Ketiga nilai `result` sama-sama berarti layanan selesai. Keputusan memanggil hanya dari `call_next`, apa pun hasilnya. Field baru bisa ditambahkan sewaktu-waktu, jadi abaikan field yang tidak dikenal.
 
 ### 4.3 Jawaban Anda
 
@@ -146,13 +166,15 @@ app.post('/webhook/layanan', (req, res) => {
   if (e.id <= (terakhir.get(e.counter.id) ?? 0)) return; // sudah diproses
   terakhir.set(e.counter.id, e.id);
 
-  if (e.event === 'service.finished') panggilBerikutnya(e.branch.code, e.counter.id);
+  // Event apa pun: tiket lama dengan service.id lain di counter ini sudah selesai.
+  tutupTiketLama(e.counter.id, e.event === 'service.started' ? e.service.id : null);
+  if (e.event === 'service.finished' && e.call_next) panggilBerikutnya(e.branch.code, e.counter.id);
 });
 
 app.listen(3000);
 ```
 
-`panggilBerikutnya` adalah fungsi di sistem antrian Anda.
+`tutupTiketLama` (menutup tiket di counter itu, kecuali yang sedang dilayani dengan `service.id` tersebut) dan `panggilBerikutnya` adalah fungsi di sistem antrian Anda. `service.started` pertama setelah pemanggilan menandai tiket yang baru dipanggil, jadi hubungkan `service.id` ke tiket itu, bukan menutupnya.
 
 ---
 
@@ -209,7 +231,18 @@ Isi setiap event sama dengan [bagian 4.1](#41-permintaan-yang-anda-terima), dita
 
 ### 5.2 `GET /counters`
 
-Daftar counter dan keadaannya saat ini. Pakai untuk pemetaan loket dan untuk mencocokkan tampilan setelah mesin menyala kembali. Parameter `branch` sama seperti di atas.
+Daftar cabang, counter, dan CS yang bertugas, beserta keadaannya saat ini. Pakai untuk pemetaan loket, untuk nama CS di layar antrian, dan untuk mencocokkan tampilan setelah mesin menyala kembali. Parameter `branch` sama seperti di atas.
+
+**Cabang, counter, dan CS mengikuti Monitoring CS.** Supaya antrian tidak pernah berbeda:
+
+1. Tarik `GET /counters` **setiap 1 menit** dan saat mesin menyala. Satu permintaan tanpa `branch` sudah memuat semua cabang.
+2. Simpan berdasarkan `branch.id`, `counter.id`, dan `staff.id`. Timpa nama dengan yang terbaru, karena nama bisa berubah.
+3. Jangan sediakan menu ubah cabang, counter, atau penugasan CS di antrian. Perubahan dilakukan di Monitoring CS.
+4. Counter yang tidak ada lagi di daftar berarti dihapus. Sembunyikan, tetapi simpan riwayat tiketnya.
+
+`staff` berubah saat CS memasang tablet pelanggannya di counter lain, atau CS lain mengambil alih counter itu. CS dari cabang lain yang sedang membantu muncul di counter tempat ia bertugas. Satu CS hanya terpasang di satu counter.
+
+> `staff` menunjukkan CS yang **terpasang** di counter, bukan yang sedang hadir. CS yang sudah pulang tetap tercantum sampai CS lain memasang tabletnya di sana. Jangan memakai `staff` untuk absensi atau untuk memutuskan pemanggilan.
 
 ```json
 {
@@ -218,15 +251,16 @@ Daftar counter dan keadaannya saat ini. Pakai untuk pemetaan loket dan untuk men
     {
       "id": "042d2f6c-2ba3-4e3c-9395-4fb39a75411d",
       "name": "Counter 1",
-      "branch": { "id": "d9026a01-9e16-4baa-aae6-2a81af75ec1c", "code": "PST", "name": "RAJA EMAS - PUSAT" },
+      "branch": { "id": "d9026a01-9e16-4baa-aae6-2a81af75ec1c", "crm_outlet_id": 12, "code": "PST", "name": "RAJA EMAS - PUSAT" },
       "status": "available",
+      "staff": { "id": "0a9d3c1e-5b7f-4c1a-9a53-6f1c2f0b7d11", "crm_cs_id": 345, "name": "CS SATU" },
       "service": null
     }
   ]
 }
 ```
 
-> **Jangan memanggil nomor hanya karena `status` bernilai `available`.** Saat CS masih mengisi data identitas pelanggan, transaksi belum dibuka dan counter masih tampak `available`. Counter tanpa petugas juga tampak `available`. Pemanggilan harus berdasarkan event `service.finished`.
+> **Jangan memanggil nomor hanya karena `status` bernilai `available`.** Saat CS masih mengisi data identitas pelanggan, transaksi belum dibuka dan counter masih tampak `available`. Counter tanpa petugas juga tampak `available`. Pemanggilan harus berdasarkan event `service.finished` dengan `call_next: true`.
 
 ---
 
@@ -255,6 +289,8 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 - [ ] Event dengan `id` yang sama dikirim dua kali, dan hanya satu nomor yang dipanggil
 - [ ] Penerima dimatikan 1 menit lalu dinyalakan, dan event yang tertunda masuk
 - [ ] Satu transaksi sungguhan di toko: CS menutup counter, nomor berikutnya terpanggil ke loket yang benar
+- [ ] CS membuka pelanggan baru tanpa menutup yang lama: tiket lama tertutup, dan tidak ada nomor yang terpanggil
+- [ ] Tombol panggil pertama, panggil ulang, lewati, dan jeda berfungsi
 
 ---
 
@@ -271,3 +307,12 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 | 404 | `branch_not_found`, `counter_not_found` | Kode cabang atau `counter_id` tidak ada |
 | 500 | `server_error` | Gangguan server. Coba lagi beberapa detik kemudian. |
 | 503 | `not_configured` | Kunci API belum dipasang di server Raja Emas |
+
+---
+
+## 8. Riwayat versi
+
+| Versi | Tanggal | Perubahan |
+|---|---|---|
+| 1.1 | 2026-12-04 | `call_next`; `service.finished` juga dikirim saat CS membuka pelanggan baru tanpa menutup yang lama; `branch.crm_outlet_id`; CS yang bertugas di `staff` |
+| 1.0 | 2026-12-03 | Rilis pertama |

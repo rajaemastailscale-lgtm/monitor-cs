@@ -74,6 +74,13 @@ test('superadmin: semua menu, semua cabang, kelola akun', { skip: TEST_DATABASE_
   assert.equal(await aktif(tok, adminB, true), 200);
   assert.equal((await login(`admin-${x}`)).statusCode, 200);
 
-  for (const url of ['/api/admin/branches', '/api/admin/latih-air', '/api/finance/tx']) assert.equal(await panggil(admin, 'GET', url), 403, `admin cabang: ${url}`);
+  // CRM keys read every branch's customers: admin pusat only.
+  const kunci = await app.inject({ method: 'POST', url: '/api/admin/api-keys', headers: { authorization: `Bearer ${tok}` }, payload: { name: `Uji ${x}` } });
+  assert.equal(kunci.statusCode, 200);
+  assert.equal(await panggil(admin, 'POST', '/api/admin/api-keys', { name: 'Uji admin cabang', branchOnly: true }), 403);
+  assert.equal(await panggil(admin, 'POST', `/api/admin/api-keys/${kunci.json().id}/revoke`), 403);
+  assert.equal(await panggil(tok, 'POST', `/api/admin/api-keys/${kunci.json().id}/revoke`), 200);
+
+  for (const url of ['/api/admin/branches', '/api/admin/latih-air', '/api/finance/tx', '/api/admin/api-keys']) assert.equal(await panggil(admin, 'GET', url), 403, `admin cabang: ${url}`);
   for (const url of ['/api/admin/overview', '/api/headstore/tx', '/api/checker/items', '/api/edge']) assert.equal(await panggil(cs, 'GET', url), 403, `CS: ${url}`);
 });

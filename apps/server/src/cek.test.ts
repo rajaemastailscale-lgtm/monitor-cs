@@ -59,7 +59,7 @@ test('Cek Emas: hasil tanpa harga, tidak masuk Finance/Head Store, tercatat "che
       [branch!.id, username.toUpperCase(), username, hashPin(PIN), role, demo],
     );
   await makeStaff(`cs-${suffix}`, 'cs', true);
-  await makeStaff(`admin-${suffix}`, 'admin');
+  await makeStaff(`admin-${suffix}`, 'superadmin');
   await makeStaff(`finance-${suffix}`, 'finance');
   await makeStaff(`headstore-${suffix}`, 'headstore');
 

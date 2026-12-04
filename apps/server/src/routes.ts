@@ -642,8 +642,16 @@ export async function routes(app: FastifyInstance) {
   app.post('/api/admin/crm-staff/sync', async (req) => syncCrmStaff(adminOf(req).nama));
 
   // ---------- Admin: API keys for the CRM team (docs/CRM-API.md) ----------
+  // Admin pusat only: a key can read NIK and phone numbers of every branch.
+  const pusatOf = async (req: FastifyRequest) => {
+    const s = adminOf(req);
+    const me = await one('SELECT role, active FROM staff WHERE id = $1', [s.sid]);
+    if (!me?.active || me.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    return s;
+  };
+
   app.get('/api/admin/api-keys', async (req) => {
-    adminOf(req);
+    await pusatOf(req);
     return q(
       `SELECT k.id, k.name, k.prefix, k.created_by, k.created_at, k.last_used_at, k.request_count, k.revoked_at,
               b.kode AS branch_kode, b.nama AS branch_nama
@@ -652,7 +660,7 @@ export async function routes(app: FastifyInstance) {
   });
 
   app.post('/api/admin/api-keys', async (req) => {
-    const s = adminOf(req);
+    const s = await pusatOf(req);
     const b = (req.body ?? {}) as { name?: string; branchOnly?: boolean };
     const name = String(b.name ?? '').trim().slice(0, 80);
     if (name.length < 3) throw bad('Nama kunci wajib (mis. "CRM — Tim Marketing")');
@@ -670,7 +678,7 @@ export async function routes(app: FastifyInstance) {
   });
 
   app.post('/api/admin/api-keys/:id/revoke', async (req) => {
-    const s = adminOf(req);
+    const s = await pusatOf(req);
     const { id } = req.params as { id: string };
     const r = await one('UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING name, prefix', [id]);
     if (!r) throw new HttpError(404, 'Kunci tidak ditemukan atau sudah dicabut');
@@ -955,7 +963,11 @@ export async function routes(app: FastifyInstance) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), harga.hargaMurni, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel), hj && JSON.stringify(hj), demo],
     );
-    await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [t.id, cid]);
+    const lama = await one(
+      `WITH lama AS (SELECT active_tx_id FROM counters WHERE id = $2 FOR UPDATE)
+       UPDATE counters SET active_tx_id = $1 FROM lama WHERE id = $2 RETURNING lama.active_tx_id AS id`,
+      [t.id, cid],
+    );
     await q(
       `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan, alamat) VALUES ($1,$2,$3,$4,1,now(),$5,$6,$7)
        ON CONFLICT (nik) DO UPDATE SET hp = COALESCE(NULLIF(EXCLUDED.hp, ''), customers.hp),
@@ -969,6 +981,8 @@ export async function routes(app: FastifyInstance) {
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: harga.hargaMurni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
+    // The previous customer's transaction was done but never closed: the queue machine still has that ticket open.
+    if (lama?.id) await catatLayanan('service.finished', lama.id, { diganti: true });
     await catatLayanan('service.started', t.id);
     return { id: t.id };
   });

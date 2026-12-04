@@ -189,7 +189,7 @@ export default function Pengaturan() {
     setWil({ karat: m.branch.hargaWilayahKarat, beli: m.branch.hargaWilayahBeli });
     if (m.staff.role === 'admin' || m.staff.role === 'superadmin') {
       setOv(await api<Overview>('/api/admin/overview'));
-      setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
+      if (m.staff.role === 'superadmin') setKeys(await api<ApiKeyRow[]>('/api/admin/api-keys'));
       const c = await api<CrmStaff>('/api/admin/crm-staff');
       setCrm(c);
       setCrmOutlet(c.outletId != null ? String(c.outletId) : '');
@@ -534,89 +534,91 @@ export default function Pengaturan() {
           </div>
         </div>
 
-        <div className="card" style={{ marginTop: 16 }}>
-          <header>
-            Integrasi CRM · kunci API <small>untuk tim CRM menarik data pelanggan (read-only)</small>
-          </header>
-          <div className="body">
-            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-              Alamat API: <code>{location.origin}/api/crm/v1</code> · spesifikasi: <a href="/api/crm/v1/openapi.yaml" target="_blank" rel="noreferrer">openapi.yaml</a>. Kunci memberi akses ke
-              NIK, tanggal lahir, dan nomor HP pelanggan — berikan hanya ke sistem CRM resmi, dan cabut bila tidak dipakai.
-            </p>
-            {newKey && (
-              <div className="notice" style={{ background: 'var(--gold-soft, #fff6db)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
-                <b>Salin kunci ini sekarang — tidak akan ditampilkan lagi.</b>
-                <div className="row" style={{ alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
-                  <code style={{ overflowWrap: 'anywhere', flex: 1 }}>{newKey}</code>
-                  <button
-                    className="btn"
-                    onClick={() => navigator.clipboard.writeText(newKey).then(() => showToast('Kunci disalin'))}
-                  >
-                    Salin
-                  </button>
-                  <button className="btn ghost" onClick={() => setNewKey(null)}>
-                    Selesai
-                  </button>
+        {me.staff.role === 'superadmin' && (
+          <div className="card" style={{ marginTop: 16 }}>
+            <header>
+              Integrasi CRM · kunci API <small>untuk tim CRM menarik data pelanggan (read-only)</small>
+            </header>
+            <div className="body">
+              <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+                Alamat API: <code>{location.origin}/api/crm/v1</code> · spesifikasi: <a href="/api/crm/v1/openapi.yaml" target="_blank" rel="noreferrer">openapi.yaml</a>. Kunci memberi akses ke
+                NIK, tanggal lahir, dan nomor HP pelanggan — berikan hanya ke sistem CRM resmi, dan cabut bila tidak dipakai.
+              </p>
+              {newKey && (
+                <div className="notice" style={{ background: 'var(--gold-soft, #fff6db)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
+                  <b>Salin kunci ini sekarang — tidak akan ditampilkan lagi.</b>
+                  <div className="row" style={{ alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                    <code style={{ overflowWrap: 'anywhere', flex: 1 }}>{newKey}</code>
+                    <button
+                      className="btn"
+                      onClick={() => navigator.clipboard.writeText(newKey).then(() => showToast('Kunci disalin'))}
+                    >
+                      Salin
+                    </button>
+                    <button className="btn ghost" onClick={() => setNewKey(null)}>
+                      Selesai
+                    </button>
+                  </div>
                 </div>
+              )}
+              <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                <input className="in" style={{ maxWidth: 320 }} placeholder='Nama, mis. "CRM — Tim Marketing"' value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+                <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+                  <input type="checkbox" checked={keyBranchOnly} onChange={(e) => setKeyBranchOnly(e.target.checked)} /> Hanya cabang ini
+                </label>
+                <button
+                  className="btn"
+                  onClick={() =>
+                    run(async () => {
+                      const r = await api<{ key: string }>('/api/admin/api-keys', { body: { name: keyName, branchOnly: keyBranchOnly } });
+                      setNewKey(r.key);
+                      setKeyName('');
+                    }, 'Kunci API dibuat')
+                  }
+                >
+                  Buat kunci
+                </button>
               </div>
-            )}
-            <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-              <input className="in" style={{ maxWidth: 320 }} placeholder='Nama, mis. "CRM — Tim Marketing"' value={keyName} onChange={(e) => setKeyName(e.target.value)} />
-              <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
-                <input type="checkbox" checked={keyBranchOnly} onChange={(e) => setKeyBranchOnly(e.target.checked)} /> Hanya cabang ini
-              </label>
-              <button
-                className="btn"
-                onClick={() =>
-                  run(async () => {
-                    const r = await api<{ key: string }>('/api/admin/api-keys', { body: { name: keyName, branchOnly: keyBranchOnly } });
-                    setNewKey(r.key);
-                    setKeyName('');
-                  }, 'Kunci API dibuat')
-                }
-              >
-                Buat kunci
-              </button>
             </div>
+            {keys.length > 0 && (
+              <table className="items">
+                <tbody>
+                  {keys.map((k) => (
+                    <tr key={k.id} style={k.revoked_at ? { opacity: 0.55 } : undefined}>
+                      <td data-label="Nama">
+                        <b>{k.name}</b>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          <code>{k.prefix}…</code> · {k.branch_kode ? `cabang ${k.branch_kode}` : 'semua cabang'}
+                        </div>
+                      </td>
+                      <td data-label="Dibuat" className="muted" style={{ fontSize: 13 }}>
+                        {new Date(k.created_at).toLocaleDateString('id-ID')} · {k.created_by}
+                      </td>
+                      <td data-label="Dipakai" className="muted" style={{ fontSize: 13 }}>
+                        {k.last_used_at ? `terakhir ${new Date(k.last_used_at).toLocaleString('id-ID')} · ${Number(k.request_count).toLocaleString('id-ID')} permintaan` : 'belum dipakai'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {k.revoked_at ? (
+                          <span className="muted">dicabut</span>
+                        ) : (
+                          <button
+                            className="btn danger sm"
+                            onClick={() => {
+                              if (confirm(`Cabut kunci "${k.name}"? Sistem yang memakainya langsung berhenti bisa menarik data.`))
+                                run(() => api(`/api/admin/api-keys/${k.id}/revoke`, { method: 'POST' }), 'Kunci dicabut');
+                            }}
+                          >
+                            Cabut
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
           </div>
-          {keys.length > 0 && (
-            <table className="items">
-              <tbody>
-                {keys.map((k) => (
-                  <tr key={k.id} style={k.revoked_at ? { opacity: 0.55 } : undefined}>
-                    <td data-label="Nama">
-                      <b>{k.name}</b>
-                      <div className="muted" style={{ fontSize: 12 }}>
-                        <code>{k.prefix}…</code> · {k.branch_kode ? `cabang ${k.branch_kode}` : 'semua cabang'}
-                      </div>
-                    </td>
-                    <td data-label="Dibuat" className="muted" style={{ fontSize: 13 }}>
-                      {new Date(k.created_at).toLocaleDateString('id-ID')} · {k.created_by}
-                    </td>
-                    <td data-label="Dipakai" className="muted" style={{ fontSize: 13 }}>
-                      {k.last_used_at ? `terakhir ${new Date(k.last_used_at).toLocaleString('id-ID')} · ${Number(k.request_count).toLocaleString('id-ID')} permintaan` : 'belum dipakai'}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {k.revoked_at ? (
-                        <span className="muted">dicabut</span>
-                      ) : (
-                        <button
-                          className="btn danger sm"
-                          onClick={() => {
-                            if (confirm(`Cabut kunci "${k.name}"? Sistem yang memakainya langsung berhenti bisa menarik data.`))
-                              run(() => api(`/api/admin/api-keys/${k.id}/revoke`, { method: 'POST' }), 'Kunci dicabut');
-                          }}
-                        >
-                          Cabut
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        )}
 
         {crm?.enabled && (
           <div className="card" style={{ marginTop: 16 }}>

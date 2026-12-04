@@ -59,7 +59,7 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   const counter = await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'C1', $2, $3) RETURNING id`, [branch.id, token, randomUUID()]);
   const staff = (u: string, role: string) => one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [branch.id, u.toUpperCase(), u, hashPin(PIN), role]);
   const csRow = await staff(`cs-${suffix}`, 'cs');
-  await staff(`admin-${suffix}`, 'admin');
+  await staff(`admin-${suffix}`, 'superadmin');
   await staff(`hs-${suffix}`, 'headstore');
 
   const app = Fastify({ logger: false });

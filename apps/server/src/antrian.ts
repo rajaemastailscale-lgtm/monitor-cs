@@ -39,23 +39,34 @@ const layanan = (t: any, selesai: Date | null) => ({
   result: selesai ? hasil(t.status) : null,
 });
 
-const isi = (event: EventLayanan, c: any, service: ReturnType<typeof layanan>, at: Date, test = false) => ({
+const cabangOut = (c: any) => ({ id: c.branch_id, crm_outlet_id: c.crm_outlet_id, code: c.branch_kode, name: c.branch_nama });
+
+/** CS at the counter: who serves (or just served) the customer, else whose customer tablet stands there. crm_cs_id = id in the CRM. */
+const petugasOut = (c: any, t?: any) =>
+  t?.cs_id ? { id: t.cs_id, crm_cs_id: t.cs_crm, name: t.cs_nama } : c.jaga_id ? { id: c.jaga_id, crm_cs_id: c.jaga_crm, name: c.jaga_nama } : null;
+
+/** diganti = finished because the next customer is already being served at this counter: nobody may be called. */
+const isi = (event: EventLayanan, c: any, staff: ReturnType<typeof petugasOut>, service: ReturnType<typeof layanan>, at: Date, { test = false, diganti = false } = {}) => ({
   event,
   occurred_at: iso(at),
   test,
-  branch: { id: c.branch_id, code: c.branch_kode, name: c.branch_nama },
-  counter: { id: c.id, name: c.nama, status: event === 'service.finished' ? 'available' : 'serving' },
+  call_next: event === 'service.finished' && !diganti,
+  branch: cabangOut(c),
+  counter: { id: c.id, name: c.nama, status: event === 'service.finished' && !diganti ? 'available' : 'serving', staff },
   service,
 });
 
-const COUNTER = `SELECT c.id, c.nama, c.branch_id, c.active_tx_id, b.kode AS branch_kode, b.nama AS branch_nama
-                   FROM counters c JOIN branches b ON b.id = c.branch_id`;
+const COUNTER = `SELECT c.id, c.nama, c.branch_id, c.active_tx_id, b.kode AS branch_kode, b.nama AS branch_nama, b.crm_outlet_id,
+                        j.id AS jaga_id, j.nama AS jaga_nama, j.crm_cs_id AS jaga_crm
+                   FROM counters c JOIN branches b ON b.id = c.branch_id
+                   LEFT JOIN tablets tb ON tb.counter_id = c.id
+                   LEFT JOIN staff j ON j.id = tb.staff_id AND j.active AND NOT j.demo`;
 
 /** Records the event and sends it in the background. Never makes the counter itself fail. */
-export async function catatLayanan(event: EventLayanan, txId: string) {
+export async function catatLayanan(event: EventLayanan, txId: string, { diganti = false } = {}) {
   if (!antrianEnabled()) return;
   try {
-    const t = await one('SELECT id, no, jenis, status, demo, created_at, counter_id FROM transactions WHERE id = $1', [txId]);
+    const t = await one('SELECT t.id, t.no, t.jenis, t.status, t.demo, t.created_at, t.counter_id, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm FROM transactions t JOIN staff s ON s.id = t.staff_id WHERE t.id = $1', [txId]);
     if (!t || t.demo) return;
     const c = await one(`${COUNTER} WHERE c.id = $1`, [t.counter_id]);
     if (!c) return;
@@ -63,7 +74,7 @@ export async function catatLayanan(event: EventLayanan, txId: string) {
     await q('INSERT INTO antrian_event (branch_id, counter_id, payload, status) VALUES ($1,$2,$3,$4)', [
       c.branch_id,
       c.id,
-      JSON.stringify(isi(event, c, layanan(t, event === 'service.finished' ? now : null), now)),
+      JSON.stringify(isi(event, c, petugasOut(c, t), layanan(t, event === 'service.finished' ? now : null), now, { diganti })),
       env.antrianUrl ? 'antre' : 'tarik',
     ]);
     void kirimAntrian();
@@ -182,8 +193,9 @@ export async function antrianRoutes(app: FastifyInstance) {
 
   app.get('/counters', async (req) => {
     const rows = await q(
-      `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at FROM (${COUNTER}) c
+      `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm FROM (${COUNTER}) c
          LEFT JOIN transactions t ON t.id = c.active_tx_id AND NOT t.demo
+         LEFT JOIN staff s ON s.id = t.staff_id
         WHERE ($1::uuid IS NULL OR c.branch_id = $1) ORDER BY c.branch_kode, c.nama`,
       [await cabang(req)],
     );
@@ -192,8 +204,9 @@ export async function antrianRoutes(app: FastifyInstance) {
       data: rows.map((c) => ({
         id: c.id,
         name: c.nama,
-        branch: { id: c.branch_id, code: c.branch_kode, name: c.branch_nama },
+        branch: cabangOut(c),
         status: c.tx_id ? 'serving' : 'available',
+        staff: petugasOut(c, c),
         service: c.tx_id ? layanan({ ...c, id: c.tx_id }, null) : null,
       })),
     };
@@ -232,7 +245,7 @@ export async function antrianRoutes(app: FastifyInstance) {
     if (!c) throw new ApiError(404, 'counter_not_found', 'counter_id tidak ada; ambil dari GET /counters');
     const now = new Date();
     const contoh = { id: '00000000-0000-0000-0000-000000000000', no: 'UJI', jenis: 'jual', status: 'lunas', created_at: new Date(now.getTime() - 600_000) };
-    const payload = isi(event, c, layanan(contoh, event === 'service.finished' ? now : null), now, true);
+    const payload = isi(event, c, petugasOut(c), layanan(contoh, event === 'service.finished' ? now : null), now, { test: true });
     const row = await one(`INSERT INTO antrian_event (branch_id, counter_id, payload, status) VALUES ($1,$2,$3,'uji') RETURNING id`, [c.branch_id, c.id, JSON.stringify(payload)]);
     const r = env.antrianUrl ? await post(row.id, payload) : null;
     if (r) await q('UPDATE antrian_event SET percobaan = 1, error = $2, terkirim_at = CASE WHEN $2::text IS NULL THEN now() END WHERE id = $1', [row.id, r.error]);

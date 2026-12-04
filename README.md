@@ -1170,7 +1170,7 @@ File (foto, PDF, tanda tangan) disajikan di `/files/<path>`.
 **API CRM (untuk tim lain, read-only, kunci API)**
 
 Tim CRM menarik data pelanggan & kunjungan lewat `/api/crm/v1/*` dengan `Authorization: Bearer re_crm_…`.
-Kunci dibuat/dicabut admin di **Pengaturan → Integrasi CRM · kunci API** (disimpan sebagai hash; setiap akses
+Kunci dibuat/dicabut admin pusat (superadmin) di **Pengaturan → Integrasi CRM · kunci API** (disimpan sebagai hash; setiap akses
 dicatat di `api_access_log`). Panduan lengkap untuk tim CRM: **[docs/CRM-API.md](docs/CRM-API.md)** ·
 spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/openapi.yaml`).
 
@@ -1182,12 +1182,13 @@ spesifikasi OpenAPI: `apps/server/crm-api/openapi.yaml` (juga di `/api/crm/v1/op
 | GET | `/api/crm/v1/customers/:nik` | Satu pelanggan; `?include=visits` |
 | GET | `/api/crm/v1/visits` | Kunjungan/transaksi lengkap; `updated_since`, `cursor`, `status`, `branch`, `customer_nik`, `created_from/to` |
 | GET | `/api/crm/v1/visits/:id` | UUID atau nomor nota (`RE-2026-00012`) |
-| GET/POST | `/api/admin/api-keys`, `/api/admin/api-keys/:id/revoke` | Kelola kunci (admin) |
+| GET/POST | `/api/admin/api-keys`, `/api/admin/api-keys/:id/revoke` | Kelola kunci (khusus superadmin) |
 
 **API mesin antrian (untuk tim lain, kunci `ANTRIAN_API_KEY`)**
 
 Saat CS menekan *Tutup & pelanggan berikutnya*, server mengirim `service.finished` ke `ANTRIAN_WEBHOOK_URL`, supaya
-mesin antrian memanggil nomor berikutnya. Tanpa data pelanggan; akun demo tidak mengirim. Panduan lengkap untuk tim
+mesin antrian memanggil nomor berikutnya (`call_next: true`). Bila CS membuka pelanggan baru tanpa menutup yang lama,
+`service.finished` dikirim dengan `call_next: false`. Tanpa data pelanggan; akun demo tidak mengirim. Panduan lengkap untuk tim
 mesin antrian: **[docs/ANTRIAN-API.md](docs/ANTRIAN-API.md)** · kode: `apps/server/src/antrian.ts`.
 
 | Metode | Path | Keterangan |

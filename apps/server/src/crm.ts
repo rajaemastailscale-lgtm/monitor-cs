@@ -37,7 +37,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.5.0';
+export const API_VERSION = '1.6.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -143,7 +143,7 @@ function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
   const h = hargaItem(tx, it, p);
   return {
     gross_weight_g: p.berat,
-    weight_source: p.beratSumber, // kamera | manual
+    weight_source: p.beratSumber, // rs232 | kamera | manual
     non_gold_weight_g: p.nonEmas ?? 0,
     net_weight_g: beratBersih(p),
     purity_au_pct: k,
@@ -161,7 +161,7 @@ function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
       weight_in_air_g: a.beratUdara,
       weight_in_water_g: a.beratAir,
       purity_from: a.kadarDari === 'alat' ? 'device' : 'density',
-      source: a.sumber === 'rs232' ? 'rs232' : 'manual',
+      source: a.sumber === 'rs232' || a.sumber === 'kamera' ? a.sumber : 'manual',
       device: a.alat,
       measured_at: a.at,
     })),
@@ -238,7 +238,18 @@ function outcome(tx: Transaction): Outcome {
 const DEAL: Record<Outcome, boolean | null> = { sold: true, checked: null, cancelled_by_customer: false, cancelled: false, in_progress: null };
 const BATAL_OLEH = { pelanggan: 'customer', petugas: 'staff', head_store: 'head_store' } as const;
 
-function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string }, meta: Meta) {
+/** What the visit queries add to a transaction. The crm_* ids are the ones of the RajaEmas CRM (crmsource.ts); null = not linked. */
+interface VisitRow {
+  id: string;
+  updated_at: Date;
+  branch_kode: string;
+  crm_outlet_id: number | null;
+  crm_cs_id: number | null;
+}
+const VISIT_COLS = 't.id, t.updated_at, b.kode AS branch_kode, b.crm_outlet_id, s.crm_cs_id';
+const VISIT_FROM = 'transactions t JOIN branches b ON b.id = t.branch_id JOIN staff s ON s.id = t.staff_id';
+
+function visitOut(tx: Transaction, row: VisitRow, meta: Meta) {
   const m = meta.get(tx.id) ?? {};
   const items = tx.items.map((it) => itemOut(it, tx));
   const sum = (f: (i: (typeof items)[number]) => number | null) => r3(items.reduce((a, i) => a + (f(i) ?? 0), 0));
@@ -259,9 +270,9 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
       birth_date: isoDate(tx.customer.tglLahir),
       address: tx.customer.alamat ?? null,
     },
-    branch: { id: tx.branch.id, code: row.branch_kode, name: tx.branch.nama },
+    branch: { id: tx.branch.id, crm_outlet_id: row.crm_outlet_id, code: row.branch_kode, name: tx.branch.nama },
     counter: { id: tx.counter.id, name: tx.counter.nama },
-    staff: { id: tx.staff.id, name: tx.staff.nama },
+    staff: { id: tx.staff.id, crm_cs_id: row.crm_cs_id, name: tx.staff.nama },
     transaction_type: tx.jenis,
     transaction_type_label: JENIS_TX_LABEL[tx.jenis] ?? tx.jenis,
     status: tx.status,
@@ -376,7 +387,7 @@ function visitOut(tx: Transaction, row: { updated_at: Date; branch_kode: string 
 type VisitOut = ReturnType<typeof visitOut>;
 
 /** Loads transactions (by id) and serializes them as visits, keeping the given order. */
-async function visits(rows: { id: string; updated_at: Date; branch_kode: string }[]): Promise<VisitOut[]> {
+async function visits(rows: VisitRow[]): Promise<VisitOut[]> {
   const ids = rows.map((r) => r.id);
   const [txs, meta] = await Promise.all([loadTxMany(ids), txMeta(ids)]);
   // nota total stored on the row (what the customer was paid) — loadTx does not carry it.
@@ -387,8 +398,11 @@ async function visits(rows: { id: string; updated_at: Date; branch_kode: string 
 
 function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
   const sorted = [...vs].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const sold = sorted.filter((v) => v.outcome === 'sold');
-  const paid = sold.filter((v) => v.status === 'dibayar' || v.status === 'lunas');
+  // Two directions of money: sold_* = the customer sold gold to the store, bought_* = the customer bought gold.
+  const deals = sorted.filter((v) => v.outcome === 'sold');
+  const sold = deals.filter((v) => v.transaction_type !== 'beli');
+  const bought = deals.filter((v) => v.transaction_type === 'beli');
+  const paid = (list: VisitOut[]) => list.filter((v) => v.status === 'dibayar' || v.status === 'lunas');
   const rated = sorted.filter((v) => v.rating != null);
   const first = sorted[0];
   const last = sorted.at(-1);
@@ -440,10 +454,15 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
       sold_net_weight_g: r3(sumOf(sold, (v) => v.totals.net_weight_g)),
       sold_fine_gold_g: r3(sumOf(sold, (v) => v.totals.fine_gold_g)),
       sold_value: sumOf(sold, (v) => v.totals.nota_total),
-      paid_value: sumOf(paid, (v) => v.totals.nota_total),
+      paid_value: sumOf(paid(sold), (v) => v.totals.nota_total),
+      bought_count: bought.length,
+      bought_bar_count: sumOf(bought, (v) => v.purchased_bars.length),
+      bought_value: sumOf(bought, (v) => v.totals.nota_total),
+      bought_paid_value: sumOf(paid(bought), (v) => v.totals.nota_total),
       average_rating: rated.length ? r2(sumOf(rated, (v) => v.rating) / rated.length) : null,
       rating_count: rated.length,
       last_sold_at: sold.at(-1)?.created_at ?? null,
+      last_bought_at: bought.at(-1)?.created_at ?? null,
       visit_count_by_type: {
         jual: sorted.filter((v) => v.transaction_type === 'jual').length,
         cek: sorted.filter((v) => v.transaction_type === 'cek').length,
@@ -467,12 +486,11 @@ function customerOut(c: any, vs: VisitOut[], updatedAt: Date) {
   };
 }
 
-/** Visits of these customers (respecting the key's branch), grouped by NIK. */
+/** Real visits (no demo accounts) of these customers, respecting the key's branch, grouped by NIK. */
 async function visitsByNik(niks: string[], branchId: string | null) {
   const rows = await q(
-    `SELECT t.id, t.updated_at, b.kode AS branch_kode, t.customer->>'nik' AS nik
-       FROM transactions t JOIN branches b ON b.id = t.branch_id
-      WHERE t.customer->>'nik' = ANY($1::text[]) AND ($2::uuid IS NULL OR t.branch_id = $2)
+    `SELECT ${VISIT_COLS} FROM ${VISIT_FROM}
+      WHERE t.customer->>'nik' = ANY($1::text[]) AND NOT t.demo AND ($2::uuid IS NULL OR t.branch_id = $2)
       ORDER BY t.created_at`,
     [niks, branchId],
   );
@@ -522,10 +540,10 @@ export async function crmRoutes(app: FastifyInstance) {
 
   app.get('/me', async (req) => {
     const k = keyFor(req);
-    const b = k.branch_id ? await one('SELECT id, kode, nama FROM branches WHERE id = $1', [k.branch_id]) : null;
+    const b = k.branch_id ? await one('SELECT id, kode, nama, crm_outlet_id FROM branches WHERE id = $1', [k.branch_id]) : null;
     return {
       key: { id: k.id, name: k.name },
-      scope: b ? { branch: { id: b.id, code: b.kode, name: b.nama } } : { branch: null, all_branches: true },
+      scope: b ? { branch: { id: b.id, crm_outlet_id: b.crm_outlet_id, code: b.kode, name: b.nama } } : { branch: null, all_branches: true },
       api_version: API_VERSION,
       server_time: new Date().toISOString(),
       rate_limit_per_minute: RATE_PER_MIN,
@@ -535,7 +553,7 @@ export async function crmRoutes(app: FastifyInstance) {
   app.get('/branches', async (req, reply) => {
     const k = keyFor(req);
     const rows = await q(
-      `SELECT b.id, b.kode, b.nama, b.alamat, b.harga_murni, b.harga_updated_at,
+      `SELECT b.id, b.crm_outlet_id, b.kode, b.nama, b.alamat, b.kota, b.telepon, b.harga_murni, b.harga_updated_at,
               (SELECT count(*)::int FROM counters c WHERE c.branch_id = b.id) AS counter_count
          FROM branches b WHERE ($1::uuid IS NULL OR b.id = $1) ORDER BY b.kode`,
       [k.branch_id],
@@ -544,9 +562,12 @@ export async function crmRoutes(app: FastifyInstance) {
     return {
       data: rows.map((b) => ({
         id: b.id,
+        crm_outlet_id: b.crm_outlet_id,
         code: b.kode,
         name: b.nama,
         address: b.alamat,
+        city: b.kota,
+        phone: b.telepon,
         gold_price_per_gram: b.harga_murni,
         gold_price_updated_at: iso(b.harga_updated_at),
         counter_count: b.counter_count,
@@ -572,7 +593,9 @@ export async function crmRoutes(app: FastifyInstance) {
           AND ($2::timestamptz IS NULL OR (c.updated_at, c.nik) > ($2::timestamptz, $3::text))
           AND ($4::text IS NULL OR c.nik = $4)
           AND ($5::text IS NULL OR regexp_replace(regexp_replace(regexp_replace(COALESCE(c.hp,''), '\\D', '', 'g'), '^0', '62'), '^8', '628') = $5)
-          AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM transactions t WHERE t.customer->>'nik' = c.nik AND t.branch_id = $6))
+          AND (EXISTS (SELECT 1 FROM transactions t WHERE t.customer->>'nik' = c.nik AND NOT t.demo AND ($6::uuid IS NULL OR t.branch_id = $6))
+               -- verified at the counter but never served; someone with demo transactions only is not a customer
+               OR ($6::uuid IS NULL AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.customer->>'nik' = c.nik)))
         ORDER BY c.updated_at, c.nik
         LIMIT $7`,
       [since, cur?.[0] ?? null, cur?.[1] ?? '', nik, phone, k.branch_id, limit + 1],
@@ -598,7 +621,8 @@ export async function crmRoutes(app: FastifyInstance) {
     const nik = normNik(String((req.params as any).nik));
     const c = await one('SELECT * FROM customers WHERE nik = $1', [nik]);
     const vs = c ? ((await visitsByNik([nik], k.branch_id)).get(nik) ?? []) : [];
-    if (!c || (k.branch_id && !vs.length)) throw new ApiError(404, 'not_found', 'Pelanggan tidak ditemukan');
+    const ada = c && (vs.length > 0 || (!k.branch_id && !(await one(`SELECT 1 FROM transactions WHERE customer->>'nik' = $1 LIMIT 1`, [nik]))));
+    if (!ada) throw new ApiError(404, 'not_found', 'Pelanggan tidak ditemukan');
     const include = String((req.query as any).include ?? '').split(',');
     count(reply, 1);
     return {
@@ -634,8 +658,8 @@ export async function crmRoutes(app: FastifyInstance) {
       branch = b.id;
     }
     const rows = await q(
-      `SELECT t.id, t.updated_at, b.kode AS branch_kode, ${TS_US.replace('%s', 't.updated_at')} AS cur_ts
-         FROM transactions t JOIN branches b ON b.id = t.branch_id
+      `SELECT ${VISIT_COLS}, ${TS_US.replace('%s', 't.updated_at')} AS cur_ts
+         FROM ${VISIT_FROM}
         WHERE ($1::timestamptz IS NULL OR t.updated_at >= $1)
           AND ($2::timestamptz IS NULL OR (t.updated_at, t.id) > ($2::timestamptz, $3::uuid))
           AND ($4::uuid IS NULL OR t.branch_id = $4)
@@ -683,7 +707,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const raw = decodeURIComponent(String((req.params as any).id));
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
     const row = await one(
-      `SELECT t.id, t.updated_at, b.kode AS branch_kode FROM transactions t JOIN branches b ON b.id = t.branch_id
+      `SELECT ${VISIT_COLS} FROM ${VISIT_FROM}
         WHERE ${isUuid ? 't.id = $1::uuid' : 't.no = $1'} AND ($2::uuid IS NULL OR t.branch_id = $2)`,
       [isUuid ? raw : raw.toUpperCase().replace(/^RE-(\d{4})-/, 'RE/$1/'), k.branch_id],
     );
