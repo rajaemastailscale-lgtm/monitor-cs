@@ -548,9 +548,9 @@ export async function routes(app: FastifyInstance) {
     const username = String(b.username ?? '').trim().toLowerCase();
     if (!b.nama?.trim() || !/^[a-z0-9._-]{3,30}$/.test(username)) throw bad('Nama & username (3–30 huruf/angka) wajib');
     if (!/^\d{6}$/.test(String(b.pin ?? ''))) throw bad('PIN harus 6 digit');
-    // finance = finance pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang;
+    // finance = finance pusat & superadmin = admin pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang;
     // headstore = kepala toko cabang, memvalidasi transaksi jual sebelum dibayar finance
-    const role = ['admin', 'checker', 'headstore'].includes(b.role) ? b.role : b.role === 'finance' && s.role === 'superadmin' ? 'finance' : 'cs';
+    const role = ['admin', 'checker', 'headstore', ...(s.role === 'superadmin' ? ['finance', 'superadmin'] : [])].includes(b.role) ? b.role : 'cs';
     const exists = await one('SELECT 1 FROM staff WHERE username = $1', [username]);
     if (exists) throw bad('Username sudah dipakai');
     await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [
@@ -601,6 +601,24 @@ export async function routes(app: FastifyInstance) {
     );
     if (!r) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
     await audit(null, s.nama, 'staff.pin', { id, username: r.username });
+    return { ok: true };
+  });
+
+  // Admin pusat: switch an account off (no new login) or on again. CS from the CRM follow the CRM: the next
+  // sync would undo it.
+  app.post('/api/admin/staff/:id/active', async (req) => {
+    const s = adminOf(req);
+    const me = await one('SELECT role, active FROM staff WHERE id = $1', [s.sid]);
+    if (!me?.active || me.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    const { id } = req.params as { id: string };
+    const active = (req.body as any)?.active;
+    if (typeof active !== 'boolean') throw bad('active harus true atau false');
+    if (id === s.sid) throw bad('Akun sendiri tidak bisa dinonaktifkan');
+    const p = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT username, crm_cs_id FROM staff WHERE id = $1 AND branch_id = $2', [id, s.branchId]) : null;
+    if (!p) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
+    if (p.crm_cs_id != null) throw bad('CS ini mengikuti CRM — nonaktifkan atau aktifkan di CRM');
+    await q('UPDATE staff SET active = $2 WHERE id = $1', [id, active]);
+    await audit(null, s.nama, active ? 'staff.aktif' : 'staff.nonaktif', { id, username: p.username });
     return { ok: true };
   });
 
@@ -1628,6 +1646,8 @@ export async function routes(app: FastifyInstance) {
     };
     let src: any;
     const baca = b.from === 'kamera' && b.bacaId ? airReadById(it.counter_id, b.bacaId) : null;
+    // The picture these numbers were read from is gone: whatever the camera shows now is no proof of them.
+    if (b.from === 'kamera' && b.bacaId && !baca) throw new HttpError(410, 'Gambar bukti bacaan ini sudah tidak tersimpan (lebih dari 10 menit). Angkanya dikosongkan: baca ulang layar atau ukur ulang');
     if (b.from === 'device') {
       const d = deviceAirReading(it.counter_id);
       if (!d) throw bad('Belum ada hasil dari timbangan air — ukur dulu di alat');
@@ -1646,8 +1666,6 @@ export async function routes(app: FastifyInstance) {
         alat: null,
         sumber: b.from === 'kamera' ? 'kamera' : 'manual',
       };
-    // The picture these numbers were read from is gone: whatever the camera shows now is no proof of them.
-    if (b.from === 'kamera' && b.bacaId && !baca) throw new HttpError(410, 'Gambar bukti bacaan ini sudah tidak tersimpan (lebih dari 10 menit). Angkanya dikosongkan: baca ulang layar atau ukur ulang');
     }
     const densitas = src.densitas ?? densitasDariBerat(src.beratUdara, src.beratAir);
     const kadarAlat = src.kadar ?? null;

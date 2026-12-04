@@ -103,6 +103,8 @@ checker → Checker.
 |---|---|
 | `akun-admin-cabang.csv` | Admin tiap cabang `admin.<kode>` (dari `seed:cabang`) |
 | `akun-finance.csv` | 5 akun finance pusat `finance1` … `finance5` (nama FINANCE 1–5; ubah ke nama orangnya di Pengaturan) |
+| `akun-superadmin.csv` | Superadmin (admin pusat): semua cabang dan semua menu. Pakai password, bukan PIN |
+| `akun-cs.csv` | CS tiap cabang dari CRM, dengan PIN awal acak |
 | `akun-checker.csv` | Checker tiap cabang `checker.<kode>` (135 cabang, termasuk PUSAT) |
 | `akun-demo.csv` | Akun demo `demo.cengkareng` |
 | `akun-headstore.csv` | Head Store tiap cabang `headstore.<kode>` (diunduh admin pusat dari Pengaturan) |

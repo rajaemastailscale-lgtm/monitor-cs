@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, getToken } from '../../api';
+import BranchSwitch from '../../components/BranchSwitch';
 import { TopBar } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import AdminLinks from './AdminLinks';
@@ -16,6 +17,7 @@ type Mapping = Record<Role, string>; // deviceId or ''
 
 interface Me {
   staff: { role: string };
+  branch: { nama: string };
   counters: { id: string; nama: string }[];
 }
 
@@ -109,7 +111,7 @@ export default function Kamera() {
 
   return (
     <>
-      <TopBar right={<AdminLinks role={me?.staff.role} />} />
+      <TopBar where={me ? <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> : undefined} right={<AdminLinks role={me?.staff.role} />} />
       <div className="page">
         <div className="page-head">
         <h1>Kamera perangkat</h1>

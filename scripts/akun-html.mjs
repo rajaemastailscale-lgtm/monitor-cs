@@ -2,6 +2,7 @@
 // Data is encrypted with AES-256-GCM; the key comes from the password via PBKDF2-SHA256 (600k iterations).
 // Usage (password typed, never stored in a file or shown):
 //   read -s "AKUN_PASSWORD?Kata sandi: " && export AKUN_PASSWORD && node scripts/akun-html.mjs . akun-monitor.html; unset AKUN_PASSWORD
+// The password must open the existing page, so a typo cannot lock everyone out. New password: add --ganti-sandi.
 // Every akun-*.csv in <repo-root> becomes one tab (git ignores those files and the output).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,8 +33,10 @@ function parseCsv(text) {
 }
 
 const TITLES = {
+  'akun-superadmin.csv': 'Superadmin',
   'akun-admin-cabang.csv': 'Admin cabang',
   'akun-headstore.csv': 'Head Store',
+  'akun-cs.csv': 'CS',
   'akun-checker.csv': 'Checker emas',
   'akun-finance.csv': 'Finance pusat',
   'akun-demo.csv': 'Akun demo',
@@ -47,6 +50,17 @@ const sheets = files.map((f) => {
 const payload = JSON.stringify({ dibuat: new Date().toISOString(), sheets });
 
 const enc = new TextEncoder();
+if (fs.existsSync(out) && !process.argv.includes('--ganti-sandi')) {
+  const lama = JSON.parse(/<script id="data" type="application\/json">(.*?)<\/script>/s.exec(fs.readFileSync(out, 'utf8'))[1]);
+  const buf = (s) => Buffer.from(s, 'base64');
+  const b = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: buf(lama.salt), iterations: lama.iter, hash: 'SHA-256' }, b, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const cocok = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(lama.iv) }, k, buf(lama.ct)).then(() => true, () => false);
+  if (!cocok) {
+    console.error(`Kata sandi tidak cocok dengan ${out}. Halaman tidak diubah. Untuk kata sandi baru, tambahkan --ganti-sandi.`);
+    process.exit(1);
+  }
+}
 const salt = crypto.getRandomValues(new Uint8Array(16));
 const iv = crypto.getRandomValues(new Uint8Array(12));
 const ITER = 600000;

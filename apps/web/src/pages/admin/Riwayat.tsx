@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
 import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, teksPembatalan, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
+import BranchSwitch from '../../components/BranchSwitch';
 import { TopBar } from '../../components/ui';
 
 interface Row {
@@ -32,18 +33,20 @@ const OLEH: Record<string, string> = { pelanggan: 'Pelanggan', petugas: 'Petugas
 export default function Riwayat() {
   const nav = useNavigate();
   const [rows, setRows] = useState<Row[]>([]);
+  const [me, setMe] = useState<{ staff: { role: string }; branch: { nama: string } } | null>(null);
   useEffect(() => {
     if (!getToken()) {
       nav('/admin/login');
       return;
     }
     load();
+    api('/api/me').then(setMe, () => {});
   }, []);
   const load = () => api<Row[]>('/api/transactions').then(setRows);
   const setReview = (id: string, status: GoogleReview) => api(`/api/tx/${id}/google-review`, { body: { status } }).then(load);
   return (
     <>
-      <TopBar right={<AdminLinks />} />
+      <TopBar where={me ? <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> : undefined} right={<AdminLinks role={me?.staff.role} />} />
       <div className="page">
         <div className="page-head">
           <h1>Riwayat transaksi</h1>

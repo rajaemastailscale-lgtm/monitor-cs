@@ -71,7 +71,7 @@ interface Me {
     error: string | null;
     wilayah: { karat: { id: string; nama: string }[]; beli: { id: string; nama: string }[] };
   };
-  staff: { role: string };
+  staff: { id: string; role: string };
 }
 
 /** Setup link read by the edge: Android app (QR) or Linux/Orange Pi (`sudo rajaemas-edge setup '<link>'`). */
@@ -372,6 +372,7 @@ export default function Pengaturan() {
                   <option value="checker">Checker emas</option>
                   <option value="headstore">Head Store</option>
                   {me.staff.role === 'superadmin' && <option value="finance">Finance pusat</option>}
+                  {me.staff.role === 'superadmin' && <option value="superadmin">Admin pusat (semua cabang)</option>}
                 </select>
               </div>
               <button
@@ -754,6 +755,18 @@ export default function Pengaturan() {
                           {s.has_pin ? 'Ganti PIN' : 'Atur PIN'}
                         </button>
                       )
+                    )}
+                    {me.staff.role === 'superadmin' && s.crm_cs_id == null && s.id !== me.staff.id && pinFor?.id !== s.id && (
+                      <button
+                        className="btn ghost sm"
+                        style={{ marginLeft: 6 }}
+                        onClick={() => {
+                          if (s.active && !confirm(`Nonaktifkan ${s.nama}? Akun ini tidak bisa login lagi sampai diaktifkan.`)) return;
+                          run(() => api(`/api/admin/staff/${s.id}/active`, { body: { active: !s.active } }), s.active ? `${s.nama} dinonaktifkan` : `${s.nama} aktif lagi`);
+                        }}
+                      >
+                        {s.active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
                     )}
                   </td>
                 </tr>
