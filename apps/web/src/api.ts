@@ -19,7 +19,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     setToken(null);
     location.href = '/admin/login';
   }
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error ?? `HTTP ${res.status}`), { status: res.status });
   return data as T;
 }
 

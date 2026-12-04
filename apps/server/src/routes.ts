@@ -1646,6 +1646,8 @@ export async function routes(app: FastifyInstance) {
         alat: null,
         sumber: b.from === 'kamera' ? 'kamera' : 'manual',
       };
+    // The picture these numbers were read from is gone: whatever the camera shows now is no proof of them.
+    if (b.from === 'kamera' && b.bacaId && !baca) throw new HttpError(410, 'Gambar bukti bacaan ini sudah tidak tersimpan (lebih dari 10 menit). Angkanya dikosongkan: baca ulang layar atau ukur ulang');
     }
     const densitas = src.densitas ?? densitasDariBerat(src.beratUdara, src.beratAir);
     const kadarAlat = src.kadar ?? null;

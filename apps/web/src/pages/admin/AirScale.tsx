@@ -30,11 +30,13 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
     if (!cam || cam.value == null) return;
     ketik({ ...f, [field]: String(cam.value).replace('.', ','), ...(field === 'kadar' ? {} : { kadar: '', densitas: '' }) });
     setDariKamera(true);
+    setBacaId(null); // the number is from the picture of this moment, not from an earlier AI reading
     setManual(true);
   };
   const [baca, setBaca] = useState<{ itemKey: string; r: Baca; isi: string } | null>(null);
   const [bacaId, setBacaId] = useState<string | null>(null); // last successful reading: its picture is the proof
   const [diketik, setDiketik] = useState(false);
+  const [gagal, setGagal] = useState<string | null>(null); // why the latest display could not be read
   const fRef = useRef(f);
   fRef.current = f;
   // Numbers read for one item must never be recorded on another one.
@@ -57,12 +59,14 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
     setBacaId(null);
     setDariKamera(false);
     setDiketik(false);
+    setGagal(null);
   };
   /** Numbers typed or corrected by CS are never overwritten: automatic reading waits until they are recorded or cleared. */
   const ketik = (next: typeof KOSONG) => {
     gen.current++;
     kerja.current = next;
     setF(next);
+    setGagal(null);
     const ada = Object.values(next).some((v) => v.trim() !== '');
     setDiketik(ada);
     if (!ada) setBaca(null); // emptied by hand: the display may be read again
@@ -94,6 +98,7 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
       if (r.kadar != null) isi.push(`kadar ${persen(r.kadar)}${r.karat != null ? ` (layar: ${teks(r.karat)}K${r.karatDugaan ? ', satuan tidak terbaca' : ''}${r.kadarDariKarat ? '; % tidak terbaca, dihitung dari karat dan bisa selisih ±2%' : ''})` : ''}`);
     }
     const menunggu = !!(fRef.current.kadar || fRef.current.densitas); // a result not recorded yet
+    setGagal(isi.length ? null : (r.note ?? 'Layar timbangan air tidak terbaca'));
     if (!isi.length) {
       // A note about an empty display must not hide the numbers already read.
       setBaca((x) => (x?.itemKey === itemKey && x.isi ? x : { itemKey, r, isi: '' }));
@@ -120,10 +125,13 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
   });
   const rho = num(f.densitas) ?? densitasDariBerat(num(f.udara), num(f.air));
   const preview = num(f.kadar) ?? kadarDariDensitas(rho);
+  // Only computed from the two weights while the display that came after them was not read: it may show another kadar.
+  const ragu = gagal != null && preview != null && num(f.kadar) == null && num(f.densitas) == null;
   // "Ambil Data" locks what is on the card: the numbers read or typed, else the device's own result (RS232).
   const alatBaru = !!d && !airs.some((x) => x.deviceAt === d.at);
   const [mengambil, setMengambil] = useState(false);
-  const ambilData = () =>
+  const ambilData = () => {
+    if (ragu && !confirm(`Hasil di layar alat belum terbaca. ${persen(preview)} hanya hitungan dari berat. Tetap ambil?`)) return;
     run(async () => {
       setMengambil(true);
       try {
@@ -132,7 +140,13 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
           preview != null
             ? { phase, from: dariKamera ? 'kamera' : 'manual', beratUdara: num(f.udara), beratAir: num(f.air), densitas: num(f.densitas), kadar: num(f.kadar), bacaId }
             : { phase, from: 'device' };
-        await api(`/api/items/${item.id}/air`, { body });
+        try {
+          await api(`/api/items/${item.id}/air`, { body });
+        } catch (e) {
+          // Proof picture expired: empty the form, so the display is read again with a new picture.
+          if ((e as { status?: number }).status === 410 && keyRef.current === itemKey) kosongkan();
+          throw e;
+        }
         if (preview == null) return;
         tandaiDicatat(counterId);
         if (keyRef.current === itemKey) kosongkan();
@@ -141,6 +155,7 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
         setMengambil(false);
       }
     }, `Timbangan air #${airs.length + 1} item ${item.no} dikunci. Pilih di "Kadar untuk ${cek ? 'hasil cek' : 'harga'}"`);
+  };
   const terisi = Object.values(f).some((v) => v.trim() !== '');
   const post = (body: object, ok: string) => run(() => api(`/api/items/${item.id}/air`, { body: { phase, ...body } }), ok);
 
@@ -202,11 +217,12 @@ export function AirScalePanel({ item, phase, counterId, live, run, cek, ai, roi 
       )}
       {terisi && (
         <div className="air-siap">
-          <small>{preview != null ? 'Siap diambil' : 'Terbaca'} · item {item.no}</small>
+          <small>{ragu ? 'Hitungan dari berat' : preview != null ? 'Siap diambil' : 'Terbaca'} · item {item.no}</small>
           <b>{preview != null ? `${persen(preview)} (${karat(preview)}K)` : 'Menunggu kadar'}</b>
           <span>
             {[num(f.udara) != null && `udara ${f.udara} g`, num(f.air) != null && `air ${f.air} g`, rho != null && `densitas ${rho.toLocaleString('id-ID')} g/cm³`].filter(Boolean).join(' · ')}
           </span>
+          {ragu && <span className="bad" role="alert">Hasil di layar alat belum terbaca ({gagal}). Cocokkan dengan layar, atau isi kadarnya manual.</span>}
           {num(f.udara) != null && num(f.udara)! < 2 && <span className="bad">Di bawah 2 g, batas minimum Alfa Mirage GKS-300: hasil kadar bisa meleset.</span>}
         </div>
       )}

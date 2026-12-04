@@ -78,6 +78,25 @@ test('foto latih: simpan, cocokkan dengan catatan CS, cek admin pusat, unduh', {
   assert.equal(catat.statusCode, 200, catat.body);
   assert.deepEqual(await Promise.all(ids.map(statusOf)), ['cs', 'cs', 'belum']);
 
+  // Proof photo: the picture that was read. Once it is gone, the picture of this moment never takes its place.
+  const { keepAirRead, parseAirAnswer } = await import('./airvision.ts');
+  const { readFile } = await import('node:fs/promises');
+  const jumlah = async () => ((await one('SELECT awal_air FROM items WHERE id = $1', [item.id])).awal_air as any[]).length;
+  const bacaId = keepAirRead(counter.id, Buffer.from('gambar-yang-dibaca'), parseAirAnswer(HASIL));
+  const kirim = (id: string) => call('cs', 'POST', `/api/items/${item.id}/air`, { phase: 'awal', from: 'kamera', kadar: 64.7, bacaId: id });
+  const cocok = await kirim(bacaId);
+  assert.equal(cocok.statusCode, 200, cocok.body);
+  assert.equal(await readFile(`${process.env.STORAGE_DIR}/${cocok.json().air.foto}`, 'utf8'), 'gambar-yang-dibaca');
+  assert.equal((await kirim(randomUUID())).statusCode, 410);
+  const asli = Date.now;
+  Date.now = () => asli() + 11 * 60_000;
+  try {
+    assert.equal((await kirim(bacaId)).statusCode, 410);
+  } finally {
+    Date.now = asli;
+  }
+  assert.equal(await jumlah(), 2);
+
   for (const role of ['cs', 'admin']) for (const u of ['/api/admin/latih-air', '/api/admin/latih-air.tar']) assert.equal((await call(role, 'GET', u)).statusCode, 403);
   const list = (await call('superadmin', 'GET', '/api/admin/latih-air?status=belum')).json();
   assert.ok(list.rows.some((r: any) => r.id === ids[2] && r.label.layar === 'hi' && r.url.startsWith('/files/latih-air/')));
