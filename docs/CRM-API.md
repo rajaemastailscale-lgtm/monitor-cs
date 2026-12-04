@@ -1,6 +1,6 @@
 # API CRM — Raja Emas Indonesia
 
-Panduan untuk tim CRM yang ingin menarik data pelanggan yang datang ke toko Raja Emas, beserta setiap kunjungannya.
+# Panduan untuk Doni dkk. yang ingin menarik data pelanggan yang datang ke toko Raja Emas, beserta setiap kunjungannya.
 
 | | |
 |---|---|
