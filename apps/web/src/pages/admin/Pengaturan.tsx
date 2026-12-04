@@ -168,6 +168,7 @@ export default function Pengaturan() {
   const [reviewUrl, setReviewUrl] = useState('');
   const [wil, setWil] = useState({ karat: '', beli: '' });
   const [counterNama, setCounterNama] = useState('');
+  const [counterJumlah, setCounterJumlah] = useState(1);
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
@@ -202,6 +203,10 @@ export default function Pengaturan() {
     }
     load().catch((e) => showToast(e.message));
   }, []);
+
+  // Nomor lanjutan "Counter N" (server menghitung ulang saat menyimpan).
+  const counterAkhir = Math.max(0, ...(ov?.counters ?? []).map((c) => Number(/^counter\s*(\d{1,4})$/i.exec(c.nama.trim())?.[1] ?? 0)));
+  const counterBaru = `Counter ${counterAkhir + 1}${counterJumlah > 1 ? `–${counterAkhir + counterJumlah}` : ''}`;
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
@@ -517,11 +522,39 @@ export default function Pengaturan() {
             <label className="f">Alamat server untuk QR tablet edge (harus bisa diakses dari tablet, bukan localhost)</label>
             <input className="in" style={{ maxWidth: 420 }} value={edgeServer} onChange={(e) => setEdgeServer(e.target.value.trim())} />
           </div>
-          <div className="body row" style={{ alignItems: 'center', borderTop: '1px solid var(--line)' }}>
-            <input className="in" style={{ maxWidth: 240 }} placeholder="Nama counter baru" value={counterNama} onChange={(e) => setCounterNama(e.target.value)} />
+          <div className="body row" style={{ alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid var(--line)' }}>
+            <select
+              className="in"
+              style={{ maxWidth: 160 }}
+              aria-label="Jumlah counter yang ditambah"
+              value={counterJumlah}
+              onChange={(e) => setCounterJumlah(Number(e.target.value))}
+            >
+              {Array.from({ length: 10 }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {i + 1} counter
+                </option>
+              ))}
+            </select>
             <button
               className="btn sm"
-              disabled={!counterNama}
+              disabled={!ov}
+              onClick={() =>
+                run(async () => {
+                  await api('/api/admin/counters', { body: { jumlah: counterJumlah } });
+                  setCounterJumlah(1);
+                }, `${counterJumlah} counter ditambahkan`)
+              }
+            >
+              + Tambah {counterBaru}
+            </button>
+            <span className="muted" style={{ fontSize: 13 }}>
+              atau beri nama sendiri:
+            </span>
+            <input className="in" style={{ maxWidth: 240 }} placeholder="Nama lain, mis. Counter VIP" value={counterNama} onChange={(e) => setCounterNama(e.target.value)} />
+            <button
+              className="btn ghost sm"
+              disabled={!counterNama.trim()}
               onClick={() =>
                 run(async () => {
                   await api('/api/admin/counters', { body: { nama: counterNama } });
@@ -529,7 +562,7 @@ export default function Pengaturan() {
                 }, 'Counter ditambahkan')
               }
             >
-              + Tambah counter
+              Tambah nama ini
             </button>
           </div>
         </div>

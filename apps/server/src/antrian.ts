@@ -11,7 +11,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import { JENIS_TX_LABEL } from '@rajaemas/shared';
-import { one, q } from './db.ts';
+import { one, q, urutCounter } from './db.ts';
 import { env } from './env.ts';
 
 export type EventLayanan = 'service.started' | 'service.finished';
@@ -196,7 +196,7 @@ export async function antrianRoutes(app: FastifyInstance) {
       `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm FROM (${COUNTER}) c
          LEFT JOIN transactions t ON t.id = c.active_tx_id AND NOT t.demo
          LEFT JOIN staff s ON s.id = t.staff_id
-        WHERE ($1::uuid IS NULL OR c.branch_id = $1) ORDER BY c.branch_kode, c.nama`,
+        WHERE ($1::uuid IS NULL OR c.branch_id = $1) ORDER BY c.branch_kode, ${urutCounter('c.nama')}`,
       [await cabang(req)],
     );
     return {

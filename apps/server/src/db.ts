@@ -43,3 +43,7 @@ export async function audit(txId: string | null, actor: string, action: string, 
     data == null ? null : JSON.stringify(data),
   ]);
 }
+
+/** ORDER BY untuk nama counter: "Counter 2" sebelum "Counter 10". */
+export const urutCounter = (kolom = 'nama') =>
+  `regexp_replace(${kolom}, '[0-9].*$', ''), substring(${kolom} from '[0-9]+')::numeric NULLS FIRST, ${kolom}`;

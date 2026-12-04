@@ -49,7 +49,7 @@ import {
 import { cleanDob, readIdDoc, readKtp } from './ktp.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
-import { audit, one, pool, q } from './db.ts';
+import { audit, one, pool, q, urutCounter } from './db.ts';
 import {
   checkPin,
   hashPin,
@@ -422,7 +422,7 @@ export async function routes(app: FastifyInstance) {
     const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [
       s.branchId,
     ]);
-    const counters = await q('SELECT id, nama, display_token, active_tx_id, scale_roi, air_roi FROM counters WHERE branch_id = $1 ORDER BY nama', [
+    const counters = await q(`SELECT id, nama, display_token, active_tx_id, scale_roi, air_roi FROM counters WHERE branch_id = $1 ORDER BY ${urutCounter()}`, [
       s.branchId,
     ]);
     return {
@@ -498,7 +498,7 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/api/admin/overview', async (req) => {
     const s = adminOf(req);
-    const counters = await q('SELECT id, nama, display_token, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    const counters = await q(`SELECT id, nama, display_token, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY ${urutCounter()}`, [s.branchId]);
     const staff = await q(
       `SELECT s.id, s.nama, s.username, s.role, s.email, s.active, s.crm_cs_id, s.crm_synced_at, (s.pin_hash <> '') AS has_pin,
               round(avg(t.rating)::numeric, 2)::float AS rating_avg, count(t.rating)::int AS rating_n
@@ -530,16 +530,40 @@ export async function routes(app: FastifyInstance) {
     };
   });
 
+  /** Body { nama } = satu counter bernama bebas; { jumlah } = beberapa sekaligus, melanjutkan nomor "Counter N". */
   app.post('/api/admin/counters', async (req) => {
     const s = adminOf(req);
-    const nama = String((req.body as any)?.nama ?? '').trim();
-    if (!nama) throw bad('Nama counter wajib');
-    const c = await one(
-      'INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1,$2,$3,$4) RETURNING id',
-      [s.branchId, nama, randomToken(), randomToken()],
-    );
-    await audit(null, s.nama, 'counter.create', { id: c.id, nama });
-    return { id: c.id };
+    const b = (req.body ?? {}) as { nama?: string; jumlah?: number };
+    const nama = String(b.nama ?? '').trim();
+    const jumlah = b.jumlah === undefined ? null : Number(b.jumlah);
+    if (jumlah === null && !nama) throw bad('Nama counter wajib');
+    if (jumlah !== null && (!Number.isInteger(jumlah) || jumlah < 1 || jumlah > 10)) throw bad('Jumlah counter 1–10 sekali tambah');
+    const client = await pool.connect();
+    const dibuat: { id: string; nama: string }[] = [];
+    try {
+      await client.query('BEGIN');
+      // Kunci cabang supaya dua admin yang menambah bersamaan tidak membuat nama kembar.
+      await client.query('SELECT 1 FROM branches WHERE id = $1 FOR UPDATE', [s.branchId]);
+      const ada: string[] = (await client.query('SELECT nama FROM counters WHERE branch_id = $1', [s.branchId])).rows.map((r) => r.nama);
+      const akhir = Math.max(0, ...ada.map((n) => Number(/^counter\s*(\d{1,4})$/i.exec(n.trim())?.[1] ?? 0)));
+      const baru = jumlah === null ? [nama] : Array.from({ length: jumlah }, (_, i) => `Counter ${akhir + i + 1}`);
+      if (ada.some((n) => n.trim().toLowerCase() === baru[0].toLowerCase())) throw bad(`${baru[0]} sudah ada di cabang ini`);
+      for (const n of baru) {
+        const r = await client.query(
+          'INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1,$2,$3,$4) RETURNING id, nama',
+          [s.branchId, n, randomToken(), randomToken()],
+        );
+        dibuat.push(r.rows[0]);
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+    for (const c of dibuat) await audit(null, s.nama, 'counter.create', c);
+    return { id: dibuat[0].id, counters: dibuat };
   });
 
   app.post('/api/admin/staff', async (req) => {
@@ -2161,7 +2185,7 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/edge', async (req) => {
     const s = adminOf(req);
     const branch = await one('SELECT id, kode, nama FROM branches WHERE id = $1', [s.branchId]);
-    const counters = await q('SELECT id, nama, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY nama', [s.branchId]);
+    const counters = await q(`SELECT id, nama, agent_token, active_tx_id FROM counters WHERE branch_id = $1 ORDER BY ${urutCounter()}`, [s.branchId]);
     return {
       branch,
       role: s.role,
@@ -2283,7 +2307,7 @@ export async function routes(app: FastifyInstance) {
     const counters = await q(
       `SELECT c.id, c.nama, c.active_tx_id, st.nama AS tablet_cs, st.id AS tablet_staff
          FROM counters c LEFT JOIN tablets t ON t.counter_id = c.id LEFT JOIN staff st ON st.id = t.staff_id
-        WHERE c.branch_id = $1 ORDER BY c.nama`,
+        WHERE c.branch_id = $1 ORDER BY ${urutCounter('c.nama')}`,
       [branchId],
     );
     return {
