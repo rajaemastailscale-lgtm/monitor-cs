@@ -546,3 +546,21 @@ CREATE TABLE IF NOT EXISTS antrian_event (
 CREATE INDEX IF NOT EXISTS antrian_event_kirim_idx ON antrian_event (next_at) WHERE status = 'antre';
 CREATE INDEX IF NOT EXISTS antrian_event_counter_idx ON antrian_event (counter_id, id);
 CREATE INDEX IF NOT EXISTS antrian_event_branch_idx ON antrian_event (branch_id, id);
+
+-- v32: data cabang dari API-REI (reisource.ts). Nama, alamat, telepon, jam buka, dan peta mengikuti REI untuk cabang
+-- yang tertaut (rei_branch_id); CRM tetap menentukan cabang mana yang ada, ID CRM, kota, dan CS-nya.
+-- rei_manual = tautan dipilih admin pusat (termasuk "tidak ada di REI"): sinkron otomatis tidak mengubahnya.
+CREATE TABLE IF NOT EXISTS rei_branches (
+  id int PRIMARY KEY,
+  branch_number int,
+  title text NOT NULL,
+  address text,
+  phone text,
+  synced_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS rei_branch_id int UNIQUE;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS rei_manual boolean NOT NULL DEFAULT false;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS rei_synced_at timestamptz;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS jam_buka text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS catatan_buka text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS maps_url text;

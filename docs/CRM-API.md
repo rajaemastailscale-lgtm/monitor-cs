@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Versi** | 1.6.0 |
+| **Versi** | 1.7.0 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/crm/v1` |
 | **Spesifikasi mesin** | [`/api/crm/v1/openapi.yaml`](https://monitor-cs.rajaemas.cloud/api/crm/v1/openapi.yaml) (OpenAPI 3.0). Bisa diimpor ke Postman, Insomnia, atau generator klien. |
 | **Sifat** | Hanya baca (GET). API ini tidak bisa mengubah data toko. |
@@ -31,7 +31,7 @@ Pelanggan (NIK) ──< Kunjungan / transaksi (id, nomor nota) ──< Item emas
 - **Angka sama dengan dokumen pelanggan.** Berat, kadar, karat, dan nilai dihitung dengan fungsi yang sama dengan nota dan laporan uji yang diterima pelanggan.
 - **Nilai yang dibayarkan diambil apa adanya.** `nota_total` adalah angka yang dikunci saat pelanggan menandatangani BAST, bukan hasil hitung ulang.
 - **Titik XRF yang dibatalkan petugas tidak dihitung.** Pembatalan titik tetap tercatat di audit toko.
-- **Transaksi dan pelanggan tidak pernah dihapus.** Transaksi batal tetap ada dengan `status: "batal"`. Cabang tanpa transaksi bisa dihapus, dan nama serta alamat cabang mengikuti CRM IONBIT. Jadi simpan cabang berdasarkan `id`, bukan nama atau kode, dan tarik ulang `/branches` setiap hari.
+- **Transaksi dan pelanggan tidak pernah dihapus.** Transaksi batal tetap ada dengan `status: "batal"`. Cabang tanpa transaksi bisa dihapus, dan nama serta alamat cabang mengikuti API-REI (atau CRM IONBIT bila belum tertaut ke REI). Jadi simpan cabang berdasarkan `id`, bukan nama atau kode, dan tarik ulang `/branches` setiap hari.
 
 ---
 
@@ -72,7 +72,7 @@ curl -s https://monitor-cs.rajaemas.cloud/api/crm/v1/me \
 {
   "key": { "id": "2f89efd3-…", "name": "CRM — Tim Marketing" },
   "scope": { "branch": null, "all_branches": true },
-  "api_version": "1.6.0",
+  "api_version": "1.7.0",
   "server_time": "2026-11-27T16:58:08.154Z",
   "rate_limit_per_minute": 300
 }
@@ -328,11 +328,15 @@ Daftar cabang. Kunci yang dibatasi satu cabang hanya melihat cabang itu.
     {
       "id": "50cedffb-efc4-49cc-ad55-98e5b278ae8f",
       "crm_outlet_id": 12,
+      "rei_branch_id": 164,
       "code": "PST",
-      "name": "RAJA EMAS - PUSAT",
-      "address": "Jl. …",
-      "city": "BANDUNG",
-      "phone": "0221234567",
+      "name": "RAJA EMAS - JAKARTA UTARA - BATAVIA PIK",
+      "address": "Rukan Golf Island Blok C No.36, Pantai Indah Kapuk, Jakarta Utara.",
+      "city": "JAKARTA UTARA",
+      "phone": "0822-9999-5125",
+      "opening_hours": "10.00 - 21.00 WIB",
+      "opening_note": "BUKA SETIAP HARI",
+      "maps_url": "https://maps.app.goo.gl/…",
       "gold_price_per_gram": 2050000,
       "gold_price_updated_at": "2026-11-27T06:14:42.329Z",
       "counter_count": 1
@@ -340,6 +344,8 @@ Daftar cabang. Kunci yang dibatasi satu cabang hanya melihat cabang itu.
   ]
 }
 ```
+
+**Data cabang dari API-REI.** Nama, alamat, telepon, jam buka, dan tautan peta diambil dari API-REI (daftar cabang di website) setiap 6 jam, karena data itulah yang paling akurat. `rei_branch_id` adalah ID cabang di REI. Bila `rei_branch_id` masih `null`, data cabang itu masih mengikuti CRM IONBIT, dan `opening_hours`, `opening_note`, `maps_url` bernilai `null`. Daftar cabang mana yang ada dan `city` tetap mengikuti CRM.
 
 `crm_outlet_id` adalah ID outlet di CRM IONBIT, dan `crm_cs_id` (di `staff`) adalah ID customer service di sana. CRM NEW harus menyimpan ID lama ini. Keduanya ikut di setiap `branch` dan `staff` pada `/customers` dan `/visits`, jadi tidak perlu mencocokkan lewat nama. Nilainya `null` bila cabang belum ditautkan, atau bila petugas bukan CS dari CRM (misalnya admin). Pakai `/branches` sebagai acuan tautan terbaru, karena perubahan tautan tidak menggeser `updated_at` kunjungan.
 
@@ -932,6 +938,7 @@ Belum ada. Tarik berkala dengan `updated_since`. Bila dibutuhkan, hubungi tim Ra
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.7.0 | 2026-12-05 | Data cabang dari API-REI: `rei_branch_id`, `opening_hours`, `opening_note`, `maps_url` di `/branches`. Nama, alamat, dan telepon cabang yang tertaut ke REI kini berasal dari REI. |
 | 1.6.0 | 2026-12-04 | ID dari CRM IONBIT: `crm_outlet_id` di setiap `branch`, `crm_cs_id` di setiap `staff`; `city` dan `phone` di `/branches`. **Arti berubah:** `stats.sold_*`, `paid_value`, dan `last_sold_at` hanya untuk pelanggan yang menjual; pembelian pindah ke `stats.bought_*` dan `last_bought_at`. `/customers` tidak lagi menghitung transaksi demo. `water_scale[].source` bisa `kamera`. Diubah tanpa `/v2` karena belum ada sistem yang memakai API ini. |
 | 1.5.0 | 2026-12-03 | Alasan tidak jadi terakhir per pelanggan: `last_cancellation` di `/customers` dan `/customers/{nik}` |
 | 1.4.0 | 2026-12-03 | Alasan tidak jadi per kunjungan: `deal`, `cancellation`, filter `outcome` dan `reason_code` di `/visits` |

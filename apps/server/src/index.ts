@@ -13,6 +13,7 @@ import { crmRoutes } from './crm.ts';
 import { startHargaSync } from './harga.ts';
 import { startHargaJualSync } from './hargajual.ts';
 import { startCrmStaffSync } from './crmsource.ts';
+import { startReiSync } from './reisource.ts';
 import { startMeterai } from './meterai.ts';
 import { antrianRoutes, startAntrian } from './antrian.ts';
 
@@ -37,6 +38,8 @@ await startHargaSync();
 await startHargaJualSync();
 // CS data from the RajaEmas CRM (CRM_API_URL / CRM_API_KEY): every 30 minutes.
 await startCrmStaffSync();
+// Name, address, phone, hours of each branch from the REI API (REI_API_KEY): every 6 hours.
+startReiSync();
 // E-meterai queue for signed ownership letters (EZMETERAI_API_KEY).
 startMeterai();
 // Service status for the queue machine (ANTRIAN_API_KEY).

@@ -37,7 +37,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.6.0';
+export const API_VERSION = '1.7.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -553,7 +553,8 @@ export async function crmRoutes(app: FastifyInstance) {
   app.get('/branches', async (req, reply) => {
     const k = keyFor(req);
     const rows = await q(
-      `SELECT b.id, b.crm_outlet_id, b.kode, b.nama, b.alamat, b.kota, b.telepon, b.harga_murni, b.harga_updated_at,
+      `SELECT b.id, b.crm_outlet_id, b.rei_branch_id, b.kode, b.nama, b.alamat, b.kota, b.telepon, b.jam_buka, b.catatan_buka, b.maps_url,
+              b.harga_murni, b.harga_updated_at,
               (SELECT count(*)::int FROM counters c WHERE c.branch_id = b.id) AS counter_count
          FROM branches b WHERE ($1::uuid IS NULL OR b.id = $1) ORDER BY b.kode`,
       [k.branch_id],
@@ -563,11 +564,15 @@ export async function crmRoutes(app: FastifyInstance) {
       data: rows.map((b) => ({
         id: b.id,
         crm_outlet_id: b.crm_outlet_id,
+        rei_branch_id: b.rei_branch_id,
         code: b.kode,
         name: b.nama,
         address: b.alamat,
         city: b.kota,
         phone: b.telepon,
+        opening_hours: b.jam_buka,
+        opening_note: b.catatan_buka,
+        maps_url: b.maps_url,
         gold_price_per_gram: b.harga_murni,
         gold_price_updated_at: iso(b.harga_updated_at),
         counter_count: b.counter_count,

@@ -76,6 +76,7 @@ import { newApiKey } from './crm.ts';
 import { catatLayanan } from './antrian.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
+import { reiEnabled, reiStatus, syncRei } from './reisource.ts';
 import { STATUS_LATIH, cleanLabel, cocokkanLatih, daftarLatih, labelDariJawaban, simpanLatih, unduhLatih } from './airlatih.ts';
 import { airReadById, keepAirRead, readAirFrame } from './airvision.ts';
 import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
@@ -709,6 +710,33 @@ export async function routes(app: FastifyInstance) {
     await audit(null, s.nama, 'apikey.revoke', { id, ...r });
     return { ok: true };
   });
+
+  // ---------- Admin pusat: branch details from the REI API (reisource.ts) ----------
+  app.get('/api/admin/rei-branches', async (req) => {
+    await pusatOf(req);
+    return reiStatus();
+  });
+
+  // reiId null = this branch is not in REI. Either way the sync leaves the choice alone from now on.
+  app.put('/api/admin/rei-branches/:branchId', async (req) => {
+    const s = await pusatOf(req);
+    if (!reiEnabled()) throw bad('Integrasi REI belum diatur (REI_API_KEY)');
+    const { branchId } = req.params as { branchId: string };
+    const raw = (req.body as any)?.reiId;
+    const reiId = raw == null || raw === '' ? null : Number(raw);
+    const b = /^[0-9a-f-]{36}$/.test(branchId) ? await one('SELECT kode FROM branches WHERE id = $1', [branchId]) : null;
+    if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
+    if (reiId != null) {
+      if (!Number.isInteger(reiId) || !(await one('SELECT 1 FROM rei_branches WHERE id = $1', [reiId]))) throw bad('Cabang REI tidak dikenal');
+      const taken = await one('SELECT kode FROM branches WHERE rei_branch_id = $1 AND id <> $2', [reiId, branchId]);
+      if (taken) throw bad(`Cabang REI ini sudah ditautkan ke ${taken.kode} — lepas dulu di sana`);
+    }
+    await q('UPDATE branches SET rei_branch_id = $1, rei_manual = true WHERE id = $2', [reiId, branchId]);
+    await audit(null, s.nama, 'branch.rei', { kode: b.kode, reiId });
+    return syncRei(s.nama);
+  });
+
+  app.post('/api/admin/rei-branches/sync', async (req) => syncRei((await pusatOf(req)).nama));
 
   // ---------- Transactions ----------
   // KTP photo: from the tray camera (fromCamera) or an uploaded image. NIK & name are

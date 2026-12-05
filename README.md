@@ -1060,6 +1060,8 @@ File `apps/server/.env` (tidak ikut git). Contoh di `apps/server/.env.example`.
 | `EZMETERAI_API_KEY`, `EZMETERAI_CLIENT_ID` | – | E-meterai surat kepemilikan ([5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai)). Kosong = surat tanpa e-meterai |
 | `EZMETERAI_WEBHOOK_TOKEN` | – | Webhook token dari ezMeterai; tanpa ini webhook ditolak dan status diperiksa berkala |
 | `EZMETERAI_BASE_URL` | `https://api.ezmeterai.id` | Ganti untuk sandbox |
+| `REI_API_KEY` | – | Token Bearer API-REI (daftar cabang website). Nama, alamat, telepon, jam buka, dan tautan peta cabang diambil dari sini tiap 6 jam. Kosong = mengikuti CRM |
+| `REI_API_URL` | `https://rei-api.rajaemas.dev/api/branches.php` | Endpoint daftar cabang REI |
 | `ANTRIAN_API_KEY` | – | Kunci acak untuk mesin antrian, dipakai di dua arah ([docs/ANTRIAN-API.md](docs/ANTRIAN-API.md)). Kosong = tidak ada yang dicatat atau dikirim |
 | `ANTRIAN_WEBHOOK_URL` | – | Alamat penerima di sistem antrian. Kosong = mesin antrian mengambil sendiri lewat API |
 | `HARGA_API_URL` | – | Harga beli emas (default `https://api-harga.rajaemasindonesia.co.id`; kosong = harga manual) |
@@ -1197,6 +1199,20 @@ Kebalikan dari API di atas: server ini menarik cabang dan CS dari `CRM_API_URL` 
    kembalikan nilai lama dan deploy ulang.
 
 `apps/server/.env` di komputer pengembang bisa menunjuk ke database produksi. Jangan mencoba sumber baru dengan `.env` itu.
+
+**Data cabang: API-REI**
+
+CRM menentukan cabang mana yang ada, ID CRM-nya, kota, dan CS-nya. Nama, alamat, telepon, jam buka, dan tautan peta cabang diambil
+dari API-REI (`REI_API_KEY`, `apps/server/src/reisource.ts`) saat server menyala dan tiap 6 jam, karena data REI yang paling akurat.
+Setelah cabang tertaut ke REI (`branches.rei_branch_id`), sinkron CRM tidak lagi mengubah nama, alamat, dan telepon.
+
+- Kota, provinsi, kecamatan, dan koordinat dari REI **belum dipakai**: per 5 Desember 2026 data itu bergeser ke toko lain untuk
+  sekitar 80 dari 135 cabang (misalnya Makassar tercatat di Kota Ambon). Pakai setelah tim REI memperbaikinya.
+
+- Tautan dibuat otomatis bila nama dan nomor telepon cocok, atau salah satunya cocok tanpa ada yang bertentangan.
+- Enam pasangan yang nama atau teleponnya berbeda antara CRM dan REI sudah ditetapkan di kode (`PASANGAN_AWAL`), misalnya BINJAI ← "Medan - Binjai". KUNINGAN-MALL-AMBASSADOR adalah cabang ganda di CRM dan tidak ditautkan.
+- Admin pusat memperbaiki atau mengisi tautan di Pengaturan → *Data cabang dari API-REI*. Pilihan admin tidak diubah lagi oleh sinkron.
+- Bila REI mengirim data kurang dari `pagination.total`, sinkron dibatalkan dan data cabang tidak diubah.
 
 **API mesin antrian (untuk tim lain, kunci `ANTRIAN_API_KEY`)**
 

@@ -159,6 +159,147 @@ function MeteraiCard() {
   );
 }
 
+interface ReiInfo {
+  enabled: boolean;
+  url: string;
+  everyHours: number;
+  lastSync: { at: string | null; ok: boolean; error: string | null; branches: number; changes: { linked: string[]; updated: string[] } | null };
+  branches: { id: string; kode: string; nama: string; rei_branch_id: number | null; rei_manual: boolean; rei_synced_at: string | null; rei_title: string | null }[];
+  rei: { id: number; branch_number: number | null; title: string }[];
+}
+
+/** Admin pusat: which REI record (store list on the website) gives each branch its name, address, phone and hours. */
+function ReiCard({ toast }: { toast: (m: string) => void }) {
+  const [d, setD] = useState<ReiInfo | null>(null);
+  const [semua, setSemua] = useState(false);
+  const [cari, setCari] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = () => api<ReiInfo>('/api/admin/rei-branches').then(setD, (e) => toast(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!d) return null;
+  const tertaut = new Map(d.branches.filter((b) => b.rei_branch_id != null).map((b) => [b.rei_branch_id!, b.kode]));
+  const belum = d.branches.filter((b) => b.rei_branch_id == null && !b.rei_manual);
+  const reiBebas = d.rei.filter((r) => !tertaut.has(r.id));
+  const k = cari.trim().toLowerCase();
+  const rows = d.branches.filter(
+    (b) => (semua || k || (b.rei_branch_id == null && !b.rei_manual)) && (!k || `${b.kode} ${b.nama} ${b.rei_title ?? ''}`.toLowerCase().includes(k)),
+  );
+  const simpan = async (branchId: string, reiId: string) => {
+    setBusy(branchId);
+    try {
+      const r = await api<{ ok: boolean; error?: string }>(`/api/admin/rei-branches/${branchId}`, { method: 'PUT', body: { reiId: reiId === '' ? null : reiId } });
+      toast(r.ok ? 'Tautan REI disimpan, data cabang disinkronkan' : `Tautan disimpan, tetapi sinkron gagal: ${r.error}`);
+      await load();
+    } catch (e: any) {
+      toast(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <header>
+        Data cabang dari API-REI <small>nama, alamat, telepon, jam buka, peta · sinkron otomatis tiap {d.everyHours} jam</small>
+        <span className={`pill ${!d.enabled ? 'wait' : d.lastSync.at && !d.lastSync.ok ? 'bad' : 'ok'}`}>
+          {!d.enabled ? 'belum aktif' : d.lastSync.at && !d.lastSync.ok ? 'bermasalah' : 'aktif'}
+        </span>
+      </header>
+      <div className="body">
+        {!d.enabled ? (
+          <p className="muted" style={{ margin: 0 }}>
+            Isi <code>REI_API_KEY</code> di server. Tanpa itu nama, alamat, dan telepon cabang mengikuti CRM.
+          </p>
+        ) : (
+          <>
+            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+              {d.lastSync.at
+                ? d.lastSync.ok
+                  ? `Sinkron terakhir ${new Date(d.lastSync.at).toLocaleString('id-ID')}: ${d.lastSync.branches} cabang REI. `
+                  : `Sinkron terakhir gagal (${new Date(d.lastSync.at).toLocaleString('id-ID')}): ${d.lastSync.error}. Data tidak diubah. `
+                : 'Belum pernah sinkron sejak server jalan. '}
+              <b>{tertaut.size}</b> dari {d.branches.length} cabang
+              tertaut ke REI, <b>{belum.length}</b> belum, {reiBebas.length} cabang REI belum dipakai. Cabang yang tertaut memakai nama, alamat, telepon,
+              jam buka, dan peta dari REI; sinkron CRM tidak mengubahnya lagi (kota tetap dari CRM). Tautan otomatis dibuat bila nama dan nomor telepon cocok. Pilihan di
+              sini tidak diubah lagi oleh sinkron; pilih “Tidak ada di REI” untuk cabang yang memang tidak ada di website.
+            </p>
+            <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <input className="in" style={{ maxWidth: 260 }} placeholder="Cari kode atau nama cabang" value={cari} onChange={(e) => setCari(e.target.value)} />
+              <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+                <input type="checkbox" checked={semua} onChange={(e) => setSemua(e.target.checked)} /> Tampilkan semua cabang
+              </label>
+              <button
+                className="btn ghost"
+                disabled={busy === 'sync'}
+                onClick={async () => {
+                  setBusy('sync');
+                  try {
+                    const r = await api<{ ok: boolean; error?: string }>('/api/admin/rei-branches/sync', { method: 'POST' });
+                    toast(r.ok ? 'Data cabang disinkronkan dari REI' : `Sinkron gagal: ${r.error}`);
+                    await load();
+                  } catch (e: any) {
+                    toast(e.message);
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                Sinkronkan sekarang
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+      {d.enabled && (
+        <table className="items">
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td className="muted">{k ? 'Tidak ada cabang yang cocok.' : 'Semua cabang sudah tertaut atau ditandai tidak ada di REI.'}</td>
+              </tr>
+            )}
+            {rows.map((b) => (
+              <tr key={b.id}>
+                <td data-label="Cabang">
+                  <b>{b.kode}</b>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {b.nama}
+                  </div>
+                </td>
+                <td data-label="Cabang REI" style={{ minWidth: 280 }}>
+                  <select
+                    className="in"
+                    disabled={busy === b.id}
+                    value={b.rei_branch_id != null ? String(b.rei_branch_id) : b.rei_manual ? '' : 'pilih'}
+                    onChange={(e) => e.target.value !== 'pilih' && simpan(b.id, e.target.value)}
+                  >
+                    {b.rei_branch_id == null && !b.rei_manual && <option value="pilih">— pilih cabang REI —</option>}
+                    <option value="">Tidak ada di REI</option>
+                    {b.rei_branch_id != null && !d.rei.some((r) => r.id === b.rei_branch_id) && (
+                      <option value={String(b.rei_branch_id)}>#{b.rei_branch_id} (tidak ada lagi di REI)</option>
+                    )}
+                    {d.rei.map((r) => (
+                      <option key={r.id} value={r.id} disabled={tertaut.has(r.id) && r.id !== b.rei_branch_id}>
+                        {r.branch_number != null ? `${r.branch_number}. ` : ''}
+                        {r.title}
+                        {tertaut.has(r.id) && r.id !== b.rei_branch_id ? ` (${tertaut.get(r.id)})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td data-label="Asal" className="muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                  {b.rei_manual ? 'dipilih admin' : b.rei_branch_id != null ? 'otomatis' : ''}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export default function Pengaturan() {
   const nav = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
@@ -708,7 +849,7 @@ export default function Pengaturan() {
                     ? `Sinkron terakhir ${new Date(crm.lastSync.at).toLocaleString('id-ID')}: ${crm.lastSync.outlets} outlet, ${crm.lastSync.cs} CS. `
                     : `Sinkron terakhir gagal (${new Date(crm.lastSync.at).toLocaleString('id-ID')}): ${crm.lastSync.error}. Data tidak diubah. `
                   : 'Belum pernah sinkron sejak server jalan. '}
-                Setiap outlet CRM menjadi satu cabang: nama, alamat, telepon, dan kota cabang mengikuti CRM (kode cabang tetap). Outlet baru ditautkan
+                Setiap outlet CRM menjadi satu cabang: nama, alamat, telepon, dan kota cabang mengikuti CRM (kode cabang tetap), kecuali cabang yang sudah tertaut ke API-REI. Outlet baru ditautkan
                 otomatis ke cabang yang namanya cocok, selain itu dibuat sebagai cabang baru dengan Counter 1. CS outlet menjadi petugas cabangnya — CS
                 baru belum punya PIN, atur di daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap.
                 {me.staff.role === 'superadmin' && ' Bila tautan otomatis keliru, pilih outlet yang benar lalu “Ganti tautan”.'}
@@ -732,6 +873,8 @@ export default function Pengaturan() {
             </div>
           </div>
         )}
+
+        {me.staff.role === 'superadmin' && <ReiCard toast={showToast} />}
 
         <div className="card" style={{ marginTop: 16 }}>
           <header>Petugas cabang</header>

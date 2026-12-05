@@ -2,7 +2,8 @@
 //   GET /outlets            → cabang: tiap outlet = satu cabang. Outlet baru ditautkan ke cabang yang
 //                             sudah ada bila namanya jelas cocok (crmmatch.ts), selain itu dibuat cabang
 //                             baru (+ Counter 1). Nama (tanpa awalan "Outlet" / "REI"), alamat, telepon, kota
-//                             selalu mengikuti CRM. Yang bukan toko (Shopee, event, …) dilewati (lewatiOutlet).
+//                             mengikuti CRM. Untuk cabang yang tertaut ke API-REI (reisource.ts), nama, alamat, dan
+//                             telepon mengikuti REI; kota tetap dari CRM. Yang bukan toko (Shopee, event, …) dilewati (lewatiOutlet).
 //                             Outlet yang hilang dari CRM: cabangnya dibiarkan (riwayat transaksi).
 //   GET /customer-services  → CS beserta outlet-nya
 // CS mendapat cabang dari outlet-nya, sebagai petugas (role cs).
@@ -199,7 +200,7 @@ const branchKode = (o: CrmOutlet) =>
 
 /** Every CRM shop gets a branch: keep the link, else pair with an existing branch, else create one. */
 async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges['branches']) {
-  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id FROM branches')).rows;
+  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id, rei_branch_id FROM branches')).rows;
   const linked = new Set(rows.filter((b) => b.crm_outlet_id != null).map((b) => b.crm_outlet_id));
   const fresh = outlets.filter((o) => !linked.has(o.id) && !lewatiOutlet(o));
   if (fresh.length) {
@@ -220,7 +221,7 @@ async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges
       let kode = branchKode(o);
       if (rows.some((b) => b.kode === kode)) kode = `${kode.slice(0, 25)}-${o.id}`;
       const b = (
-        await c.query('INSERT INTO branches (kode, nama, alamat, crm_outlet_id) VALUES ($1,$2,$3,$4) RETURNING id, kode, nama, alamat, telepon, kota, crm_outlet_id', [
+        await c.query('INSERT INTO branches (kode, nama, alamat, crm_outlet_id) VALUES ($1,$2,$3,$4) RETURNING id, kode, nama, alamat, telepon, kota, crm_outlet_id, rei_branch_id', [
           kode,
           branchName(o),
           o.address?.trim() || '',
@@ -232,14 +233,19 @@ async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges
       ch.created.push(`${kode} (${o.name})`);
     }
   }
-  // Name, address, phone, city follow the CRM (the code stays: it is in nota numbers and links).
+  // Name, address, phone, city follow the CRM (the code stays: it is in nota numbers and links). For a branch
+  // linked to REI, the accurate source for name, address and phone, only the city.
   for (const o of outlets) {
     const b = rows.find((x) => x.crm_outlet_id === o.id);
     if (!b) continue;
+    if (b.rei_branch_id != null) {
+      await c.query('UPDATE branches SET kota = $2, crm_synced_at = now() WHERE id = $1', [b.id, o.city?.name ?? null]);
+      continue;
+    }
     const next = { nama: branchName(o), alamat: o.address?.trim() || b.alamat, telepon: o.phone?.trim() || null, kota: o.city?.name ?? null };
     if (next.nama !== b.nama || next.alamat !== b.alamat || next.telepon !== b.telepon || next.kota !== b.kota) {
       if (!ch.created.some((x) => x.startsWith(b.kode + ' '))) ch.updated.push(`${b.kode}: ${b.nama} → ${next.nama}`);
-      await c.query('UPDATE branches SET nama = $2, alamat = $3, telepon = $4, kota = $5, crm_synced_at = now() WHERE id = $1', [
+      await c.query('UPDATE branches SET nama = $2, alamat = $3, telepon = $4, kota = $5, crm_synced_at = now() WHERE id = $1 AND rei_branch_id IS NULL', [
         b.id,
         next.nama,
         next.alamat,
