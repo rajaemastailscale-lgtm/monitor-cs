@@ -27,6 +27,7 @@ test('outlet yang bukan toko dilewati', () => {
   for (const name of ['Shopee ', 'TikTok Shop', 'event', 'App REI', 'Admin Sistem']) assert.ok(lewatiOutlet({ id: 1, name }), name);
   for (const name of ['Outlet - Sumedang', 'Cikini', 'Eventide Mall']) assert.ok(!lewatiOutlet({ id: 1, name }), name);
   assert.ok(lewatiOutlet({ id: 110, name: 'Outlet Bangka Belitung - Pangkal Pinang' }));
+  assert.ok(lewatiOutlet({ id: 28, name: 'Mall Ambassador - Kuningan Jaksel' }), 'Ambassador ganda, CS-nya di outlet 33');
 });
 
 test('sinkron CRM: cabang, CS, dan yang keluar', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {

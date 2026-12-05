@@ -120,9 +120,9 @@ export function pasangkan(rei: ReiBranch[], branches: { id: string; nama: string
 
 /** Pairs the matcher cannot make (name or phone differs between CRM and REI), checked by hand on 2026-12-05:
  *  branch code → REI id. Applied once as an admin choice, only while the branch and the REI record are free.
- *  KUNINGAN-MALL-AMBASSADOR is a duplicate of AMBASSADOR-KUNINGAN in the CRM and stays unlinked. */
+ *  Mall Ambassador: outlet 33 (KUNINGAN-MALL-AMBASSADOR) has the CS; outlet 28 was a duplicate, deleted. */
 export const PASANGAN_AWAL: Record<string, number> = {
-  'AMBASSADOR-KUNINGAN': 173, // Jakarta Selatan - Mall Ambassador Kuningan
+  'KUNINGAN-MALL-AMBASSADOR': 173, // Jakarta Selatan - Mall Ambassador Kuningan
   'BOGOR-CILEUNGSI': 205, // Bogor - Cileungsi
   BINJAI: 275, // Medan - Binjai
   RANGKAS: 285, // Rangkas

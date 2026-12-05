@@ -45,8 +45,8 @@ function weighted(al: string[], bl: string[], w: (t: string) => number) {
 
 // CRM outlets that are not shops: online channels, the app, back-office accounts.
 const BUKAN_TOKO = /^(admin sistem|app rei|event|shopee|tik ?tok( shop)?|tokopedia|lazada)$/i;
-// Listed twice in the CRM: 110 is the same shop as 103 (Pangkal Pinang), and the staff are under 103.
-const GANDA = new Set([110]);
+// Listed twice in the CRM, staff under the other one: 110 = 103 (Pangkal Pinang), 28 = 33 (Mall Ambassador Kuningan).
+const GANDA = new Set([110, 28]);
 /** Never linked or turned into a branch by the sync. An admin can still link one by hand. */
 export const lewatiOutlet = (o: { id: number; name: string }) => GANDA.has(o.id) || BUKAN_TOKO.test(o.name.trim().replace(/\s+/g, ' '));
 

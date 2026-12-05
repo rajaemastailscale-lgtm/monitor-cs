@@ -1210,7 +1210,7 @@ Setelah cabang tertaut ke REI (`branches.rei_branch_id`), sinkron CRM tidak lagi
   sekitar 80 dari 135 cabang (misalnya Makassar tercatat di Kota Ambon). Pakai setelah tim REI memperbaikinya.
 
 - Tautan dibuat otomatis bila nama dan nomor telepon cocok, atau salah satunya cocok tanpa ada yang bertentangan.
-- Enam pasangan yang nama atau teleponnya berbeda antara CRM dan REI sudah ditetapkan di kode (`PASANGAN_AWAL`), misalnya BINJAI ← "Medan - Binjai". KUNINGAN-MALL-AMBASSADOR adalah cabang ganda di CRM dan tidak ditautkan.
+- Enam pasangan yang nama atau teleponnya berbeda antara CRM dan REI sudah ditetapkan di kode (`PASANGAN_AWAL`), misalnya BINJAI ← "Medan - Binjai". Mall Ambassador tercatat dua kali di CRM IONBIT: outlet 33 (KUNINGAN-MALL-AMBASSADOR, tempat CS-nya) dipakai, outlet 28 dilewati sinkron (`GANDA` di `crmmatch.ts`).
 - Admin pusat memperbaiki atau mengisi tautan di Pengaturan → *Data cabang dari API-REI*. Pilihan admin tidak diubah lagi oleh sinkron.
 - Bila REI mengirim data kurang dari `pagination.total`, sinkron dibatalkan dan data cabang tidak diubah.
 
