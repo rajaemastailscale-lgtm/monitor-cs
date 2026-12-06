@@ -3,6 +3,7 @@ import type { ScaleReading, ScaleSource } from '@rajaemas/shared';
 import { one, q } from './db.ts';
 import { forDisplay, loadTx } from './txview.ts';
 import { fileUrl } from './storage.ts';
+import { onPanggilan, panggilanCounter } from './antrian.ts';
 
 /** Device XRF readings not yet attached to an item, for this counter (or un-stamped). */
 export async function unassignedXrf(counterId: string) {
@@ -130,6 +131,9 @@ export function broadcast(counterId: string, msg: unknown, only?: Kind) {
   for (const c of room(counterId).clients) if (!only || c.kind === only) send(c.ws, data);
 }
 
+// A ticket called to this counter by the queue machine (or scanned by CS): shown on the CS console.
+onPanggilan((counterId, call) => broadcast(counterId, { type: 'antrian_call', call }, 'staff'));
+
 export async function publishTx(counterId: string) {
   const c = await one('SELECT active_tx_id FROM counters WHERE id = $1', [counterId]);
   const tx = c?.active_tx_id ? await loadTx(c.active_tx_id) : null;
@@ -165,6 +169,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, xrfRunMsg(r));
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
+    send(ws, { type: 'antrian_call', call: await panggilanCounter(counterId) });
     startXrfWatch();
   }
   await publishTx(counterId); // transaction first, camera frames after

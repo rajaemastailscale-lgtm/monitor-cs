@@ -1,10 +1,10 @@
 # API Status Layanan untuk Mesin Antrian — Raja Emas Indonesia
 
-Panduan untuk tim yang membuat mesin antrian. Sistem counter Raja Emas memberi tahu mesin antrian saat sebuah counter selesai melayani pelanggan, supaya mesin bisa memanggil nomor berikutnya.
+Panduan untuk tim yang membuat mesin antrian. Sistem counter Raja Emas memberi tahu mesin antrian saat sebuah counter selesai melayani pelanggan, supaya mesin bisa memanggil nomor berikutnya. Sebaliknya, mesin antrian memberi tahu sistem counter nomor yang dipanggil ke sebuah loket, supaya nomor itu tampil di konsol CS loket tersebut ([bagian 6](#6-memberi-tahu-counter-nomor-yang-dipanggil)).
 
 | | |
 |---|---|
-| **Versi** | 1.1 |
+| **Versi** | 1.2 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/antrian/v1` |
 | **Format** | JSON UTF-8, waktu ISO 8601 UTC (akhiran `Z`; WIB = UTC+7) |
 | **Sumber cabang, counter, dan CS** | Monitoring CS. Antrian tidak menyimpan daftar sendiri (lihat [bagian 5.2](#52-get-counters)). |
@@ -19,6 +19,8 @@ CS menekan "Tutup & pelanggan berikutnya"
         │
         ▼
 Sistem counter ── POST service.finished ──▶ Mesin antrian ──▶ panggil nomor berikutnya ke counter itu
+                                                   │
+Konsol CS counter itu ◀── tampil "A012" ── POST /calls (bagian 6)
 ```
 
 | Event | Kapan dikirim | Yang dilakukan mesin antrian |
@@ -29,7 +31,7 @@ Sistem counter ── POST service.finished ──▶ Mesin antrian ──▶ pa
 Yang perlu diketahui:
 
 - **Selesai berarti counter kosong, bukan pembayaran lunas.** Event tetap dikirim bila pelanggan tidak jadi bertransaksi.
-- **Nomor antrian diatur mesin antrian.** Sistem counter tidak tahu nomor tiket. Cocokkan lewat counter: tiket yang sedang dipanggil di counter itu sudah selesai.
+- **Nomor antrian diatur mesin antrian.** Sistem counter hanya tahu nomor tiket bila mesin antrian mengirimnya lewat `POST /calls` (atau CS memindai tiket). Saat itu `service.ticket` berisi nomornya. Tanpa itu, cocokkan lewat counter: tiket yang sedang dipanggil di counter itu sudah selesai.
 - **CS bisa langsung membuka pelanggan berikutnya tanpa menutup yang lama.** Sistem counter lalu mengirim `service.finished` untuk layanan lama dengan `call_next: false`, disusul `service.started` untuk yang baru. Tutup tiket lama, tetapi **jangan memanggil siapa pun**, karena counter sudah terisi.
 - **`service.started` dengan `service.id` berbeda berarti layanan sebelumnya di counter itu sudah selesai.** `service.finished` yang gagal terkirim dilewati bila sudah ada event lebih baru, jadi jangan hanya mengandalkan `service.finished` untuk menutup tiket.
 - **Pelanggan yang tidak datang** saat dipanggil tidak menghasilkan event, karena CS belum membuka transaksi. Mesin antrian perlu tombol panggil ulang atau lewati sendiri.
@@ -123,6 +125,7 @@ X-Event-Id: 1024
 | `service.id`, `service.no` | ID dan nomor transaksi |
 | `service.type` | `jual` (pelanggan menjual emas), `beli` (pelanggan membeli emas), `cek` (cek emas) |
 | `service.started_at`, `service.finished_at` | Mulai dan selesai. `finished_at` bernilai `null` di `service.started`. |
+| `service.ticket` | Nomor tiket yang sedang dilayani, dari `POST /calls` atau pindaian CS. `null` bila tidak ada panggilan sebelum transaksi dibuka. |
 | `service.result` | `completed` = selesai. `cancelled` = tidak jadi. `awaiting_payment` = counter ditutup, pembayaran menyusul. `null` di `service.started`. |
 
 Ketiga nilai `result` sama-sama berarti layanan selesai. Keputusan memanggil hanya dari `call_next`, apa pun hasilnya. Field baru bisa ditambahkan sewaktu-waktu, jadi abaikan field yang tidak dikenal.
@@ -264,7 +267,65 @@ Daftar cabang, counter, dan CS yang bertugas, beserta keadaannya saat ini. Pakai
 
 ---
 
-## 6. Mencoba sambungan
+## 6. Memberi tahu counter: nomor yang dipanggil
+
+Saat mesin antrian memanggil nomor ke sebuah loket, kirim `POST /calls`. Nomor itu langsung tampil mencolok di konsol CS loket tersebut, dengan bunyi pendek, sampai CS membuka transaksi. Transaksi yang dibuka lalu membawa nomor itu di `service.ticket` pada `service.started` dan `service.finished`.
+
+```bash
+curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/calls \
+  -H "Authorization: Bearer $RAJAEMAS_ANTRIAN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"branch":"OUTLET-LEMBANG-BANDUNG","counter":2,"ticket":"A012","service":"Jual emas"}'
+```
+
+| Field | Wajib | Isi |
+|---|---|---|
+| `ticket` | ya | Nomor tiket, 1–32 huruf, angka, `-`, `_`, `/`, atau `.`. Huruf kecil dijadikan kapital. |
+| `counter_id` | salah satu | `id` counter dari `GET /counters`. Cara paling pasti. |
+| `branch` + `counter` | salah satu | Kode cabang dan nomor loket. `2` cocok dengan counter bernama "Counter 2" atau "Loket 2", bukan "Counter 12". Nama lengkap counter juga boleh. |
+| `crm_outlet_id` + `counter` | salah satu | Sama, tetapi cabang dari ID outlet CRM |
+| `service` | tidak | Nama layanan yang tampil di konsol, maksimal 60 karakter |
+| `called_at` | tidak | Waktu panggilan (ISO 8601), paling lama satu jam lalu. Kosong = sekarang. |
+
+Jawaban:
+
+```json
+{
+  "call": {
+    "id": "5b0c3a5e-6f43-4a51-9d0b-6d2a8f2f6a10",
+    "ticket": "A012",
+    "service": "Jual emas",
+    "source": "api",
+    "status": "called",
+    "recalls": 0,
+    "called_at": "2026-12-06T03:15:02.000Z",
+    "transaction_id": null
+  },
+  "counter": { "id": "042d2f6c-2ba3-4e3c-9395-4fb39a75411d", "name": "Counter 2", "status": "available" },
+  "branch": { "id": "…", "crm_outlet_id": 33, "code": "OUTLET-LEMBANG-BANDUNG", "name": "RAJA EMAS - LEMBANG" }
+}
+```
+
+Aturannya:
+
+- **Panggil ulang** nomor yang sama ke loket yang sama: kirim lagi. Panggilan yang sama diperbarui (`recalls` naik), dan konsol berbunyi lagi.
+- **Nomor lain ke loket yang sama** menggantikan panggilan yang masih menunggu (`superseded`).
+- **Lewati / batalkan**: `DELETE /calls/{id}`. Hanya panggilan yang masih menunggu; yang sudah dilayani dijawab `409 call_closed`.
+- Panggilan yang menunggu lebih dari **15 menit** tidak tampil lagi.
+- CS juga bisa menekan **Abaikan** di konsol, atau memindai barcode tiket bila mesin antrian belum tersambung. Pindaian dicatat dengan `source: "scan"`.
+
+| `status` | Arti |
+|---|---|
+| `called` | Menunggu CS membuka transaksi |
+| `served` | Transaksi dibuka; `transaction_id` terisi |
+| `superseded` | Diganti nomor lain di loket yang sama |
+| `cancelled` | Dibatalkan mesin antrian atau diabaikan CS |
+
+**Barcode tiket.** Bila tiket dicetak dengan barcode, isinya cukup nomor tiket (`A012`). Isi berupa URL dengan `?ticket=A012` atau JSON `{"ticket":"A012"}` juga terbaca. Pemindai USB biasa (mode keyboard) dipakai di kolom *Pindai / ketik no. tiket* di konsol CS.
+
+---
+
+## 7. Mencoba sambungan
 
 `POST /test` mengirim event contoh dengan `test: true` untuk satu counter. Event ini dikirim ke webhook (bila sudah diatur) dan muncul di `GET /events`. Tidak ada transaksi yang dibuat.
 
@@ -291,10 +352,11 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 - [ ] Satu transaksi sungguhan di toko: CS menutup counter, nomor berikutnya terpanggil ke loket yang benar
 - [ ] CS membuka pelanggan baru tanpa menutup yang lama: tiket lama tertutup, dan tidak ada nomor yang terpanggil
 - [ ] Tombol panggil pertama, panggil ulang, lewati, dan jeda berfungsi
+- [ ] Nomor yang dipanggil ke loket 2 tampil di konsol CS Counter 2 (`POST /calls`), dan `service.started` berikutnya membawa `service.ticket`
 
 ---
 
-## 7. Kode kesalahan
+## 8. Kode kesalahan
 
 ```json
 { "error": { "code": "unauthorized", "message": "Kunci API salah atau tidak dikirim" } }
@@ -304,15 +366,17 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 |---|---|---|
 | 400 | `bad_request` | Parameter salah |
 | 401 | `unauthorized` | Kunci salah atau tidak dikirim |
-| 404 | `branch_not_found`, `counter_not_found` | Kode cabang atau `counter_id` tidak ada |
+| 404 | `branch_not_found`, `counter_not_found`, `call_not_found` | Kode cabang, counter, atau panggilan tidak ada |
+| 409 | `call_closed` | Panggilan sudah dilayani, diganti, atau dibatalkan |
 | 500 | `server_error` | Gangguan server. Coba lagi beberapa detik kemudian. |
 | 503 | `not_configured` | Kunci API belum dipasang di server Raja Emas |
 
 ---
 
-## 8. Riwayat versi
+## 9. Riwayat versi
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.2 | 2026-12-06 | `POST /calls` dan `DELETE /calls/{id}`: nomor yang dipanggil tampil di konsol CS; `service.ticket` |
 | 1.1 | 2026-12-04 | `call_next`; `service.finished` juga dikirim saat CS membuka pelanggan baru tanpa menutup yang lama; `branch.crm_outlet_id`; CS yang bertugas di `staff` |
 | 1.0 | 2026-12-03 | Rilis pertama |

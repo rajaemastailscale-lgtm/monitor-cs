@@ -39,7 +39,7 @@ import {
   type IdJenis,
   phaseStarted,
 } from '@rajaemas/shared';
-import { api, fmtTime, getToken, setToken, useCounterLive, type UnassignedXrf } from '../../api';
+import { api, fmtTime, getToken, setToken, useCounterLive, type AntrianCall, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, CheckSlider, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
@@ -177,6 +177,7 @@ export default function Console() {
           <h1>{pageTitle(tx)}</h1>
         </div>
         {tx && tx.status !== 'batal' && <StepBar step={tx.step} jenis={tx.jenis} />}
+        {counterId && <AntrianBar call={live.antrianCall} counterId={counterId} counterName={counter?.nama ?? ''} txId={tx?.id ?? null} run={run} />}
         <div className="infobar">
           {tx?.jenis !== 'cek' && <HargaBar me={me} onSaved={() => api<Me>('/api/me').then(setMe)} run={run} />}
           <button className="btn sm" onClick={() => setPairOpen(true)}>
@@ -310,6 +311,119 @@ function PairTabletDialog({
       </div>
     </div>
   );
+}
+
+/** Older than this, a call is no longer shown (same as the server). */
+const PANGGILAN_BERLAKU_MS = 15 * 60_000;
+
+/**
+ * The queue machine called a ticket to this counter ("A012 ke Counter 2"), or CS scanned the ticket's barcode.
+ * The waiting call stands out until CS starts the transaction, which takes the ticket along (service.started).
+ * The scan field is the fallback when the queue machine is not connected: a USB scanner types the code and Enter.
+ */
+function AntrianBar({ call, counterId, counterName, txId, run }: { call: AntrianCall | null; counterId: string; counterName: string; txId: string | null; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const [now, setNow] = useState(Date.now());
+  const [kode, setKode] = useState('');
+  const [kirim, setKirim] = useState(false);
+  const bunyi = useRef<string | null>(null);
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 20_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const menunggu = call?.status === 'dipanggil' && now - new Date(call.calledAt).getTime() < PANGGILAN_BERLAKU_MS ? call : null;
+  const dilayani = call?.status === 'dilayani' && call.txId === txId ? call : null;
+  // A new (or repeated) call chimes once, so CS notices it while looking at the customer.
+  useEffect(() => {
+    const k = menunggu && `${menunggu.id}:${menunggu.recalls}`;
+    if (!k || bunyi.current === k) return;
+    const pertama = bunyi.current === null;
+    bunyi.current = k;
+    if (!pertama || Date.now() - new Date(menunggu.calledAt).getTime() < 10_000) dentang();
+  }, [menunggu?.id, menunggu?.recalls]);
+
+  async function pindai() {
+    const t = kode.trim();
+    if (!t || kirim) return;
+    setKirim(true);
+    await run(async () => {
+      await api(`/api/counters/${counterId}/antrian`, { body: { ticket: t } });
+      setKode('');
+    });
+    setKirim(false);
+  }
+
+  const menit = menunggu ? Math.floor((now - new Date(menunggu.calledAt).getTime()) / 60_000) : 0;
+  return (
+    <div className={`antrian-bar${menunggu ? ' dipanggil' : ''}`} role={menunggu ? 'alert' : undefined}>
+      {menunggu ? (
+        <div className="antrian-call">
+          <span className="ms" aria-hidden>
+            campaign
+          </span>
+          <div>
+            <div className="eyebrow">Antrian dipanggil ke {counterName}</div>
+            <div className="antrian-no">{menunggu.ticket}</div>
+            <div className="antrian-meta">
+              {fmtTime(menunggu.calledAt).slice(0, 5)} · {menit < 1 ? 'baru saja' : `${menit} menit lalu`}
+              {menunggu.recalls > 0 && ` · dipanggil ulang ${menunggu.recalls}×`}
+              {menunggu.service && ` · ${menunggu.service}`}
+              {menunggu.source === 'scan' && ' · dari pindai tiket'}
+            </div>
+          </div>
+          <span className="muted antrian-hint">{txId ? 'Tutup transaksi ini dulu; nomor tercatat saat transaksi berikutnya dimulai.' : 'Nomor ini tercatat otomatis saat Anda memulai transaksi.'}</span>
+          <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/antrian/${menunggu.id}/abaikan`, { body: {} }), 'Panggilan diabaikan')}>
+            Abaikan
+          </button>
+        </div>
+      ) : (
+        <span className="muted">
+          {dilayani ? (
+            <span className="pill ok" title={`Dipanggil ${fmtTime(dilayani.calledAt)}`}>
+              Melayani antrian {dilayani.ticket}
+            </span>
+          ) : (
+            'Belum ada panggilan antrian ke counter ini.'
+          )}
+        </span>
+      )}
+      <form
+        className="antrian-scan"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void pindai();
+        }}
+      >
+        <span className="ms" aria-hidden>
+          barcode_scanner
+        </span>
+        <input value={kode} onChange={(e) => setKode(e.target.value)} placeholder="Pindai / ketik no. tiket" aria-label="Nomor tiket antrian" maxLength={200} autoComplete="off" />
+        <button className="btn sm" disabled={!kode.trim() || kirim}>
+          Panggil
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/** Two short tones; silent when the browser has not allowed sound yet. */
+function dentang() {
+  try {
+    const ctx = new AudioContext();
+    [0, 0.22].forEach((t, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = i ? 660 : 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.2);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + t);
+      o.stop(ctx.currentTime + t + 0.22);
+    });
+    window.setTimeout(() => void ctx.close(), 800);
+  } catch {
+    /* no sound */
+  }
 }
 
 function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn: () => Promise<unknown>, ok?: string) => void }) {

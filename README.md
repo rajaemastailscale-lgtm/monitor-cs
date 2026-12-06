@@ -20,7 +20,7 @@ timbangan digital (kamera, atau kabel data **RS232** mis. Fujitsu FSR-B1200), ti
 | Fitur | Ringkas | Bagian |
 |---|---|---|
 | E-meterai | Surat Keterangan Kepemilikan dibubuhi e-meterai lewat ezMeterai setelah pelanggan tanda tangan | [5.9a](#59a-e-meterai-surat-kepemilikan-ezmeterai) |
-| Mesin antrian | Status layanan per counter dikirim ke mesin antrian saat CS menutup counter | [12](#12-referensi-api) · [panduan](docs/ANTRIAN-API.md) |
+| Mesin antrian | Status layanan per counter dikirim ke mesin antrian saat CS menutup counter; nomor yang dipanggil ke loket tampil di konsol CS (API atau pindai barcode tiket) | [12](#12-referensi-api) · [panduan](docs/ANTRIAN-API.md) |
 | Cek Emas | Pemeriksaan berat & kadar seperti Jual tanpa harga; hasil dikirim ke WhatsApp | [6b](#6b-alur-cek-emas) |
 | WhatsApp Dial by ACS | Menggantikan api.co.id untuk WhatsApp (KTP, Dukcapil, cek rekening tetap api.co.id) | [5.11](#511-template-whatsapp) |
 | Beli Emas | Jenis emas, gramasi, harga (daftar Google Sheet atau diketik untuk brand lain), nomor seri unik, surat pembelian, serah terima | [6a](#6a-alur-beli-emas) |
@@ -1232,6 +1232,12 @@ mesin antrian: **[docs/ANTRIAN-API.md](docs/ANTRIAN-API.md)** · kode: `apps/ser
 | GET | `/api/antrian/v1/counters` | Counter dan keadaannya (`available` / `serving`); `?branch=KODE` |
 | GET | `/api/antrian/v1/events` | Event setelah `after`, beserta status kirim webhook; `branch`, `limit` |
 | POST | `/api/antrian/v1/test` | Event contoh (`test: true`) untuk satu `counter_id` |
+| POST | `/api/antrian/v1/calls` | Mesin antrian memanggil `ticket` ke counter (`counter_id`, atau `branch`/`crm_outlet_id` + `counter`): tampil di konsol CS |
+| DELETE | `/api/antrian/v1/calls/:id` | Batalkan panggilan yang masih menunggu |
+
+Nomor yang dipanggil tampil di konsol CS counter itu (strip **Antrian dipanggil**, dengan bunyi) sampai CS membuka transaksi,
+lalu ikut di `service.ticket`. Bila mesin antrian belum tersambung, CS memindai barcode tiket (pemindai USB mode keyboard)
+atau mengetik nomornya di kolom *Pindai / ketik no. tiket* (`POST /api/counters/:cid/antrian`).
 
 ## 13. Protokol WebSocket
 

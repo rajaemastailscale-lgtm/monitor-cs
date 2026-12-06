@@ -37,6 +37,7 @@ const layanan = (t: any, selesai: Date | null) => ({
   started_at: iso(t.created_at),
   finished_at: iso(selesai),
   result: selesai ? hasil(t.status) : null,
+  ticket: t.ticket ?? null,
 });
 
 const cabangOut = (c: any) => ({ id: c.branch_id, crm_outlet_id: c.crm_outlet_id, code: c.branch_kode, name: c.branch_nama });
@@ -66,7 +67,9 @@ const COUNTER = `SELECT c.id, c.nama, c.branch_id, c.active_tx_id, b.kode AS bra
 export async function catatLayanan(event: EventLayanan, txId: string, { diganti = false } = {}) {
   if (!antrianEnabled()) return;
   try {
-    const t = await one('SELECT t.id, t.no, t.jenis, t.status, t.demo, t.created_at, t.counter_id, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm FROM transactions t JOIN staff s ON s.id = t.staff_id WHERE t.id = $1', [txId]);
+    const t = await one(`SELECT t.id, t.no, t.jenis, t.status, t.demo, t.created_at, t.counter_id, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm,
+              (SELECT p.ticket FROM antrian_panggilan p WHERE p.tx_id = t.id ORDER BY p.called_at DESC LIMIT 1) AS ticket
+         FROM transactions t JOIN staff s ON s.id = t.staff_id WHERE t.id = $1`, [txId]);
     if (!t || t.demo) return;
     const c = await one(`${COUNTER} WHERE c.id = $1`, [t.counter_id]);
     if (!c) return;
@@ -161,6 +164,83 @@ export function startAntrian() {
   setInterval(bersih, 6 * 3600_000).unref();
 }
 
+// ---------- Calls: the queue machine calls a ticket to a counter ----------
+// "A012 ke Counter 2" shows on the console of Counter 2 until CS starts the transaction (the call is then served
+// and its ticket goes with service.started/finished), another ticket is called there, or 15 minutes pass.
+
+const CALL_COLS = 'p.id, p.counter_id, p.ticket, p.service, p.source, p.status, p.tx_id, p.panggil_ke, p.called_at';
+const callOut = (p: any) =>
+  p && { id: p.id, ticket: p.ticket, service: p.service, source: p.source, status: p.status, txId: p.tx_id, recalls: p.panggil_ke - 1, calledAt: iso(p.called_at) };
+
+/** What the console shows: a call still waiting, or the one whose customer is being served now. */
+export async function panggilanCounter(counterId: string) {
+  const p = await one(
+    `SELECT ${CALL_COLS} FROM antrian_panggilan p JOIN counters c ON c.id = p.counter_id
+      WHERE p.counter_id = $1 AND ((p.status = 'dipanggil' AND p.called_at > now() - $2::interval) OR (p.tx_id IS NOT NULL AND p.tx_id = c.active_tx_id))
+      ORDER BY p.called_at DESC LIMIT 1`,
+    [counterId, BERLAKU],
+  );
+  return callOut(p);
+}
+
+let siar: ((counterId: string, call: ReturnType<typeof callOut>) => void) | null = null;
+/** Set by realtime.ts (no import cycle): sends the call to the counter's console. */
+export const onPanggilan = (fn: typeof siar) => void (siar = fn);
+const umumkan = async (counterId: string) => siar?.(counterId, await panggilanCounter(counterId));
+
+/** Ticket text from a typed code or a scanned barcode (plain code, or a URL/JSON carrying it). */
+export function rapikanTiket(raw: unknown): string | null {
+  let s = String(raw ?? '').trim();
+  const dari = /(?:[?&]|["']?)(?:ticket|tiket|no|number)["']?\s*[=:]\s*["']?([A-Za-z0-9\-_/.]{1,32})/i.exec(s);
+  if (dari) s = dari[1];
+  s = s.toUpperCase();
+  return /^[A-Z0-9][A-Z0-9\-_/.]{0,31}$/.test(s) ? s : null;
+}
+
+/** A call to a counter. The same ticket called again only moves called_at; an older waiting call is superseded. */
+export async function panggil(counterId: string, ticket: string, { source, service = null, at = null }: { source: 'api' | 'scan'; service?: string | null; at?: Date | null }) {
+  const c = await one('SELECT id, branch_id FROM counters WHERE id = $1', [counterId]);
+  if (!c) throw new Error('counter tidak ada');
+  const ulang = await one(
+    `UPDATE antrian_panggilan p SET called_at = COALESCE($3, now()), panggil_ke = panggil_ke + 1, service = COALESCE($4, service)
+      WHERE counter_id = $1 AND ticket = $2 AND status = 'dipanggil' AND called_at > now() - $5::interval RETURNING ${CALL_COLS}`,
+    [counterId, ticket, at, service, BERLAKU],
+  );
+  const p =
+    ulang ??
+    (await one(
+      `WITH lama AS (UPDATE antrian_panggilan SET status = 'diganti' WHERE counter_id = $1 AND status = 'dipanggil')
+       INSERT INTO antrian_panggilan AS p (branch_id, counter_id, ticket, service, source, called_at) VALUES ($2,$1,$3,$4,$5,COALESCE($6, now())) RETURNING ${CALL_COLS}`,
+      [counterId, c.branch_id, ticket, service, source, at],
+    ));
+  await umumkan(counterId);
+  return callOut(p);
+}
+
+/** Cancelled by the queue machine or dismissed by CS. Only a call still waiting. */
+export async function batalPanggil(id: string, counterId?: string) {
+  const p = await one(
+    `UPDATE antrian_panggilan p SET status = 'batal' WHERE id = $1 AND status = 'dipanggil' AND ($2::uuid IS NULL OR counter_id = $2) RETURNING ${CALL_COLS}`,
+    [id, counterId ?? null],
+  );
+  if (p) await umumkan(p.counter_id);
+  return callOut(p);
+}
+
+/** A transaction started at the counter: it serves the waiting call, if any. Before service.started, which carries the ticket. */
+export async function layaniPanggilan(counterId: string, txId: string) {
+  try {
+    await q(
+      `UPDATE antrian_panggilan SET status = 'dilayani', tx_id = $2
+        WHERE id = (SELECT id FROM antrian_panggilan WHERE counter_id = $1 AND status = 'dipanggil' AND called_at > now() - $3::interval ORDER BY called_at DESC LIMIT 1)`,
+      [counterId, txId, BERLAKU],
+    );
+    await umumkan(counterId);
+  } catch (e: any) {
+    console.warn('[antrian]', e.message);
+  }
+}
+
 // ---------- Pull ----------
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -193,7 +273,8 @@ export async function antrianRoutes(app: FastifyInstance) {
 
   app.get('/counters', async (req) => {
     const rows = await q(
-      `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm FROM (${COUNTER}) c
+      `SELECT c.*, t.id AS tx_id, t.no, t.jenis, t.status, t.created_at, s.id AS cs_id, s.nama AS cs_nama, s.crm_cs_id AS cs_crm,
+              (SELECT p.ticket FROM antrian_panggilan p WHERE p.tx_id = t.id ORDER BY p.called_at DESC LIMIT 1) AS ticket FROM (${COUNTER}) c
          LEFT JOIN transactions t ON t.id = c.active_tx_id AND NOT t.demo
          LEFT JOIN staff s ON s.id = t.staff_id
         WHERE ($1::uuid IS NULL OR c.branch_id = $1) ORDER BY c.branch_kode, ${urutCounter('c.nama')}`,
@@ -235,6 +316,57 @@ export async function antrianRoutes(app: FastifyInstance) {
     };
   });
 
+  // The queue machine calls a ticket to a counter: it shows on that counter's CS console.
+  app.post('/calls', async (req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ticket = rapikanTiket(b.ticket);
+    if (!ticket) throw new ApiError(400, 'bad_request', 'ticket wajib: 1–32 huruf/angka, contoh "A012"');
+    const counterId = await counterDari(b);
+    let at: Date | null = null;
+    if (b.called_at != null) {
+      at = new Date(String(b.called_at));
+      if (isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 3600_000) throw new ApiError(400, 'bad_request', 'called_at harus waktu ISO 8601 dalam satu jam terakhir');
+    }
+    const service = b.service == null || b.service === '' ? null : String(b.service).slice(0, 60);
+    const call = await panggil(counterId, ticket, { source: 'api', service, at });
+    const c = await one(`${COUNTER} WHERE c.id = $1`, [counterId]);
+    return { call: callApi(call), counter: { id: c.id, name: c.nama, status: c.active_tx_id ? 'serving' : 'available' }, branch: cabangOut(c) };
+  });
+
+  app.delete('/calls/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const p = UUID.test(id) ? await one('SELECT status FROM antrian_panggilan WHERE id = $1', [id]) : null;
+    if (!p) throw new ApiError(404, 'call_not_found', 'Panggilan tidak ada');
+    if (p.status !== 'dipanggil') throw new ApiError(409, 'call_closed', `Panggilan sudah ${STATUS_CALL[p.status] ?? p.status}`);
+    return { call: callApi(await batalPanggil(id)) };
+  });
+
+  /** counter_id, or branch (code) / crm_outlet_id with counter: a number (2 = "Counter 2" or "Loket 2") or the exact name. */
+  async function counterDari(b: Record<string, unknown>): Promise<string> {
+    if (b.counter_id != null) {
+      const id = String(b.counter_id);
+      const c = UUID.test(id) ? await one('SELECT id FROM counters WHERE id = $1', [id]) : null;
+      if (!c) throw new ApiError(404, 'counter_not_found', 'counter_id tidak ada; ambil dari GET /counters');
+      return c.id;
+    }
+    const br =
+      b.branch != null && b.branch !== ''
+        ? await one('SELECT id, kode FROM branches WHERE lower(kode) = lower($1)', [String(b.branch)])
+        : b.crm_outlet_id != null && /^\d{1,10}$/.test(String(b.crm_outlet_id))
+          ? await one('SELECT id, kode FROM branches WHERE crm_outlet_id = $1', [Number(b.crm_outlet_id)])
+          : undefined;
+    if (br === undefined) throw new ApiError(400, 'bad_request', 'Kirim counter_id, atau branch (kode cabang) / crm_outlet_id bersama counter');
+    if (!br) throw new ApiError(404, 'branch_not_found', `Cabang "${b.branch ?? b.crm_outlet_id}" tidak ada`);
+    const n = String(b.counter ?? '').trim();
+    if (!n) throw new ApiError(400, 'bad_request', 'counter wajib: nomor (2) atau nama counter ("Counter 2")');
+    const rows = await q(
+      `SELECT id FROM counters WHERE branch_id = $1 AND (lower(nama) = lower($2) OR ($2 ~ '^\\d{1,3}$' AND nama ~* ('^\\s*(counter|loket)?\\s*0*' || ltrim($2, '0') || '\\s*$')))`,
+      [br.id, n],
+    );
+    if (rows.length !== 1) throw new ApiError(404, 'counter_not_found', rows.length ? `Nama counter "${n}" ganda di cabang ${br.kode}; pakai counter_id` : `Counter "${n}" tidak ada di cabang ${br.kode}; lihat GET /counters?branch=${br.kode}`);
+    return rows[0].id;
+  }
+
   // For the queue team: a sample event for one counter, through the webhook and in /events.
   app.post('/test', async (req) => {
     const b = (req.body ?? {}) as { counter_id?: unknown; event?: unknown };
@@ -244,7 +376,7 @@ export async function antrianRoutes(app: FastifyInstance) {
     const c = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) ? await one(`${COUNTER} WHERE c.id = $1`, [id]) : null;
     if (!c) throw new ApiError(404, 'counter_not_found', 'counter_id tidak ada; ambil dari GET /counters');
     const now = new Date();
-    const contoh = { id: '00000000-0000-0000-0000-000000000000', no: 'UJI', jenis: 'jual', status: 'lunas', created_at: new Date(now.getTime() - 600_000) };
+    const contoh = { id: '00000000-0000-0000-0000-000000000000', no: 'UJI', ticket: 'A001', jenis: 'jual', status: 'lunas', created_at: new Date(now.getTime() - 600_000) };
     const payload = isi(event, c, petugasOut(c), layanan(contoh, event === 'service.finished' ? now : null), now, { test: true });
     const row = await one(`INSERT INTO antrian_event (branch_id, counter_id, payload, status) VALUES ($1,$2,$3,'uji') RETURNING id`, [c.branch_id, c.id, JSON.stringify(payload)]);
     const r = env.antrianUrl ? await post(row.id, payload) : null;
@@ -256,4 +388,9 @@ export async function antrianRoutes(app: FastifyInstance) {
   });
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const STATUS_CALL: Record<string, string> = { dipanggil: 'called', dilayani: 'served', diganti: 'superseded', batal: 'cancelled' };
+/** A call as the queue machine sees it (English names, like the events). */
+const callApi = (p: any) =>
+  p && { id: p.id, ticket: p.ticket, service: p.service, source: p.source, status: STATUS_CALL[p.status] ?? p.status, recalls: p.recalls, called_at: p.calledAt, transaction_id: p.txId };
 const STATUS_KIRIM: Record<string, string> = { antre: 'pending', terkirim: 'delivered', gagal: 'failed', dilewati: 'superseded', tarik: 'pull_only', uji: 'test' };

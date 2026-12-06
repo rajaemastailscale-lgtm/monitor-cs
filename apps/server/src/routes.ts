@@ -73,7 +73,7 @@ import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
-import { catatLayanan } from './antrian.ts';
+import { batalPanggil, catatLayanan, layaniPanggilan, panggil, rapikanTiket } from './antrian.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { reiEnabled, reiStatus, syncRei } from './reisource.ts';
@@ -910,6 +910,26 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // Queue ticket scanned (barcode scanner types it + Enter) or typed by CS: same as a call from the queue machine.
+  app.post('/api/counters/:cid/antrian', async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const ticket = rapikanTiket((req.body as { ticket?: unknown } | null)?.ticket);
+    if (!ticket) throw bad('Kode tiket tidak terbaca — pindai ulang atau ketik nomornya, contoh A012');
+    const call = await panggil(cid, ticket, { source: 'scan' });
+    await audit(null, s.nama, 'antrian.scan', { counter: cid, ticket });
+    return { call };
+  });
+
+  app.post('/api/counters/:cid/antrian/:id/abaikan', async (req) => {
+    const s = staffOf(req);
+    const { cid, id } = req.params as { cid: string; id: string };
+    await counterForStaff(s, cid);
+    if (!/^[0-9a-f-]{36}$/i.test(id) || !(await batalPanggil(id, cid))) throw bad('Panggilan sudah tidak menunggu');
+    return { ok: true };
+  });
+
   // Customer lookup by NIK (filled by KTP OCR or typed) — verified customers skip verification.
   app.get('/api/customers/:nik', async (req) => {
     staffOf(req);
@@ -1041,6 +1061,7 @@ export async function routes(app: FastifyInstance) {
     await publishTx(cid);
     // The previous customer's transaction was done but never closed: the queue machine still has that ticket open.
     if (lama?.id) await catatLayanan('service.finished', lama.id, { diganti: true });
+    if (!demo) await layaniPanggilan(cid, t.id);
     await catatLayanan('service.started', t.id);
     return { id: t.id };
   });

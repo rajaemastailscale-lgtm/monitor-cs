@@ -587,6 +587,24 @@ label.f { margin: var(--s3) 0 var(--s1); }
 .chips { gap: var(--s2); }
 .pill { white-space: nowrap; }
 
+/* Console: queue call (antrian) — quiet strip, loud when a ticket is called to this counter */
+.antrian-bar {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3);
+  background: var(--md-surface-low); border-radius: 16px; box-shadow: var(--md-elev-1);
+  padding: var(--s2) var(--s4); margin-bottom: var(--s3); font-size: 13px;
+}
+.antrian-bar.dipanggil { background: var(--gold-soft); outline: 2px solid var(--gold); padding: var(--s3) var(--s4); animation: rise .25s ease-out; }
+.antrian-call { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; flex: 1 1 420px; }
+.antrian-call > .ms { font-size: 32px; color: var(--md-primary); animation: pulse 1.6s ease-in-out 4; }
+.antrian-call .eyebrow { color: var(--md-primary); }
+.antrian-no { font-size: 34px; font-weight: 800; line-height: 1.1; color: var(--md-primary); letter-spacing: .02em; }
+.antrian-meta { font-size: 12px; color: var(--md-on-surface-variant); }
+.antrian-hint { flex: 1 1 200px; font-size: 12px; }
+.antrian-scan { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.antrian-scan > .ms { color: var(--md-on-surface-variant); }
+.antrian-scan input { width: 190px; padding: 6px 10px; }
+@media (max-width: 640px) { .antrian-scan, .antrian-scan input { width: 100%; flex: 1; } }
+
 /* Console: price + customer-tablet link in one tidy strip */
 .infobar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3);
