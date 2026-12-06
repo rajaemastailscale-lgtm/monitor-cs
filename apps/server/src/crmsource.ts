@@ -9,6 +9,8 @@
 // CS mendapat cabang dari outlet-nya, sebagai petugas (role cs).
 // CS yang tidak ada lagi di CRM, atau pindah ke outlet yang tidak ditautkan, dinonaktifkan
 // (tidak bisa login); riwayat transaksinya tetap utuh. PIN tetap diatur admin di aplikasi ini.
+// Pengaman: sinkron yang akan menonaktifkan lebih dari BATAS_NONAKTIF CS aktif sekaligus dibatalkan seluruhnya
+// (biasanya CRM_API_URL menunjuk ke CRM yang salah, mis. dev). Admin pusat bisa memaksanya dari Pengaturan.
 // Bukan crm.ts: itu API keluar untuk tim CRM; modul ini menarik data DARI CRM.
 import type { PoolClient } from 'pg';
 import { one, pool, q, audit } from './db.ts';
@@ -21,6 +23,21 @@ const CRM_API_KEY = (process.env.CRM_API_KEY ?? '').trim();
 export const crmSourceEnabled = () => !!(CRM_API_URL && CRM_API_KEY);
 
 const SYNC_EVERY_MS = 30 * 60_000;
+
+/** At most this many active CRM CS may be deactivated by one sync: 10 or 10%, whichever is larger. */
+export const batasNonaktif = (active: number) => Math.max(10, Math.ceil(active * 0.1));
+
+export class SyncHeld extends Error {
+  constructor(
+    readonly deactivate: number,
+    readonly active: number,
+  ) {
+    super(
+      `sinkron dibatalkan: ${deactivate} dari ${active} CS aktif akan dinonaktifkan (batas ${batasNonaktif(active)}). ` +
+        `Periksa CRM_API_URL / CRM_API_KEY; bila memang benar, admin pusat dapat memaksa sinkron`,
+    );
+  }
+}
 
 interface CrmOutlet {
   id: number;
@@ -37,13 +54,23 @@ interface CrmCs {
   outlet: { id: number; name: string } | null;
 }
 
-let status: { at: string | null; ok: boolean; error: string | null; outlets: number; cs: number; changes: SyncChanges | null } = {
+let status: {
+  at: string | null;
+  ok: boolean;
+  error: string | null;
+  outlets: number;
+  cs: number;
+  changes: SyncChanges | null;
+  /** Set when the last sync was held back by the mass-deactivation guard. */
+  held: { deactivate: number; active: number } | null;
+} = {
   at: null,
   ok: false,
   error: null,
   outlets: 0,
   cs: 0,
   changes: null,
+  held: null,
 };
 let running: Promise<SyncResult> | null = null;
 
@@ -93,9 +120,9 @@ interface SyncChanges {
   updated: string[];
   deactivated: string[];
 }
-type SyncResult = { ok: true; outlets: number; cs: number; changes: SyncChanges } | { ok: false; error: string };
+type SyncResult = { ok: true; outlets: number; cs: number; changes: SyncChanges } | { ok: false; error: string; held?: { deactivate: number; active: number } };
 
-async function doSync(actor: string): Promise<SyncResult> {
+async function doSync(actor: string, force: boolean): Promise<SyncResult> {
   try {
     const [outlets, css] = await Promise.all([all<CrmOutlet>('/outlets', 200), all<CrmCs>('/customer-services', 200)]);
     const changes: SyncChanges = { branches: { linked: [], created: [], updated: [] }, added: [], updated: [], deactivated: [] };
@@ -157,6 +184,11 @@ async function doSync(actor: string): Promise<SyncResult> {
         changes.added.push(nama);
       }
       await c.query('UPDATE staff SET crm_synced_at = now() WHERE crm_cs_id = ANY($1::int[])', [kept]);
+      // Counted before this sync's own reactivations, so a flip-flop between two CRMs is caught both ways.
+      const active = staff.filter((x) => x.crm_cs_id != null && x.active).length;
+      const keep = new Set(kept);
+      const drop = staff.filter((x) => x.crm_cs_id != null && x.active && !keep.has(x.crm_cs_id)).length;
+      if (drop > batasNonaktif(active) && !force) throw new SyncHeld(drop, active);
       const gone = await c.query(
         `UPDATE staff SET active = false WHERE crm_cs_id IS NOT NULL AND active AND NOT (crm_cs_id = ANY($1::int[])) RETURNING nama`,
         [kept],
@@ -169,10 +201,10 @@ async function doSync(actor: string): Promise<SyncResult> {
     } finally {
       c.release();
     }
-    status = { at: new Date().toISOString(), ok: true, error: null, outlets: outlets.length, cs: css.length, changes };
+    status = { at: new Date().toISOString(), ok: true, error: null, outlets: outlets.length, cs: css.length, changes, held: null };
     const br = changes.branches;
     if (br.linked.length || br.created.length || br.updated.length || changes.added.length || changes.updated.length || changes.deactivated.length) {
-      await audit(null, actor, 'crm.sync', changes);
+      await audit(null, actor, force ? 'crm.sync_paksa' : 'crm.sync', changes);
       console.log(
         `[crm] cabang: tertaut ${br.linked.length}, baru ${br.created.length}, diubah ${br.updated.length} · ` +
           `CS: +${changes.added.length} diubah ${changes.updated.length} nonaktif ${changes.deactivated.length}`,
@@ -181,9 +213,14 @@ async function doSync(actor: string): Promise<SyncResult> {
     return { ok: true, outlets: outlets.length, cs: css.length, changes };
   } catch (e) {
     const error = (e as Error).message;
-    if (error !== status.error) console.warn(`[crm] sinkron dari ${CRM_API_URL} gagal: ${error}`);
-    status = { ...status, at: new Date().toISOString(), ok: false, error };
-    return { ok: false, error };
+    const held = e instanceof SyncHeld ? { deactivate: e.deactivate, active: e.active } : null;
+    if (error !== status.error) {
+      console.warn(`[crm] sinkron dari ${CRM_API_URL} gagal: ${error}`);
+      // Recorded once per new cause, so the audit log shows when the CRM started answering differently.
+      if (held) await audit(null, actor, 'crm.sync_ditahan', { url: CRM_API_URL, ...held }).catch(() => {});
+    }
+    status = { ...status, at: new Date().toISOString(), ok: false, error, held };
+    return held ? { ok: false, error, held } : { ok: false, error };
   }
 }
 
@@ -256,10 +293,14 @@ async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges
   }
 }
 
-/** One sync at a time; a second caller waits for the running one. */
-export function syncCrmStaff(actor = 'sistem'): Promise<SyncResult> {
-  if (!crmSourceEnabled()) return Promise.resolve({ ok: false, error: 'CRM_API_URL / CRM_API_KEY belum diisi' });
-  running ??= doSync(actor).finally(() => (running = null));
+/** One sync at a time; a second caller waits for the running one. A forced sync (admin pusat, past the
+ *  mass-deactivation guard) waits for the running one, then runs itself. */
+export async function syncCrmStaff(actor = 'sistem', opts: { force?: boolean } = {}): Promise<SyncResult> {
+  if (!crmSourceEnabled()) return { ok: false, error: 'CRM_API_URL / CRM_API_KEY belum diisi' };
+  if (opts.force) {
+    while (running) await running.catch(() => {});
+  }
+  running ??= doSync(actor, !!opts.force).finally(() => (running = null));
   return running;
 }
 

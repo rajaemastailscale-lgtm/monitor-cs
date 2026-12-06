@@ -39,6 +39,7 @@ interface CrmStaff {
       updated: string[];
       deactivated: string[];
     } | null;
+    held: { deactivate: number; active: number } | null;
   };
   everyMinutes: number;
 }
@@ -843,6 +844,29 @@ export default function Pengaturan() {
                   Sinkronkan sekarang
                 </button>
               </div>
+              {crm.lastSync.held && (
+                <div className="error" style={{ fontSize: 13, margin: '10px 0' }}>
+                  <b>Sinkron ditahan.</b> CRM di {crm.url} akan menonaktifkan {crm.lastSync.held.deactivate} dari {crm.lastSync.held.active} CS aktif sekaligus. Ini
+                  biasanya berarti CRM_API_URL / CRM_API_KEY menunjuk ke CRM yang salah (mis. CRM dev). Data petugas tidak diubah dan CS tetap bisa login.
+                  {me.staff.role === 'superadmin' && (
+                    <>
+                      {' '}Bila CRM memang benar dan CS tersebut sudah tidak bekerja, paksa sinkron:{' '}
+                      <button
+                        className="btn danger"
+                        onClick={() => {
+                          if (!confirm(`Nonaktifkan ${crm.lastSync.held!.deactivate} CS sesuai data CRM ${crm.url}? Mereka tidak bisa login sampai muncul lagi di CRM.`)) return;
+                          run(async () => {
+                            const r = await api<{ ok: boolean; error?: string }>('/api/admin/crm-staff/sync', { method: 'POST', body: { force: true } });
+                            if (!r.ok) throw new Error(`Sinkron gagal: ${r.error}`);
+                          }, 'Sinkron paksa selesai');
+                        }}
+                      >
+                        Paksa sinkron
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
               <p className="muted" style={{ fontSize: 13 }}>
                 {crm.lastSync.at
                   ? crm.lastSync.ok
@@ -851,7 +875,7 @@ export default function Pengaturan() {
                   : 'Belum pernah sinkron sejak server jalan. '}
                 Setiap outlet CRM menjadi satu cabang: nama, alamat, telepon, dan kota cabang mengikuti CRM (kode cabang tetap), kecuali cabang yang sudah tertaut ke API-REI. Outlet baru ditautkan
                 otomatis ke cabang yang namanya cocok, selain itu dibuat sebagai cabang baru dengan Counter 1. CS outlet menjadi petugas cabangnya — CS
-                baru belum punya PIN, atur di daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap.
+                baru belum punya PIN, atur di daftar petugas di bawah. CS yang dihapus/pindah outlet di CRM dinonaktifkan; riwayat transaksinya tetap. Sinkron yang akan menonaktifkan lebih dari 10% CS sekaligus ditahan.
                 {me.staff.role === 'superadmin' && ' Bila tautan otomatis keliru, pilih outlet yang benar lalu “Ganti tautan”.'}
               </p>
               {crm.lastSync.changes &&

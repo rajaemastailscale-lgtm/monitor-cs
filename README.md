@@ -1200,6 +1200,12 @@ Kebalikan dari API di atas: server ini menarik cabang dan CS dari `CRM_API_URL` 
 
 `apps/server/.env` di komputer pengembang bisa menunjuk ke database produksi. Jangan mencoba sumber baru dengan `.env` itu.
 
+**Pengaman penonaktifan massal.** Sinkron dibatalkan seluruhnya, termasuk perubahan cabang, bila akan menonaktifkan lebih dari 10 CS
+atau 10% CS aktif sekaligus (mana yang lebih besar), atau bila CRM mengembalikan 0 CS. Pengaman ini dibuat setelah 5 Desember 2026:
+`CRM_API_URL` produksi menunjuk ke CRM IONBIT dev yang hanya berisi 4 akun tes, sehingga 1.352 CS tidak bisa login. Sinkron yang
+ditahan tercatat di audit log (`crm.sync_ditahan`) dan tampil di kartu *Cabang & CS dari CRM*. Bila penonaktifan itu memang benar,
+admin pusat menekan **Paksa sinkron** di kartu itu (audit `crm.sync_paksa`).
+
 **Data cabang: API-REI**
 
 CRM menentukan cabang mana yang ada, ID CRM-nya, kota, dan CS-nya. Nama, alamat, telepon, jam buka, dan tautan peta cabang diambil

@@ -664,7 +664,13 @@ export async function routes(app: FastifyInstance) {
     return syncCrmStaff(s.nama);
   });
 
-  app.post('/api/admin/crm-staff/sync', async (req) => syncCrmStaff(adminOf(req).nama));
+  // force: past the mass-deactivation guard (crmsource.ts), admin pusat only.
+  app.post('/api/admin/crm-staff/sync', async (req) => {
+    const s = adminOf(req);
+    const force = (req.body as any)?.force === true;
+    if (force && s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    return syncCrmStaff(s.nama, { force });
+  });
 
   // ---------- Admin: API keys for the CRM team (docs/CRM-API.md) ----------
   // Admin pusat only: a key can read NIK and phone numbers of every branch.

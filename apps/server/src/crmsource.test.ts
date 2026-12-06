@@ -65,13 +65,14 @@ test('sinkron CRM: cabang, CS, dan yang keluar', { skip: TEST_DATABASE_URL ? fal
   const lama = await one(`INSERT INTO branches (kode, nama) VALUES ($1, 'Cabang Lama') RETURNING id`, [`CR-${x}`]);
   const budi = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role, email) VALUES ($1,'BUDI',$2,'pin','cs',$3) RETURNING id`, [lama.id, `b-${x}`, `budi${x}@a.id`]);
 
-  const r1 = await syncCrmStaff('uji');
+  // Forced: CRM CS left in the test database by earlier runs are all deactivated here.
+  const r1 = await syncCrmStaff('uji', { force: true });
   assert.ok(r1.ok, JSON.stringify(r1));
   const cabang = await one('SELECT * FROM branches WHERE crm_outlet_id = $1', [n]);
   assert.equal(cabang.nama, `RAJA EMAS - ZETA${x.toUpperCase()}`);
   assert.equal(cabang.kode, `ZETA${x.toUpperCase()}`);
   assert.equal(await one('SELECT 1 FROM branches WHERE crm_outlet_id = $1', [n + 1]), null, 'Shopee tidak menjadi cabang');
-  const isi = () => q('SELECT * FROM staff WHERE crm_cs_id BETWEEN $1 AND $2 ORDER BY crm_cs_id', [n, n + 9]);
+  const isi = () => q('SELECT * FROM staff WHERE crm_cs_id BETWEEN $1 AND $2 ORDER BY crm_cs_id', [n, n + 99]);
   let s = await isi();
   assert.deepEqual(s.map((p) => p.crm_cs_id - n), [1, 2, 3]);
   assert.ok(s.every((p) => p.active && p.branch_id === cabang.id && p.crm_synced_at));
@@ -92,7 +93,33 @@ test('sinkron CRM: cabang, CS, dan yang keluar', { skip: TEST_DATABASE_URL ? fal
   assert.deepEqual(s.map((p) => [p.nama, p.active]), [['ANI BARU', true], ['ANI', false], ['BUDI', true]]);
 
   // An empty answer is a CRM fault, not everyone leaving.
+  const dua = css;
   css = [];
   assert.equal((await syncCrmStaff('uji')).ok, false);
   assert.equal((await isi()).filter((p) => p.active).length, 2);
+
+  // A CRM that suddenly lacks most CS (e.g. CRM_API_URL pointing at the dev CRM): held, nobody deactivated.
+  css = [...dua, ...Array.from({ length: 25 }, (_, i) => orang(10 + i, `Cs ${i}`, `cs${i}${x}@a.id`, n))];
+  assert.ok((await syncCrmStaff('uji')).ok);
+  assert.equal((await isi()).filter((p) => p.active).length, 27);
+  css = [dua[1]];
+  const r4 = await syncCrmStaff('uji');
+  assert.equal(r4.ok, false);
+  assert.deepEqual(!r4.ok && r4.held, { deactivate: 26, active: 27 });
+  assert.equal((await isi()).filter((p) => p.active).length, 27, 'tidak ada yang dinonaktifkan');
+  const { crmStaffStatus } = await import('./crmsource.ts');
+  assert.deepEqual((await crmStaffStatus(cabang.id)).lastSync.held, { deactivate: 26, active: 27 });
+  assert.ok(await one(`SELECT 1 FROM audit_log WHERE action = 'crm.sync_ditahan' AND (data->>'deactivate')::int = 26 AND at > now() - interval '1 minute'`));
+
+  // Admin pusat forces it.
+  const r5 = await syncCrmStaff('uji', { force: true });
+  assert.ok(r5.ok, JSON.stringify(r5));
+  assert.equal(r5.changes.deactivated.length, 26);
+  assert.deepEqual((await isi()).filter((p) => p.active).map((p) => p.nama), ['BUDI']);
+  assert.equal((await crmStaffStatus(cabang.id)).lastSync.held, null);
+});
+
+test('batas penonaktifan: 10 CS atau 10%', async () => {
+  const { batasNonaktif } = await import('./crmsource.ts');
+  assert.deepEqual([batasNonaktif(4), batasNonaktif(100), batasNonaktif(1356)], [10, 10, 136]);
 });

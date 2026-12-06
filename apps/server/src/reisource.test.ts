@@ -150,7 +150,7 @@ test('sinkron CRM tidak menimpa cabang yang tertaut ke REI', { skip: TEST_DATABA
     n,
   ]);
   const b = await one(`INSERT INTO branches (kode, nama, alamat, crm_outlet_id) VALUES ($1,'LAMA','Lama',$2) RETURNING id`, [`RB-${n}`, n + 1]);
-  const r = await syncCrmStaff('uji');
+  const r = await syncCrmStaff('uji', { force: true }); // leftovers of other tests are deactivated
   assert.ok(r.ok, JSON.stringify(r));
   const ra = await one('SELECT * FROM branches WHERE id = $1', [a.id]);
   assert.deepEqual([ra.nama, ra.alamat, ra.telepon, ra.kota], ['RAJA EMAS - DARI REI', 'Alamat REI', null, 'KOTA CRM'], 'kota tetap dari CRM');
