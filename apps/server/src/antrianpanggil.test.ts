@@ -14,16 +14,15 @@ process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
 for (const k of ['WA_DIAL_URL', 'WA_DIAL_PASSWORD', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY', 'ANTRIAN_WEBHOOK_URL']) process.env[k] = '';
 process.env.ANTRIAN_API_KEY = KUNCI;
 
-test('nomor tiket dari ketikan atau barcode', async () => {
+test('nomor antrian yang diketik dirapikan', async () => {
   const { rapikanTiket } = await import('./antrian.ts');
   for (const [dari, ke] of [
     [' a012 ', 'A012'],
     ['A-012', 'A-012'],
-    ['https://antrian.rajaemas.id/t?cabang=PST&ticket=b007', 'B007'],
-    ['{"branch":"PST","ticket":"C015"}', 'C015'],
-    ['tiket: d1', 'D1'],
+    ['a 012', 'A012'],
+    ['PST/A012', 'PST/A012'],
+    ['https://antrian.example/t?ticket=b007', null],
     ['', null],
-    ['A 012', null],
     ['<script>', null],
     ['X'.repeat(40), null],
   ] as const)
@@ -105,15 +104,15 @@ test('panggilan antrian ke counter: API, pindai, layani', { skip: TEST_DATABASE_
   assert.equal((await api('DELETE', `/calls/${r3.body.call.id}`)).status, 409);
   assert.equal((await api('DELETE', `/calls/${randomUUID()}`)).status, 404);
 
-  // ---- CS scans the ticket's barcode; dismisses it ----
+  // ---- CS types the number (queue machine not connected); dismisses it ----
   const token = (await app.inject({ method: 'POST', url: '/api/login', payload: { username: `cs-${suffix}`, pin: PIN } })).json().token;
   const cs = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload });
   assert.equal((await cs(`/api/counters/${c2}/antrian`, { ticket: '???' })).statusCode, 400);
-  const scan = (await cs(`/api/counters/${c2}/antrian`, { ticket: 'https://antrian.example/t?ticket=b007' })).json();
-  assert.deepEqual([scan.call.ticket, scan.call.source, scan.call.status], ['B007', 'scan', 'dipanggil']);
-  assert.equal((await cs(`/api/counters/${c2}/antrian/${scan.call.id}/abaikan`, {})).statusCode, 200);
+  const ketik = (await cs(`/api/counters/${c2}/antrian`, { ticket: ' b 007 ' })).json();
+  assert.deepEqual([ketik.call.ticket, ketik.call.source, ketik.call.status], ['B007', 'manual', 'dipanggil']);
+  assert.equal((await cs(`/api/counters/${c2}/antrian/${ketik.call.id}/abaikan`, {})).statusCode, 200);
   assert.equal(await panggilanCounter(c2), null);
-  assert.equal((await cs(`/api/counters/${c2}/antrian/${scan.call.id}/abaikan`, {})).statusCode, 400);
+  assert.equal((await cs(`/api/counters/${c2}/antrian/${ketik.call.id}/abaikan`, {})).statusCode, 400);
   const lain = await one(`INSERT INTO branches (kode, nama) VALUES ($1, 'Cabang Lain') RETURNING id`, [`APX-${suffix}`]);
   const cLain = (await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'Counter 2', $2, $3) RETURNING id`, [lain.id, randomUUID(), randomUUID()])).id;
   assert.equal((await cs(`/api/counters/${cLain}/antrian`, { ticket: 'B008' })).statusCode, 404, 'counter cabang lain');

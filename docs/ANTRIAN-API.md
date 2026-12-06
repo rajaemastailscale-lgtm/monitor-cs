@@ -31,7 +31,7 @@ Konsol CS counter itu ◀── tampil "A012" ── POST /calls (bagian 6)
 Yang perlu diketahui:
 
 - **Selesai berarti counter kosong, bukan pembayaran lunas.** Event tetap dikirim bila pelanggan tidak jadi bertransaksi.
-- **Nomor antrian diatur mesin antrian.** Sistem counter hanya tahu nomor tiket bila mesin antrian mengirimnya lewat `POST /calls` (atau CS memindai tiket). Saat itu `service.ticket` berisi nomornya. Tanpa itu, cocokkan lewat counter: tiket yang sedang dipanggil di counter itu sudah selesai.
+- **Nomor antrian diatur mesin antrian.** Sistem counter hanya tahu nomor tiket bila mesin antrian mengirimnya lewat `POST /calls` (atau CS mengetiknya di konsol). Saat itu `service.ticket` berisi nomornya. Tanpa itu, cocokkan lewat counter: tiket yang sedang dipanggil di counter itu sudah selesai.
 - **CS bisa langsung membuka pelanggan berikutnya tanpa menutup yang lama.** Sistem counter lalu mengirim `service.finished` untuk layanan lama dengan `call_next: false`, disusul `service.started` untuk yang baru. Tutup tiket lama, tetapi **jangan memanggil siapa pun**, karena counter sudah terisi.
 - **`service.started` dengan `service.id` berbeda berarti layanan sebelumnya di counter itu sudah selesai.** `service.finished` yang gagal terkirim dilewati bila sudah ada event lebih baru, jadi jangan hanya mengandalkan `service.finished` untuk menutup tiket.
 - **Pelanggan yang tidak datang** saat dipanggil tidak menghasilkan event, karena CS belum membuka transaksi. Mesin antrian perlu tombol panggil ulang atau lewati sendiri.
@@ -125,7 +125,7 @@ X-Event-Id: 1024
 | `service.id`, `service.no` | ID dan nomor transaksi |
 | `service.type` | `jual` (pelanggan menjual emas), `beli` (pelanggan membeli emas), `cek` (cek emas) |
 | `service.started_at`, `service.finished_at` | Mulai dan selesai. `finished_at` bernilai `null` di `service.started`. |
-| `service.ticket` | Nomor tiket yang sedang dilayani, dari `POST /calls` atau pindaian CS. `null` bila tidak ada panggilan sebelum transaksi dibuka. |
+| `service.ticket` | Nomor tiket yang sedang dilayani, dari `POST /calls` atau diketik CS di konsol. `null` bila tidak ada panggilan sebelum transaksi dibuka. |
 | `service.result` | `completed` = selesai. `cancelled` = tidak jadi. `awaiting_payment` = counter ditutup, pembayaran menyusul. `null` di `service.started`. |
 
 Ketiga nilai `result` sama-sama berarti layanan selesai. Keputusan memanggil hanya dari `call_next`, apa pun hasilnya. Field baru bisa ditambahkan sewaktu-waktu, jadi abaikan field yang tidak dikenal.
@@ -280,7 +280,7 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/calls \
 
 | Field | Wajib | Isi |
 |---|---|---|
-| `ticket` | ya | Nomor tiket, 1–32 huruf, angka, `-`, `_`, `/`, atau `.`. Huruf kecil dijadikan kapital. |
+| `ticket` | ya | Nomor tiket, 1–32 huruf, angka, `-`, `_`, `/`, atau `.`. Huruf kecil dijadikan kapital dan spasi dibuang (`a 012` = `A012`). |
 | `counter_id` | salah satu | `id` counter dari `GET /counters`. Cara paling pasti. |
 | `branch` + `counter` | salah satu | Kode cabang dan nomor loket. `2` cocok dengan counter bernama "Counter 2" atau "Loket 2", bukan "Counter 12". Nama lengkap counter juga boleh. |
 | `crm_outlet_id` + `counter` | salah satu | Sama, tetapi cabang dari ID outlet CRM |
@@ -312,7 +312,7 @@ Aturannya:
 - **Nomor lain ke loket yang sama** menggantikan panggilan yang masih menunggu (`superseded`).
 - **Lewati / batalkan**: `DELETE /calls/{id}`. Hanya panggilan yang masih menunggu; yang sudah dilayani dijawab `409 call_closed`.
 - Panggilan yang menunggu lebih dari **15 menit** tidak tampil lagi.
-- CS juga bisa menekan **Abaikan** di konsol, atau memindai barcode tiket bila mesin antrian belum tersambung. Pindaian dicatat dengan `source: "scan"`.
+- CS juga bisa menekan **Abaikan** di konsol, atau mengetik sendiri nomor antrian pelanggan bila mesin antrian belum tersambung. Nomor yang diketik CS dicatat dengan `source: "manual"`.
 
 | `status` | Arti |
 |---|---|
@@ -320,8 +320,6 @@ Aturannya:
 | `served` | Transaksi dibuka; `transaction_id` terisi |
 | `superseded` | Diganti nomor lain di loket yang sama |
 | `cancelled` | Dibatalkan mesin antrian atau diabaikan CS |
-
-**Barcode tiket.** Bila tiket dicetak dengan barcode, isinya cukup nomor tiket (`A012`). Isi berupa URL dengan `?ticket=A012` atau JSON `{"ticket":"A012"}` juga terbaca. Pemindai USB biasa (mode keyboard) dipakai di kolom *Pindai / ketik no. tiket* di konsol CS.
 
 ---
 

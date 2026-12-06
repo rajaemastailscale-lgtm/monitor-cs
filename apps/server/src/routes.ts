@@ -910,15 +910,15 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Queue ticket scanned (barcode scanner types it + Enter) or typed by CS: same as a call from the queue machine.
+  // Queue number typed by CS (queue machine not connected): same as a call from the queue machine.
   app.post('/api/counters/:cid/antrian', async (req) => {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
     await counterForStaff(s, cid);
     const ticket = rapikanTiket((req.body as { ticket?: unknown } | null)?.ticket);
-    if (!ticket) throw bad('Kode tiket tidak terbaca — pindai ulang atau ketik nomornya, contoh A012');
-    const call = await panggil(cid, ticket, { source: 'scan' });
-    await audit(null, s.nama, 'antrian.scan', { counter: cid, ticket });
+    if (!ticket) throw bad('Nomor antrian tidak valid — huruf dan angka saja, contoh A012');
+    const call = await panggil(cid, ticket, { source: 'manual' });
+    await audit(null, s.nama, 'antrian.manual', { counter: cid, ticket });
     return { call };
   });
 

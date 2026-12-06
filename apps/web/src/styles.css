@@ -600,10 +600,10 @@ label.f { margin: var(--s3) 0 var(--s1); }
 .antrian-no { font-size: 34px; font-weight: 800; line-height: 1.1; color: var(--md-primary); letter-spacing: .02em; }
 .antrian-meta { font-size: 12px; color: var(--md-on-surface-variant); }
 .antrian-hint { flex: 1 1 200px; font-size: 12px; }
-.antrian-scan { display: flex; align-items: center; gap: var(--s2); margin: 0; }
-.antrian-scan > .ms { color: var(--md-on-surface-variant); }
-.antrian-scan input { width: 190px; padding: 6px 10px; }
-@media (max-width: 640px) { .antrian-scan, .antrian-scan input { width: 100%; flex: 1; } }
+.antrian-ketik { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.antrian-ketik input { width: 170px; padding: 6px 10px; text-transform: uppercase; }
+.antrian-ketik input::placeholder { text-transform: none; }
+@media (max-width: 640px) { .antrian-ketik, .antrian-ketik input { width: 100%; flex: 1; } }
 
 /* Console: price + customer-tablet link in one tidy strip */
 .infobar {

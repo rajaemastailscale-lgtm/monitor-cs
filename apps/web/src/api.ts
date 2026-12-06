@@ -55,12 +55,12 @@ export class FrameFeed {
   }
 }
 
-/** A queue ticket called to this counter (queue machine API or scanned by CS). */
+/** A queue ticket called to this counter (queue machine API, or typed by CS). */
 export interface AntrianCall {
   id: string;
   ticket: string;
   service: string | null;
-  source: 'api' | 'scan';
+  source: 'api' | 'manual';
   /** dipanggil = waiting for CS; dilayani = its customer is the transaction now open. */
   status: 'dipanggil' | 'dilayani' | 'diganti' | 'batal';
   txId: string | null;

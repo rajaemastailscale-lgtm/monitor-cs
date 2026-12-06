@@ -165,7 +165,7 @@ export function startAntrian() {
 }
 
 // ---------- Calls: the queue machine calls a ticket to a counter ----------
-// "A012 ke Counter 2" shows on the console of Counter 2 until CS starts the transaction (the call is then served
+// "A012 ke Counter 2" (from the queue machine, or typed by CS) shows on the console of Counter 2 until CS starts the transaction (the call is then served
 // and its ticket goes with service.started/finished), another ticket is called there, or 15 minutes pass.
 
 const CALL_COLS = 'p.id, p.counter_id, p.ticket, p.service, p.source, p.status, p.tx_id, p.panggil_ke, p.called_at';
@@ -188,17 +188,14 @@ let siar: ((counterId: string, call: ReturnType<typeof callOut>) => void) | null
 export const onPanggilan = (fn: typeof siar) => void (siar = fn);
 const umumkan = async (counterId: string) => siar?.(counterId, await panggilanCounter(counterId));
 
-/** Ticket text from a typed code or a scanned barcode (plain code, or a URL/JSON carrying it). */
+/** Ticket number as sent by the queue machine or typed by CS: "a 012" → "A012". */
 export function rapikanTiket(raw: unknown): string | null {
-  let s = String(raw ?? '').trim();
-  const dari = /(?:[?&]|["']?)(?:ticket|tiket|no|number)["']?\s*[=:]\s*["']?([A-Za-z0-9\-_/.]{1,32})/i.exec(s);
-  if (dari) s = dari[1];
-  s = s.toUpperCase();
+  const s = String(raw ?? '').replace(/\s+/g, '').toUpperCase();
   return /^[A-Z0-9][A-Z0-9\-_/.]{0,31}$/.test(s) ? s : null;
 }
 
 /** A call to a counter. The same ticket called again only moves called_at; an older waiting call is superseded. */
-export async function panggil(counterId: string, ticket: string, { source, service = null, at = null }: { source: 'api' | 'scan'; service?: string | null; at?: Date | null }) {
+export async function panggil(counterId: string, ticket: string, { source, service = null, at = null }: { source: 'api' | 'manual'; service?: string | null; at?: Date | null }) {
   const c = await one('SELECT id, branch_id FROM counters WHERE id = $1', [counterId]);
   if (!c) throw new Error('counter tidak ada');
   const ulang = await one(

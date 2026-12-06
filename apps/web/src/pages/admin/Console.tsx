@@ -317,9 +317,9 @@ function PairTabletDialog({
 const PANGGILAN_BERLAKU_MS = 15 * 60_000;
 
 /**
- * The queue machine called a ticket to this counter ("A012 ke Counter 2"), or CS scanned the ticket's barcode.
+ * The queue machine called a ticket to this counter ("A012 ke Counter 2"), or CS typed the number.
  * The waiting call stands out until CS starts the transaction, which takes the ticket along (service.started).
- * The scan field is the fallback when the queue machine is not connected: a USB scanner types the code and Enter.
+ * Typing the number is the fallback when the queue machine is not connected.
  */
 function AntrianBar({ call, counterId, counterName, txId, run }: { call: AntrianCall | null; counterId: string; counterName: string; txId: string | null; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
   const [now, setNow] = useState(Date.now());
@@ -341,7 +341,7 @@ function AntrianBar({ call, counterId, counterName, txId, run }: { call: Antrian
     if (!pertama || Date.now() - new Date(menunggu.calledAt).getTime() < 10_000) dentang();
   }, [menunggu?.id, menunggu?.recalls]);
 
-  async function pindai() {
+  async function ketik() {
     const t = kode.trim();
     if (!t || kirim) return;
     setKirim(true);
@@ -367,7 +367,7 @@ function AntrianBar({ call, counterId, counterName, txId, run }: { call: Antrian
               {fmtTime(menunggu.calledAt).slice(0, 5)} · {menit < 1 ? 'baru saja' : `${menit} menit lalu`}
               {menunggu.recalls > 0 && ` · dipanggil ulang ${menunggu.recalls}×`}
               {menunggu.service && ` · ${menunggu.service}`}
-              {menunggu.source === 'scan' && ' · dari pindai tiket'}
+              {menunggu.source === 'manual' && ' · diketik CS'}
             </div>
           </div>
           <span className="muted antrian-hint">{txId ? 'Tutup transaksi ini dulu; nomor tercatat saat transaksi berikutnya dimulai.' : 'Nomor ini tercatat otomatis saat Anda memulai transaksi.'}</span>
@@ -387,18 +387,15 @@ function AntrianBar({ call, counterId, counterName, txId, run }: { call: Antrian
         </span>
       )}
       <form
-        className="antrian-scan"
+        className="antrian-ketik"
         onSubmit={(e) => {
           e.preventDefault();
-          void pindai();
+          void ketik();
         }}
       >
-        <span className="ms" aria-hidden>
-          barcode_scanner
-        </span>
-        <input value={kode} onChange={(e) => setKode(e.target.value)} placeholder="Pindai / ketik no. tiket" aria-label="Nomor tiket antrian" maxLength={200} autoComplete="off" />
+        <input value={kode} onChange={(e) => setKode(e.target.value)} placeholder="No. antrian, mis. A012" aria-label="Nomor antrian yang dilayani" maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
         <button className="btn sm" disabled={!kode.trim() || kirim}>
-          Panggil
+          Catat
         </button>
       </form>
     </div>

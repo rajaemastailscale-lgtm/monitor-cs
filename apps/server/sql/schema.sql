@@ -566,14 +566,14 @@ ALTER TABLE branches ADD COLUMN IF NOT EXISTS catatan_buka text;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS maps_url text;
 
 -- v33: panggilan dari mesin antrian ("A012 ke Counter 2"), tampil di konsol CS counter itu (antrian.ts).
--- Masuk lewat POST /api/antrian/v1/calls atau CS memindai barcode tiket. Hanya nomor tiket, tanpa data pelanggan.
+-- Masuk lewat POST /api/antrian/v1/calls atau diketik CS di konsol. Hanya nomor tiket, tanpa data pelanggan.
 CREATE TABLE IF NOT EXISTS antrian_panggilan (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   branch_id uuid NOT NULL,
   counter_id uuid NOT NULL,
   ticket text NOT NULL,
   service text,
-  source text NOT NULL,                      -- api | scan
+  source text NOT NULL,                      -- api | manual (diketik CS)
   status text NOT NULL DEFAULT 'dipanggil',  -- dipanggil | dilayani (transaksi dimulai) | diganti (panggilan lain) | batal
   tx_id uuid,
   panggil_ke int NOT NULL DEFAULT 1,         -- dipanggil ulang
@@ -582,3 +582,4 @@ CREATE TABLE IF NOT EXISTS antrian_panggilan (
 );
 CREATE INDEX IF NOT EXISTS antrian_panggilan_counter_idx ON antrian_panggilan (counter_id, called_at DESC);
 CREATE INDEX IF NOT EXISTS antrian_panggilan_tx_idx ON antrian_panggilan (tx_id) WHERE tx_id IS NOT NULL;
+UPDATE antrian_panggilan SET source = 'manual' WHERE source = 'scan'; -- v33 awal menamainya scan
