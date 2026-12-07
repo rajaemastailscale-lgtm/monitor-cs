@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
 import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, teksPembatalan, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
@@ -23,6 +23,9 @@ interface Row {
   batal_alasan: string | null;
   batal_catatan: string | null;
   batal_oleh: string | null;
+  invalid_at: string | null;
+  invalid_alasan: string | null;
+  branch: string;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
   xrf: { no: number; nama: string; url: string }[];
@@ -30,27 +33,92 @@ interface Row {
 
 const OLEH: Record<string, string> = { pelanggan: 'Pelanggan', petugas: 'Petugas', head_store: 'Head Store' };
 
+const STATUS_FILTER: { key: string; label: string }[] = [
+  { key: '', label: 'Semua status' },
+  { key: 'aktif', label: STATUS_LABEL.aktif },
+  { key: 'menunggu_validasi', label: STATUS_LABEL.menunggu_validasi },
+  { key: 'menunggu_pembayaran', label: STATUS_LABEL.menunggu_pembayaran },
+  { key: 'lunas', label: STATUS_LABEL.lunas },
+  { key: 'dicek', label: STATUS_LABEL.dicek },
+  { key: 'batal', label: STATUS_LABEL.batal },
+  { key: 'tidak_berlaku', label: 'Tidak berlaku (diinvalidasi)' },
+];
+const SUB: Record<string, string> = {
+  finance: 'Transaksi semua cabang dalam cakupan akun finance ini',
+  headstore: 'Semua transaksi cabang ini',
+  checker: 'Semua transaksi cabang ini',
+};
+
 export default function Riwayat() {
   const nav = useNavigate();
   const [rows, setRows] = useState<Row[]>([]);
+  const [habis, setHabis] = useState(false);
+  const [memuat, setMemuat] = useState(false);
+  const [cari, setCari] = useState('');
+  const [status, setStatus] = useState('');
+  const [branch, setBranch] = useState('');
+  const [branches, setBranches] = useState<{ id: string; nama: string }[]>([]);
   const [me, setMe] = useState<{ staff: { role: string }; branch: { nama: string } } | null>(null);
+  const role = me?.staff.role;
+  const lintas = role === 'finance'; // several branches: show the branch column and filter
+  const counter = role === 'cs' || role === 'admin' || role === 'superadmin';
   useEffect(() => {
     if (!getToken()) {
-      nav('/admin/login');
+      nav('/admin/login?next=/admin/riwayat');
       return;
     }
-    load();
-    api('/api/me').then(setMe, () => {});
+    api<NonNullable<typeof me>>('/api/me').then((m) => {
+      setMe(m);
+      if (m.staff.role === 'finance') api<typeof branches>('/api/finance/branches').then(setBranches, () => {});
+    }, () => nav('/admin/login?next=/admin/riwayat'));
   }, []);
-  const load = () => api<Row[]>('/api/transactions').then(setRows);
-  const setReview = (id: string, status: GoogleReview) => api(`/api/tx/${id}/google-review`, { body: { status } }).then(load);
+  const urutan = useRef(0);
+  const load = async (lanjut = false) => {
+    const n = ++urutan.current;
+    setMemuat(true);
+    const sebelum = lanjut && rows.length ? rows[rows.length - 1].created_at : '';
+    try {
+      const r = await api<Row[]>(`/api/transactions?q=${encodeURIComponent(cari.trim())}&status=${status}&branch=${branch}&sebelum=${encodeURIComponent(sebelum)}`);
+      if (n !== urutan.current) return; // an older request answering late
+      setRows(lanjut ? [...rows, ...r] : r);
+      setHabis(r.length < 100);
+    } finally {
+      if (n === urutan.current) setMemuat(false);
+    }
+  };
+  useEffect(() => {
+    if (!getToken()) return;
+    const t = setTimeout(() => load(), cari ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [cari, status, branch]);
+  const setReview = (id: string, status: GoogleReview) => api(`/api/tx/${id}/google-review`, { body: { status } }).then(() => load());
   return (
     <>
-      <TopBar where={me ? <BranchSwitch role={me.staff.role} nama={me.branch.nama} /> : undefined} right={<AdminLinks role={me?.staff.role} />} />
+      <TopBar where={me ? <BranchSwitch role={me.staff.role} nama={lintas ? 'Finance' : me.branch.nama} /> : undefined} right={<AdminLinks role={role} />} />
       <div className="page">
         <div className="page-head">
           <h1>Riwayat transaksi</h1>
-          <p className="muted">Semua transaksi cabang ini, terbaru di atas. Buka nota untuk melihat detail & tanda tangan.</p>
+          <p className="muted">{SUB[role ?? ''] ?? 'Semua transaksi cabang ini'}, terbaru di atas. Buka nota untuk melihat detail & tanda tangan.</p>
+        </div>
+        <div className="row riwayat-filter">
+          <input className="in" placeholder="Cari no. transaksi atau nama pelanggan" value={cari} onChange={(e) => setCari(e.target.value)} />
+          <select className="in" value={status} onChange={(e) => setStatus(e.target.value)}>
+            {STATUS_FILTER.map((x) => (
+              <option key={x.key} value={x.key}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+          {lintas && (
+            <select className="in" value={branch} onChange={(e) => setBranch(e.target.value)}>
+              <option value="">Semua cabang ({branches.length})</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="card">
           <table className="items stackable riwayat">
@@ -58,6 +126,7 @@ export default function Riwayat() {
               <tr>
                 <th>Waktu</th>
                 <th>No</th>
+                {lintas && <th>Cabang</th>}
                 <th>Pelanggan</th>
                 <th>Petugas</th>
                 <th>Status</th>
@@ -76,10 +145,16 @@ export default function Riwayat() {
                     {r.no}
                     <div className="muted" style={{ fontSize: 12 }}>{JENIS_TX_LABEL[r.jenis] ?? r.jenis}</div>
                   </td>
+                  {lintas && <td data-label="Cabang">{r.branch.replace(/^RAJA EMAS\s*-\s*/i, '')}</td>}
                   <td data-label="Pelanggan" className="m-title"><b>{r.nama}</b></td>
                   <td data-label="Petugas">{r.staff}</td>
                   <td data-label="Status">
                     <span className={`pill ${r.status === 'lunas' || r.status === 'dicek' ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>{STATUS_LABEL[r.status] ?? r.status}</span>
+                    {r.invalid_at && (
+                      <div style={{ marginTop: 4 }} title={r.invalid_alasan ?? ''}>
+                        <span className="pill bad">Tidak berlaku</span>
+                      </div>
+                    )}
                   </td>
                   <td data-label="Alasan tidak jadi" className="alasan">
                     {r.status === 'batal' ? (
@@ -94,7 +169,9 @@ export default function Riwayat() {
                   <td className="num" data-label="Total">{r.jenis === 'cek' ? <span className="muted">–</span> : rupiah(r.total)}</td>
                   <td data-label="Rating" style={{ color: 'var(--gold)' }}>{r.rating ? '★'.repeat(r.rating) : <span className="muted">–</span>}</td>
                   <td data-label="Ulasan Google">
-                    {hasNota(r.status) || r.hasilUrl ? (
+                    {!counter ? (
+                      <span className={r.google_review === 'belum' ? 'muted' : undefined}>{GOOGLE_REVIEW_LABEL[r.google_review] ?? r.google_review}</span>
+                    ) : hasNota(r.status) || r.hasilUrl ? (
                       <select
                         className="in"
                         style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
@@ -139,7 +216,15 @@ export default function Riwayat() {
               ))}
             </tbody>
           </table>
+          {!rows.length && !memuat && <p className="muted" style={{ padding: 16, margin: 0 }}>Tidak ada transaksi.</p>}
         </div>
+        {!habis && rows.length > 0 && (
+          <div style={{ textAlign: 'center', marginTop: 12 }}>
+            <button className="btn ghost" disabled={memuat} onClick={() => load(true)}>
+              {memuat ? 'Memuat…' : 'Muat transaksi lebih lama'}
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

@@ -8,7 +8,7 @@ const COUNTER = ['cs', 'admin', 'superadmin'];
 const ADMIN = ['admin', 'superadmin'];
 const ITEMS = [
   { to: '/admin', label: 'Konsol', icon: 'point_of_sale', end: true, roles: COUNTER },
-  { to: '/admin/riwayat', label: 'Riwayat', icon: 'history', roles: COUNTER },
+  { to: '/admin/riwayat', label: 'Riwayat', icon: 'history', roles: [...COUNTER, 'headstore', 'checker', 'finance'] },
   { to: '/admin/kamera', label: 'Kamera', icon: 'videocam', roles: COUNTER },
   { to: '/headstore', label: 'Head Store', icon: 'verified_user', roles: ['headstore', ...ADMIN] },
   { to: '/finance', label: 'Finance', icon: 'payments', roles: ['finance', 'superadmin'] },
@@ -16,8 +16,8 @@ const ITEMS = [
   { to: '/edge', label: 'Edge', icon: 'router', roles: ADMIN },
   { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', roles: ADMIN },
 ];
-/** One-page roles: nothing to switch to, so no menu (the logout button stays). */
-const NO_MENU = ['finance', 'headstore'];
+/** One-page roles: nothing to switch to, so no menu (the logout button stays). Every role has Riwayat now. */
+const NO_MENU: string[] = [];
 
 /**
  * Staff/admin navigation: a floating menu at the bottom of the screen (see .appnav in styles.css),

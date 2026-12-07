@@ -74,6 +74,20 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   assert.ok(tP.includes(a.tx) && tP.includes(b.tx));
   assert.deepEqual(((await call(finA, 'GET', '/api/finance/branches')).body as any[]).map((r) => r.id), [a.id]);
   assert.equal((await call(finA, 'GET', '/api/finance/tx')).body.grup.nama, `Grup A ${x}`);
+  // History: group finance sees only its branches (also when asking for another one); finance pusat all.
+  const riwayat = async (tok: string, qs = '') => ((await call(tok, 'GET', `/api/transactions?${qs}`)).body as { id: string }[]).map((r) => r.id);
+  assert.ok((await riwayat(finA)).includes(a.tx) && !(await riwayat(finA)).includes(b.tx));
+  assert.deepEqual(await riwayat(finA, `branch=${b.id}`), []);
+  assert.deepEqual(await riwayat(finPusat, `branch=${b.id}&q=FG/B/${x}`), [b.tx]);
+  // Branch roles: their branch; they read the Google review status but do not record it.
+  const hs = await akun(`hs-${x}`, 'headstore');
+  const ck = await akun(`ck-${x}`, 'checker');
+  for (const tok of [hs, ck]) {
+    const ids = await riwayat(tok);
+    assert.ok(ids.includes(a.tx) && !ids.includes(b.tx));
+    assert.equal((await call(tok, 'POST', `/api/tx/${a.tx}/google-review`, { status: 'sudah' })).status, 403);
+  }
+  assert.deepEqual(await riwayat(hs, 'status=tidak_berlaku'), []);
   // …nor pay or undo a payout of another branch.
   assert.equal((await call(finA, 'POST', `/api/finance/tx/${b.tx}/paid`, {})).status, 404);
   assert.equal((await call(finA, 'POST', `/api/finance/tx/${b.tx}/batal-bayar`, { alasan: 'salah bukti' })).status, 404);

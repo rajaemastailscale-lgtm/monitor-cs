@@ -1288,21 +1288,37 @@ export async function routes(app: FastifyInstance) {
     return loadTx(id);
   });
 
+  // History. Branch staff (CS, admin, Head Store, Checker): their branch. Finance: the branches of its group, or
+  // every branch (finance pusat), optionally one (?branch=). ?q= searches number/name, ?sebelum= (ISO) pages back.
   app.get('/api/transactions', async (req) => {
     const s = staffOf(req);
+    const f = req.query as { q?: string; branch?: string; sebelum?: string; status?: string };
+    let cabang: string[] | null = [s.branchId];
+    if (s.role === 'finance') {
+      cabang = (await cakupanFinance(s)).cabang;
+      if (f.branch && /^[0-9a-f-]{36}$/.test(f.branch)) cabang = !cabang || cabang.includes(f.branch) ? [f.branch] : [];
+    }
+    const sebelum = f.sebelum && !Number.isNaN(Date.parse(f.sebelum)) ? new Date(f.sebelum) : null;
+    const status = f.status === 'tidak_berlaku' ? null : f.status && /^[a-z_]{2,30}$/.test(f.status) ? f.status : null;
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
               t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
+              t.invalid_at, t.invalid_alasan, b.nama AS branch, t.hs_validated_nama, t.paid_by_nama, t.paid_at,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
                           FROM documents d WHERE d.tx_id = t.id), '[]') AS docs,
               COALESCE((SELECT json_agg(json_build_object('id', i.id, 'no', i.no, 'nama', i.nama) ORDER BY i.no)
                           FROM items i WHERE i.tx_id = t.id AND EXISTS (SELECT 1 FROM xrf_measurements x WHERE x.item_id = i.id AND NOT x.excluded)), '[]') AS xrf
-         FROM transactions t JOIN staff s ON s.id = t.staff_id
-        WHERE t.branch_id = $1 ORDER BY t.created_at DESC LIMIT 100`,
-      [s.branchId],
+         FROM transactions t JOIN staff s ON s.id = t.staff_id JOIN branches b ON b.id = t.branch_id
+        WHERE ($1::uuid[] IS NULL OR t.branch_id = ANY($1))
+          AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%')
+          AND ($3::timestamptz IS NULL OR t.created_at < $3)
+          AND ($4::text IS NULL OR t.status = $4) AND (NOT $5 OR t.invalid_at IS NOT NULL)
+        ORDER BY t.created_at DESC LIMIT 100`,
+      [cabang, f.q?.trim().slice(0, 60) || null, sebelum, status, f.status === 'tidak_berlaku'],
     );
     return rows.map(({ docs, xrf, ...r }) => ({
       ...r,
+      total: r.total == null ? null : Number(r.total),
       notaUrl: notaUrlOf(r.id, r.status),
       hasilUrl: hasilUrlOf(r.id, r.status),
       documents: docs.map((d: any) => ({ kind: d.kind, no: d.no, url: docUrl(d.id) })),
@@ -1388,6 +1404,8 @@ export async function routes(app: FastifyInstance) {
   // Google Maps review: CS marks "diminta" when the link was sent/shown and "sudah" once the customer reviewed.
   app.post('/api/tx/:id/google-review', async (req) => {
     const s = staffOf(req);
+    // Recorded by the counter (CS asked the customer); other roles only read it in the history.
+    if (!['cs', 'admin', 'superadmin'].includes(s.role)) throw new HttpError(403, 'Status ulasan dicatat oleh CS');
     const { id } = req.params as { id: string };
     const t = await txForStaff(s, id);
     const status = String((req.body as any)?.status ?? '') as GoogleReview;
