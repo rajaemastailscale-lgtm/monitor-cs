@@ -4,7 +4,7 @@ import { fmtTime, type FrameFeed } from '../api';
 import { SedangDiperiksa } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
-const ELEMENT_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
+const ELEMENT_COLORS: Record<string, string> = { Au: '#D4AF37', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
 
 /**
  * Customer view of the XRF test. The staff uploads the machine's PDF; the
@@ -81,7 +81,7 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
             {Object.entries(x.elements)
               .sort((a, b) => b[1] - a[1])
               .map(([el, v]) => (
-                <span key={el} title={`${ELEMENT_NAMES[el] ?? el} ${v}%`} style={{ width: `${v}%`, background: ELEMENT_COLORS[el] ?? '#6f6175' }} />
+                <span key={el} title={`${ELEMENT_NAMES[el] ?? el} ${v}%`} style={{ width: `${v}%`, background: ELEMENT_COLORS[el] ?? '#737373' }} />
               ))}
           </div>
           <div className="legend">
@@ -90,7 +90,7 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
               .slice(0, 4)
               .map(([el, v]) => (
                 <span key={el}>
-                  <i style={{ background: ELEMENT_COLORS[el] ?? '#6f6175' }} />
+                  <i style={{ background: ELEMENT_COLORS[el] ?? '#737373' }} />
                   {ELEMENT_NAMES[el] ?? el} {persen(v)}
                 </span>
               ))}
@@ -153,7 +153,7 @@ export function XrfScan({ point }: { point: number }) {
         <div className="xrf-scan-els">
           {SCAN_ELS.map((el, i) => (
             <span key={el} className={Math.floor(t / 4) % SCAN_ELS.length === i ? 'on' : ''}>
-              <i style={{ background: ELEMENT_COLORS[el] ?? '#6f6175' }} />
+              <i style={{ background: ELEMENT_COLORS[el] ?? '#737373' }} />
               {ELEMENT_NAMES[el]}
             </span>
           ))}

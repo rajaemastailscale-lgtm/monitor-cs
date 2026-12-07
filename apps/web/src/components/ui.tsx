@@ -118,7 +118,7 @@ export function StepBar({ step, jenis }: { step: StepKey; jenis?: TxJenis }) {
 export function Qr({ value, size = 140 }: { value: string; size?: number }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
-    QRCode.toDataURL(value, { margin: 1, width: size * 2, color: { dark: '#3a1b47' } }).then(setSrc);
+    QRCode.toDataURL(value, { margin: 1, width: size * 2, color: { dark: '#17083B' } }).then(setSrc);
   }, [value, size]);
   return src ? <img src={src} width={size} height={size} alt="QR" /> : null;
 }

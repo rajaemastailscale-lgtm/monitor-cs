@@ -1600,8 +1600,8 @@ function WeighControls({
   );
 }
 
-const EL_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6', Ni: '#8a9a5b', Fe: '#9a6b4a', Pd: '#b0a8c0' };
-const elColor = (el: string) => EL_COLORS[el] ?? '#6f6175';
+const EL_COLORS: Record<string, string> = { Au: '#D4AF37', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6', Ni: '#8a9a5b', Fe: '#9a6b4a', Pd: '#b0a8c0' };
+const elColor = (el: string) => EL_COLORS[el] ?? '#737373';
 
 /** A number that animates up to `value` on mount — mimics the handheld counting up. */
 function CountUp({ value, decimals = 2, duration = 850 }: { value: number; decimals?: number; duration?: number }) {
