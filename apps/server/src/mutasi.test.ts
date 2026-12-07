@@ -79,6 +79,21 @@ test('mutasi & pelacakan per barang', { skip: TEST_DATABASE_URL ? false : 'TEST_
   assert.equal(dash.posisi.find((p: any) => p.posisi === 'stok').n, 3);
   assert.equal((await call(ckB, 'GET', '/api/checker/dashboard')).body.posisi.length, 0, 'cabang lain terpisah');
   assert.ok((await call(pusat, 'GET', '/api/checker/dashboard')).body.perCabang.some((c: any) => c.id === A), 'admin pusat: semua cabang');
+  // Day list and transaction detail (no seller identity / bank for the Checker).
+  const hariIni = dash.perHari[0].hari;
+  const sehari = (await call(ckA, 'GET', `/api/checker/transaksi?hari=${hariIni}`)).body as any[];
+  assert.deepEqual(sehari.map((r) => r.no).sort(), [`MU/1/${x}`, `MU/2/${x}`]);
+  assert.equal(sehari.find((r) => r.id === lunas).item, 3);
+  assert.equal((await call(ckB, 'GET', `/api/checker/transaksi?hari=${hariIni}`)).body.length, 0);
+  assert.equal((await call(csA, 'GET', `/api/checker/transaksi?hari=${hariIni}`)).status, 403);
+  const det = await call(ckA, 'GET', `/api/checker/tx/${lunas}`);
+  assert.equal(det.status, 200, JSON.stringify(det.body));
+  assert.equal(det.body.items.length, 3);
+  assert.ok(det.body.items.every((it: any) => it.kodeBarang && it.posisi === 'stok'));
+  assert.deepEqual(det.body.customer, { nama: 'UJI' });
+  assert.equal(det.body.bank, null);
+  assert.equal((await call(ckB, 'GET', `/api/checker/tx/${lunas}`)).status, 404, 'cabang lain');
+  assert.equal((await call(pusat, 'GET', `/api/checker/tx/${lunas}`)).status, 200);
 
   // ---- send ----
   assert.equal((await call(ckA, 'POST', '/api/mutasi', { ke: A, itemIds: [i1] })).status, 400, 'tujuan cabang sendiri');

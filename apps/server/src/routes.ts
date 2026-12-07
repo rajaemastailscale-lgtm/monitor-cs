@@ -1367,6 +1367,7 @@ export async function routes(app: FastifyInstance) {
               t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
               t.invalid_at, t.invalid_alasan, b.nama AS branch, t.hs_validated_nama, t.paid_by_nama, t.paid_at,
               (SELECT count(*)::int FROM foto_mentah f WHERE f.tx_id = t.id) AS foto_mentah,
+              (SELECT count(*)::int FROM tablet_foto f WHERE f.tx_id = t.id) AS foto_tablet,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
                           FROM documents d WHERE d.tx_id = t.id), '[]') AS docs,
               COALESCE((SELECT json_agg(json_build_object('id', i.id, 'no', i.no, 'nama', i.nama) ORDER BY i.no)
@@ -1839,15 +1840,22 @@ export async function routes(app: FastifyInstance) {
 
   // Checker dashboard: the check queue, work per day and per branch, where the gold items are.
   // Branch staff: their branch. Admin pusat: every branch (?branch= for one).
-  app.get('/api/checker/dashboard', async (req) => {
+  // Checker dashboard scope: own branch; admin pusat (superadmin) all branches, or one it picks.
+  const PERAN_CHECKER = ['checker', 'headstore', 'admin', 'superadmin'];
+  const cakupanChecker = (req: FastifyRequest) => {
     const s = staffOf(req);
-    if (!['checker', 'headstore', 'admin', 'superadmin'].includes(s.role)) throw new HttpError(403, 'Khusus checker');
-    const f = req.query as { hari?: string; branch?: string };
+    if (!PERAN_CHECKER.includes(s.role)) throw new HttpError(403, 'Khusus checker');
+    const branch = (req.query as { branch?: string }).branch;
+    const cabang: string[] | null = s.role !== 'superadmin' ? [s.branchId] : branch && /^[0-9a-f-]{36}$/.test(branch) ? [branch] : null;
+    return { s, cabang };
+  };
+  // Net weight (approximation of finalPhase: the re-weighed value when there is one).
+  const BERAT = `GREATEST(0, COALESCE(i.val_berat, i.awal_berat, 0) - CASE WHEN i.val_berat IS NOT NULL THEN i.val_non_emas ELSE i.awal_non_emas END)`;
+
+  app.get('/api/checker/dashboard', async (req) => {
+    const { cabang } = cakupanChecker(req);
+    const f = req.query as { hari?: string };
     const hari = Math.min(90, Math.max(1, Number(f.hari) || 14));
-    const cabang: string[] | null =
-      s.role !== 'superadmin' ? [s.branchId] : f.branch && /^[0-9a-f-]{36}$/.test(f.branch) ? [f.branch] : null;
-    // Net weight (approximation of finalPhase: the re-weighed value when there is one).
-    const BERAT = `GREATEST(0, COALESCE(i.val_berat, i.awal_berat, 0) - CASE WHEN i.val_berat IS NOT NULL THEN i.val_non_emas ELSE i.awal_non_emas END)`;
     const [antrean, perHari, perCabang, posisi, penerimaan] = await Promise.all([
       q(
         `SELECT t.id, t.no, t.status, t.step, t.jenis, t.created_at, t.customer->>'nama' AS nama, c.nama AS counter, s.nama AS cs, b.nama AS branch,
@@ -1914,6 +1922,49 @@ export async function routes(app: FastifyInstance) {
       [cabang],
     );
     return { hari, semuaCabang: !cabang, antrean, perHari: perHari.map((r) => ({ ...r, nilai: Number(r.nilai) })), perCabang, posisi, penerimaan, mutasiMasuk: mutasiMasuk.n };
+  });
+
+  // One day's transactions (from "Pekerjaan per hari"), to open each one.
+  app.get('/api/checker/transaksi', async (req) => {
+    const { cabang } = cakupanChecker(req);
+    const hari = (req.query as { hari?: string }).hari ?? '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(hari)) throw bad('Tanggal tidak valid');
+    const rows = await q(
+      `SELECT t.id, t.no, t.status, t.jenis, t.created_at, t.customer->>'nama' AS nama, c.nama AS counter, s.nama AS cs, b.nama AS branch,
+              t.total, t.invalid_at, count(i.id)::int AS item, COALESCE(sum(${BERAT}), 0)::float AS berat
+         FROM transactions t JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id JOIN branches b ON b.id = t.branch_id
+         LEFT JOIN items i ON i.tx_id = t.id
+        WHERE t.jenis <> 'beli' AND NOT t.demo AND ($1::uuid[] IS NULL OR t.branch_id = ANY($1))
+          AND (t.created_at AT TIME ZONE 'Asia/Jakarta')::date = $2::date
+        GROUP BY t.id, c.nama, s.nama, b.nama ORDER BY t.created_at LIMIT 500`,
+      [cabang, hari],
+    );
+    return rows.map((r) => ({ ...r, total: r.total == null ? null : Number(r.total) }));
+  });
+
+  // Transaction detail for the Checker: every item with its measurements and where it is now. The seller's
+  // identity, phone and bank account stay out (the Checker only needs the gold).
+  app.get('/api/checker/tx/:id', async (req) => {
+    const { s } = cakupanChecker(req);
+    const { id } = req.params as { id: string };
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT branch_id, jenis FROM transactions WHERE id = $1', [id]) : null;
+    if (!t || t.jenis === 'beli' || (s.role !== 'superadmin' && t.branch_id !== s.branchId)) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    const tx = await loadTx(id);
+    if (!tx) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    await assignKodeBarang(t.branch_id, [id]);
+    const pos = await q(
+      `SELECT i.id, i.kode_barang, ${POSISI_SQL} AS posisi, bl.nama AS lokasi
+         FROM items i JOIN transactions t ON t.id = i.tx_id JOIN branches bl ON bl.id = ${LOKASI_SQL} WHERE i.tx_id = $1`,
+      [id],
+    );
+    const pm = new Map(pos.map((r) => [r.id, r]));
+    return {
+      ...tx,
+      customer: { nama: tx.customer.nama },
+      bank: null,
+      idv: null,
+      items: tx.items.map((it) => ({ ...it, kodeBarang: pm.get(it.id)?.kode_barang ?? it.kodeBarang ?? null, posisi: pm.get(it.id)?.posisi, lokasi: pm.get(it.id)?.lokasi })),
+    };
   });
 
   app.get('/api/checker/items', async (req) => {
@@ -2975,6 +3026,51 @@ export async function routes(app: FastifyInstance) {
   });
 
   // ---------- Customer tablet ----------
+  // Front-camera photo from the customer tablet, one per step of the transaction now on its counter. Nothing is
+  // shown to the customer; a step already photographed is ignored.
+  app.post('/api/display/:token/foto', { bodyLimit: 4 * 1024 * 1024 }, async (req) => {
+    const { token } = req.params as { token: string };
+    const c = await counterForDisplay(token);
+    if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
+    const b = (req.body ?? {}) as { txId?: string; tahap?: string; foto?: string };
+    if (!c.active_tx_id || b.txId !== c.active_tx_id) return { ok: false };
+    if (!b.tahap || !/^[a-z_:]{2,60}$/.test(b.tahap) || !b.foto) throw bad('Foto tidak lengkap');
+    const ada = await one('SELECT 1 FROM tablet_foto WHERE tx_id = $1 AND tahap = $2', [c.active_tx_id, b.tahap]);
+    if (ada) return { ok: true };
+    const img = decodeUpload(b.foto, false);
+    const k = await kompres('tablet', img.buf, img.ext);
+    const path = await saveFile('tablet', k.buf, k.ext, true);
+    await q(
+      `INSERT INTO tablet_foto (tx_id, branch_id, counter_id, tahap, path, bytes) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tx_id, tahap) DO NOTHING`,
+      [c.active_tx_id, c.branch_id, c.id, b.tahap, path, k.buf.length],
+    );
+    return { ok: true };
+  });
+
+  // Tablet photos: the branch admin, or admin pusat (superadmin) for every branch.
+  const fotoTabletOf = (req: FastifyRequest) => {
+    const s = staffOf(req);
+    if (s.role !== 'admin' && s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin');
+    return s;
+  };
+  app.get('/api/tx/:id/foto-tablet', async (req) => {
+    const s = fotoTabletOf(req);
+    const { id } = req.params as { id: string };
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT branch_id FROM transactions WHERE id = $1', [id]) : null;
+    if (!t || (s.role !== 'superadmin' && t.branch_id !== s.branchId)) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    const rows = await q('SELECT id, tahap, bytes, created_at FROM tablet_foto WHERE tx_id = $1 ORDER BY created_at', [id]);
+    return rows.map((r) => ({ ...r, url: `/api/foto-tablet/${r.id}` }));
+  });
+  app.get('/api/foto-tablet/:id', async (req, reply) => {
+    const s = fotoTabletOf(req);
+    const { id } = req.params as { id: string };
+    const f = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT branch_id, path, tx_id FROM tablet_foto WHERE id = $1', [id]) : null;
+    if (!f || (s.role !== 'superadmin' && f.branch_id !== s.branchId)) throw new HttpError(404, 'Foto tidak ditemukan');
+    const buf = await readStored(f.path);
+    await audit(f.tx_id, s.nama, 'foto_tablet.buka', { id });
+    return reply.type(f.path.endsWith('.png') ? 'image/png' : 'image/jpeg').header('cache-control', 'private, no-store').send(buf);
+  });
+
   app.post('/api/display/:token/survey', async (req) => {
     const { token } = req.params as { token: string };
     const { counter, tx } = await txForDisplay(token);

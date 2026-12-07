@@ -39,6 +39,7 @@ import { SignaturePad } from '../../components/SignaturePad';
 import { CamPanel, CheckSlider, Qr, SedangDiperiksa, TopBar, useToast } from '../../components/ui';
 import { AirReveal, Timeline, XrfReveal } from '../../components/customer';
 import { BeliApproval, BeliPayment, BeliProduk, BeliReceipt } from './TabletBeli';
+import { useFotoTahap } from '../../components/fotoTahap';
 
 /** Customer-facing tablet. Authenticated by the counter's display token in the URL. */
 export default function Tablet() {
@@ -74,6 +75,7 @@ export default function Tablet() {
   const holdEnd = () => clearTimeout(hold.current);
   const live = useCounterLive(`/ws/display?token=${encodeURIComponent(token)}`);
   const tx = live.tx;
+  useFotoTahap(token, tx);
   const [toast, showToast] = useToast();
   const post = (path: string, body: unknown) => api(`/api/display/${token}/${path}`, { body, auth: false }).catch((e) => showToast(e.message));
   // a new step starts at its title, not where the customer had scrolled in the previous one

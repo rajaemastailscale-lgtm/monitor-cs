@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminLinks from './AdminLinks';
-import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, teksPembatalan, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
+import { GOOGLE_REVIEW_LABEL, JENIS_TX_LABEL, STATUS_LABEL, hasNota, rupiah, stepLabel, teksPembatalan, type GoogleReview, type TxJenis, type TxStatus } from '@rajaemas/shared';
 import { api, getToken } from '../../api';
 import BranchSwitch from '../../components/BranchSwitch';
 import { TopBar } from '../../components/ui';
@@ -27,6 +27,7 @@ interface Row {
   invalid_alasan: string | null;
   branch: string;
   foto_mentah: number;
+  foto_tablet: number;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
   xrf: { no: number; nama: string; url: string }[];
@@ -76,6 +77,61 @@ function FotoAsli({ txId, n }: { txId: string; n: number }) {
         </button>
       ))}
       {err && <span className="muted" style={{ fontSize: 12 }}>{err}</span>}
+    </div>
+  );
+}
+
+interface FotoTabletRow {
+  id: string;
+  tahap: string;
+  created_at: string;
+  url: string;
+}
+
+/** Front-camera photos from the customer tablet, one per step (admin only; private, fetched with the login). */
+function FotoTablet({ txId, n, jenis }: { txId: string; n: number; jenis: TxJenis }) {
+  const [list, setList] = useState<(FotoTabletRow & { blob?: string })[] | null>(null);
+  const [besar, setBesar] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => () => list?.forEach((f) => f.blob && URL.revokeObjectURL(f.blob)), [list]);
+  const muat = async () => {
+    try {
+      const rows = await api<FotoTabletRow[]>(`/api/tx/${txId}/foto-tablet`);
+      const isi = await Promise.all(
+        rows.map(async (f) => {
+          const r = await fetch(f.url, { headers: { authorization: `Bearer ${getToken()}` } });
+          return { ...f, blob: r.ok ? URL.createObjectURL(await r.blob()) : undefined };
+        }),
+      );
+      setList(isi);
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+  const label = (t: string) => {
+    const [step, status] = t.split(':');
+    return stepLabel(step, jenis) + (status ? ` · ${STATUS_LABEL[status as keyof typeof STATUS_LABEL] ?? status}` : '');
+  };
+  if (!list)
+    return (
+      <button className="btn ghost sm" onClick={muat}>
+        Foto tablet ({n}){err && ` · ${err}`}
+      </button>
+    );
+  return (
+    <div className="foto-tablet">
+      {list.map((f) => (
+        <button key={f.id} className="foto-tablet-kotak" onClick={() => f.blob && setBesar(f.blob)} title={new Date(f.created_at).toLocaleString('id-ID')}>
+          {f.blob ? <img src={f.blob} alt={label(f.tahap)} /> : <span className="muted">gagal</span>}
+          <small>{label(f.tahap)}</small>
+          <small className="muted">{new Date(f.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>
+        </button>
+      ))}
+      {besar && (
+        <div className="lacak-latar" onClick={() => setBesar(null)}>
+          <img src={besar} alt="Foto tablet" style={{ maxWidth: '100%', maxHeight: '90vh', borderRadius: 12 }} />
+        </div>
+      )}
     </div>
   );
 }
@@ -253,6 +309,7 @@ export default function Riwayat() {
                         </a>
                       ))}
                       {r.foto_mentah > 0 && <FotoAsli txId={r.id} n={r.foto_mentah} />}
+                      {(role === 'admin' || role === 'superadmin') && r.foto_tablet > 0 && <FotoTablet txId={r.id} n={r.foto_tablet} jenis={r.jenis} />}
                       {r.documents.map((d) => (
                         <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" title={d.no}>
                           {d.kind === 'kepemilikan' ? 'Kepemilikan' : d.kind === 'pembelian' ? 'Pembelian' : 'Persetujuan'}

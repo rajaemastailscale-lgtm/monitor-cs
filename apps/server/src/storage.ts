@@ -45,6 +45,8 @@ const KOMPRES: Record<string, { sisi: number; mutu: number }> = {
   promo: { sisi: 1920, mutu: 85 },
   // Device-camera originals: full resolution up to 4K (detail for later checks), compressed like a phone photo.
   mentah: { sisi: 3840, mutu: 85 },
+  // Customer-tablet front camera, one photo per step: small (documentation, not detail).
+  tablet: { sisi: 1280, mutu: 72 },
 };
 
 /** Smaller JPEG of a photo; the original when that is not smaller or the picture cannot be read. */
@@ -112,7 +114,7 @@ export const fileUrl = (rel: string | null | undefined) => (rel ? `/files/${rel}
 export async function fileRoutes(app: FastifyInstance) {
   app.get('/files/*', async (req, reply) => {
     const rel = (req.params as { '*': string })['*'];
-    if (!REL.test(rel) || /^(ktp|meterai|mentah)\//.test(rel)) return reply.code(404).send({ error: 'Not found' });
+    if (!REL.test(rel) || /^(ktp|meterai|mentah|tablet)\//.test(rel)) return reply.code(404).send({ error: 'Not found' });
     try {
       const buf = await readStored(rel);
       // Names are unique and files never change.

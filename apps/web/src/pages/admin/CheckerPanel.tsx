@@ -1,7 +1,31 @@
 // Checker dashboard (queue, work per day / per branch, where the gold is), surat mutasi and per-item tracking.
 // Server: /api/checker/dashboard (routes.ts), /api/mutasi*, /api/items/:id/lacak (mutasi.ts).
 import { useEffect, useState } from 'react';
-import { MUTASI_STATUS_LABEL, POSISI_LABEL, STATUS_LABEL, gram, persen, rupiah, teksSni, type PosisiEmas, type TxStatus } from '@rajaemas/shared';
+import {
+  JENIS_TX_LABEL,
+  MUTASI_STATUS_LABEL,
+  POSISI_LABEL,
+  STATUS_LABEL,
+  beratBersih,
+  finalPhase,
+  gram,
+  hargaItem,
+  kadar,
+  kadarAcuan,
+  karat,
+  nilaiPhase,
+  persen,
+  rupiah,
+  subNo,
+  teksSni,
+  totalTx,
+  type Item,
+  type PhaseData,
+  type PosisiEmas,
+  type Transaction,
+  type TxJenis,
+  type TxStatus,
+} from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { SuratMutasiIsi, type MutasiDoc } from '../customer/SuratMutasi';
 
@@ -43,6 +67,8 @@ const selisihGram = (g: number) => (Math.abs(g) < 0.0005 ? '0 g' : `${g > 0 ? '+
 export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => void; keMutasi: (id?: string) => void }) {
   const [hari, setHari] = useState(14);
   const [d, setD] = useState<Dash | null>(null);
+  const [txBuka, setTxBuka] = useState<string | null>(null);
+  const [hariBuka, setHariBuka] = useState<string | null>(null);
   useEffect(() => {
     const load = () => api<Dash>(`/api/checker/dashboard?hari=${hari}`).then(setD, (e) => toast(e.message));
     load();
@@ -53,6 +79,7 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
   const pos = (k: PosisiEmas) => d.posisi.find((p) => p.posisi === k);
   return (
     <>
+      {txBuka && <DetailTransaksi id={txBuka} tutup={() => setTxBuka(null)} toast={toast} />}
       <div className="chk-stats">
         {(['stok', 'dikirim', 'bermasalah'] as const).map((k) => (
           <div key={k} className={`chk-stat ${k === 'bermasalah' && pos(k)?.n ? 'bad' : ''}`}>
@@ -87,11 +114,12 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
                 <th>Tahap</th>
                 <th className="num">Item ditimbang</th>
                 <th>Mulai</th>
+                <th />
               </tr>
             </thead>
             <tbody>
               {d.antrean.map((r, i) => (
-                <tr key={r.id}>
+                <tr key={r.id} className="chk-klik" onClick={() => setTxBuka(r.id)}>
                   <td data-label="#">{i + 1}</td>
                   <td data-label="Transaksi" className="m-title">
                     <b>{r.no}</b>
@@ -108,6 +136,9 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
                     {r.ditimbang}/{r.item}
                   </td>
                   <td data-label="Mulai">{jam(r.created_at)}</td>
+                  <td>
+                    <button className="btn ghost sm">Detail</button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -125,7 +156,9 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
       </div>
       <div className="chk-dua">
         <div className="card">
-          <header>Pekerjaan per hari</header>
+          <header>
+            Pekerjaan per hari <small>klik hari untuk melihat transaksinya</small>
+          </header>
           <table className="items">
             <thead>
               <tr>
@@ -139,7 +172,7 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
             </thead>
             <tbody>
               {d.perHari.map((r) => (
-                <tr key={r.hari}>
+                <tr key={r.hari} className={`chk-klik ${hariBuka === r.hari ? 'sel' : ''}`} onClick={() => setHariBuka(hariBuka === r.hari ? null : r.hari)}>
                   <td>{tgl(r.hari)}</td>
                   <td className="num">{r.transaksi}</td>
                   <td className="num">{r.dibeli}</td>
@@ -191,7 +224,315 @@ export function CheckerDashboard({ toast, keMutasi }: { toast: (m: string) => vo
           </table>
         </div>
       </div>
+      {hariBuka && <TransaksiHari hari={hariBuka} semuaCabang={d.semuaCabang} buka={setTxBuka} tutup={() => setHariBuka(null)} toast={toast} />}
     </>
+  );
+}
+
+interface TxHari {
+  id: string;
+  no: string;
+  status: TxStatus;
+  jenis: TxJenis;
+  created_at: string;
+  nama: string;
+  counter: string;
+  cs: string;
+  branch: string;
+  total: number | null;
+  invalid_at: string | null;
+  item: number;
+  berat: number;
+}
+
+/** Every transaction of one day, each opening its detail. */
+function TransaksiHari({ hari, semuaCabang, buka, tutup, toast }: { hari: string; semuaCabang: boolean; buka: (id: string) => void; tutup: () => void; toast: (m: string) => void }) {
+  const [rows, setRows] = useState<TxHari[] | null>(null);
+  useEffect(() => {
+    setRows(null);
+    api<TxHari[]>(`/api/checker/transaksi?hari=${hari}`).then(setRows, (e) => toast(e.message));
+  }, [hari]);
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        Transaksi {tgl(hari)}
+        <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={tutup}>
+          Tutup
+        </button>
+      </header>
+      {!rows ? (
+        <div className="body muted">Memuat…</div>
+      ) : !rows.length ? (
+        <div className="body muted">Tidak ada transaksi.</div>
+      ) : (
+        <table className="items stackable">
+          <thead>
+            <tr>
+              <th>Transaksi</th>
+              {semuaCabang && <th>Cabang</th>}
+              <th>Counter · CS</th>
+              <th>Status</th>
+              <th className="num">Item</th>
+              <th className="num">Berat bersih</th>
+              <th className="num">Nilai</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="chk-klik" onClick={() => buka(r.id)}>
+                <td data-label="Transaksi" className="m-title">
+                  <b>{r.no}</b>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {jam(r.created_at)} · {JENIS_TX_LABEL[r.jenis] ?? r.jenis} · {r.nama}
+                  </div>
+                </td>
+                {semuaCabang && <td data-label="Cabang">{singkat(r.branch)}</td>}
+                <td data-label="Counter · CS">
+                  {r.counter} · {r.cs}
+                </td>
+                <td data-label="Status">
+                  <span className={`pill ${r.invalid_at ? 'bad' : ['dibayar', 'lunas'].includes(r.status) ? 'ok' : r.status === 'batal' ? 'bad' : 'live'}`}>
+                    {r.invalid_at ? 'Tidak berlaku' : STATUS_LABEL[r.status]}
+                  </span>
+                </td>
+                <td className="num" data-label="Item">{r.item}</td>
+                <td className="num" data-label="Berat bersih">{gram(r.berat)}</td>
+                <td className="num" data-label="Nilai">{r.total ? rupiah(r.total) : '–'}</td>
+                <td>
+                  <button className="btn ghost sm">Detail</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+type DItem = Item & { posisi?: PosisiEmas; lokasi?: string };
+type DTx = Transaction & { items: DItem[] };
+
+const sumberBerat: Record<string, string> = { rs232: 'kabel timbangan', kamera: 'kamera timbangan', manual: 'diketik' };
+const acuanTeks = (p: PhaseData) => {
+  const a = p.acuan;
+  if (!a || a.sumber === 'rata') return p.xrf.length ? 'rata-rata XRF' : null;
+  if (a.sumber === 'xrf') return `titik XRF ${p.xrf.find((x) => x.id === a.id)?.pointNo ?? ''}`.trim();
+  return 'timbangan air';
+};
+
+/** A transaction as the Checker needs it: every item with weights, XRF points, water scale, kadar, value and where it is now. */
+export function DetailTransaksi({ id, tutup, toast }: { id: string; tutup: () => void; toast: (m: string) => void }) {
+  const [tx, setTx] = useState<DTx | null>(null);
+  const [lacak, setLacak] = useState<string | null>(null);
+  const load = () => api<DTx>(`/api/checker/tx/${id}`).then(setTx, (e) => (toast(e.message), tutup()));
+  useEffect(() => {
+    load();
+  }, [id]);
+  const ada = (tx?.items ?? []).length > 0;
+  return (
+    <>
+    <div className="lacak-latar" onClick={tutup}>
+      <div className="card lacak chk-detail" onClick={(e) => e.stopPropagation()}>
+        <header>
+          Detail transaksi {tx && <b>{tx.no}</b>}
+          <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={tutup}>
+            Tutup
+          </button>
+        </header>
+        {!tx ? (
+          <div className="body muted">Memuat…</div>
+        ) : (
+          <div className="body">
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+              <span className={`pill ${tx.invalid ? 'bad' : ['dibayar', 'lunas'].includes(tx.status) ? 'ok' : tx.status === 'batal' ? 'bad' : 'live'}`}>
+                {tx.invalid ? 'Tidak berlaku' : STATUS_LABEL[tx.status]}
+              </span>
+              <span className="pill">{JENIS_TX_LABEL[tx.jenis] ?? tx.jenis}</span>
+            </div>
+            <dl className="kv chk-kv">
+              <dt>Cabang</dt>
+              <dd>{singkat(tx.branch.nama)}</dd>
+              <dt>Counter · CS</dt>
+              <dd>
+                {tx.counter.nama} · {tx.staff.nama}
+              </dd>
+              <dt>Penjual</dt>
+              <dd>{tx.customer.nama}</dd>
+              <dt>Dibuat</dt>
+              <dd>{jam(tx.createdAt)}</dd>
+              {tx.headStore && (
+                <>
+                  <dt>Validasi Head Store</dt>
+                  <dd>
+                    {jam(tx.headStore.validatedAt)} · {tx.headStore.by}
+                    {tx.headStore.catatan && <div className="muted">{tx.headStore.catatan}</div>}
+                  </dd>
+                </>
+              )}
+              {tx.paidAt && (
+                <>
+                  <dt>Dibayar</dt>
+                  <dd>{jam(tx.paidAt)}</dd>
+                </>
+              )}
+              {tx.batal && (
+                <>
+                  <dt>Batal</dt>
+                  <dd>{tx.batal.alasan}</dd>
+                </>
+              )}
+              {tx.jenis !== 'cek' && ada && (
+                <>
+                  <dt>Total</dt>
+                  <dd>
+                    <b>{rupiah(totalTx(tx, 'final'))}</b>
+                  </dd>
+                </>
+              )}
+            </dl>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
+              {tx.notaUrl && (
+                <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={tx.notaUrl} target="_blank" rel="noreferrer">
+                  Nota
+                </a>
+              )}
+              {tx.hasilUrl && (
+                <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={tx.hasilUrl} target="_blank" rel="noreferrer">
+                  Hasil cek
+                </a>
+              )}
+            </div>
+            {!ada && <div className="muted">Belum ada item.</div>}
+            {tx.items.map((it) => (
+              <DetailItem key={it.id} tx={tx} it={it} lacak={() => setLacak(it.id)} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+    {lacak && <LacakBarang id={lacak} tutup={() => (setLacak(null), load())} toast={toast} />}
+    </>
+  );
+}
+
+function DetailItem({ tx, it, lacak }: { tx: DTx; it: DItem; lacak: () => void }) {
+  const p = finalPhase(it);
+  const k = kadarAcuan(p);
+  const ulang = it.validasi.berat != null;
+  const nilai = tx.jenis !== 'cek' ? nilaiPhase(tx, it, p) : null;
+  const foto = [
+    p.foto && { url: p.foto, ket: 'Foto barang' },
+    p.beratFoto && { url: p.beratFoto, ket: 'Layar timbangan' },
+    ...p.xrf.filter((x) => x.fotoUrl).map((x) => ({ url: x.fotoUrl!, ket: `XRF titik ${x.pointNo}` })),
+  ].filter(Boolean) as { url: string; ket: string }[];
+  return (
+    <section className="chk-item">
+      <div className="chk-item-kepala">
+        <div>
+          <b>
+            {it.no}. {it.nama}
+          </b>
+          <div className="muted" style={{ fontSize: 13 }}>
+            {it.jenis}
+            {it.produkLm ? ` · ${it.produkLm}` : ''} · {it.kondisi}
+          </div>
+          {(it.parts ?? []).map((pt, i) => (
+            <div key={pt.id} className="muted" style={{ fontSize: 12 }}>
+              ↳ {subNo(it.no, i)} {pt.nama}
+              {pt.berat != null ? ` · ${gram(pt.berat)}` : ''}
+            </div>
+          ))}
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          {it.kodeBarang && <b className="kode-barang">{it.kodeBarang}</b>}
+          {it.posisi && (
+            <div>
+              <button className="link-btn" onClick={lacak} title="Lacak barang">
+                {POSISI_LABEL[it.posisi]}
+                {it.lokasi && it.lokasi !== tx.branch.nama ? ` · ${singkat(it.lokasi)}` : ''}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="chk-angka">
+        <div>
+          <span>Berat kotor</span>
+          <b>{gram(p.berat)}</b>
+          <small>
+            {ulang ? `awal ${gram(it.awal.berat)} · ditimbang ulang` : p.beratSumber ? sumberBerat[p.beratSumber] : ''}
+          </small>
+        </div>
+        <div>
+          <span>Non emas</span>
+          <b>{gram(p.nonEmas || 0)}</b>
+        </div>
+        <div>
+          <span>Berat bersih</span>
+          <b>{gram(beratBersih(p))}</b>
+        </div>
+        <div>
+          <span>Kadar</span>
+          <b>{persen(k)}</b>
+          <small>{acuanTeks(p) ?? ''}</small>
+        </div>
+        <div>
+          <span>Karat · SNI</span>
+          <b>{k != null ? `${hargaItem(tx, it, p).kelas ?? `${karat(k)}K`}` : '–'}</b>
+          <small>{k != null ? `SNI ${teksSni(k)}` : ''}</small>
+        </div>
+        {tx.jenis !== 'cek' && (
+          <div>
+            <span>Nilai</span>
+            <b>{nilai != null ? rupiah(nilai) : '–'}</b>
+          </div>
+        )}
+      </div>
+      {p.xrf.length > 0 && (
+        <div className="chk-xrf">
+          <span className="muted">XRF ({p.xrf.length} titik, rata-rata {persen(kadar(p))}):</span>{' '}
+          {p.xrf.map((x) => (
+            <span key={x.id} className="chk-titik">
+              #{x.pointNo} {persen(x.au)}
+              {x.pdfUrl && (
+                <a href={x.pdfUrl} target="_blank" rel="noreferrer" title="PDF TrueX">
+                  {' '}
+                  PDF
+                </a>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+      {(p.airs ?? []).length > 0 && (
+        <div className="chk-xrf">
+          <span className="muted">Timbangan air:</span>{' '}
+          {p.airs!.map((a) => (
+            <span key={a.id} className="chk-titik">
+              {persen(a.kadar)}
+              {a.densitas != null ? ` · ${a.densitas.toLocaleString('id-ID', { maximumFractionDigits: 3 })} g/cm³` : ''}
+            </span>
+          ))}
+        </div>
+      )}
+      {(foto.length > 0 || it.reportUrl) && (
+        <div className="chk-foto">
+          {foto.map((f) => (
+            <a key={f.url} href={f.url} target="_blank" rel="noreferrer" title={f.ket}>
+              <img src={f.url} alt={f.ket} loading="lazy" />
+              <small>{f.ket}</small>
+            </a>
+          ))}
+          {it.reportUrl && (
+            <a className="btn ghost sm" style={{ textDecoration: 'none', alignSelf: 'center' }} href={it.reportUrl} target="_blank" rel="noreferrer">
+              Laporan uji XRF
+            </a>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

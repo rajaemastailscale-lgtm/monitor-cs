@@ -704,3 +704,17 @@ CREATE TABLE IF NOT EXISTS mutasi_item (
   PRIMARY KEY (mutasi_id, item_id)
 );
 CREATE TABLE IF NOT EXISTS mutasi_seq (branch_id uuid NOT NULL, hari text NOT NULL, n int NOT NULL, PRIMARY KEY (branch_id, hari));
+
+-- v41: foto dokumentasi dari kamera depan tablet pelanggan, satu per tahap transaksi (tanpa pratinjau di layar pelanggan).
+-- Disimpan privat di folder tablet/, hanya admin cabang dan admin pusat yang bisa membukanya (GET /api/foto-tablet/:id).
+CREATE TABLE IF NOT EXISTS tablet_foto (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tx_id uuid NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  branch_id uuid NOT NULL,
+  counter_id uuid,
+  tahap text NOT NULL,          -- langkah transaksi (welcome, cek, persetujuan, …) atau langkah:status
+  path text NOT NULL,
+  bytes int NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tx_id, tahap)
+);

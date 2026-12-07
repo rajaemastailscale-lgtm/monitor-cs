@@ -1,0 +1,74 @@
+// Customer tablet: one front-camera photo at each step of the transaction, for documentation. Nothing is shown on
+// the screen; the camera is open only while a transaction is on the counter. Server: POST /api/display/:token/foto
+// (stored privately, opened by admins from the history page).
+import { useEffect, useRef } from 'react';
+import type { Transaction } from '@rajaemas/shared';
+import { captureJpeg, cameraSupported } from './deviceCam';
+
+const tunggu = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The step as photographed: the step itself while the transaction runs, then step + status (waiting, paid, …). */
+export const tahapFoto = (tx: Pick<Transaction, 'step' | 'status'>) => (tx.status === 'aktif' ? tx.step : `${tx.step}:${tx.status}`);
+
+export function useFotoTahap(token: string, tx: Transaction | null) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const terkirim = useRef(new Set<string>());
+  const txId = tx?.id ?? null;
+  const tahap = tx ? tahapFoto(tx) : null;
+
+  // Camera on while a transaction is on the counter, off when it leaves.
+  useEffect(() => {
+    if (!txId || !cameraSupported()) return;
+    let batal = false;
+    const v = document.createElement('video');
+    v.muted = true;
+    v.playsInline = true;
+    v.setAttribute('aria-hidden', 'true');
+    // In the page (some browsers give no frames to a detached video) but invisible and untouchable.
+    Object.assign(v.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none', zIndex: '-1' });
+    document.body.appendChild(v);
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+      .then((s) => {
+        if (batal) return s.getTracks().forEach((t) => t.stop());
+        stream.current = s;
+        v.srcObject = s;
+        video.current = v;
+        void v.play().catch(() => {});
+      })
+      .catch(() => {}); // no camera or no permission: the transaction goes on without photos
+    return () => {
+      batal = true;
+      stream.current?.getTracks().forEach((t) => t.stop());
+      stream.current = null;
+      video.current = null;
+      v.remove();
+    };
+  }, [txId]);
+
+  // One photo per step.
+  useEffect(() => {
+    if (!txId || !tahap) return;
+    const kunci = `${txId}|${tahap}`;
+    if (terkirim.current.has(kunci)) return;
+    let batal = false;
+    (async () => {
+      // wait for the camera's first frames, then a moment for its exposure to settle
+      for (let i = 0; i < 40 && !batal && !video.current?.videoWidth; i++) await tunggu(250);
+      await tunggu(1200);
+      if (batal || terkirim.current.has(kunci)) return;
+      const foto = captureJpeg(video.current, 1280, 0.75);
+      if (!foto) return;
+      terkirim.current.add(kunci);
+      fetch(`/api/display/${encodeURIComponent(token)}/foto`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ txId, tahap, foto }),
+      }).catch(() => terkirim.current.delete(kunci));
+    })();
+    return () => {
+      batal = true;
+    };
+  }, [token, txId, tahap]);
+}

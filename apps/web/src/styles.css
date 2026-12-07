@@ -2116,6 +2116,10 @@ table.items th.num { text-align: right; }
 .riwayat-filter { gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .riwayat-filter .in { width: auto; flex: 1 1 200px; max-width: 320px; }
 .foto-asli { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.foto-tablet { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.foto-tablet-kotak { display: grid; gap: 1px; padding: 0; border: 0; background: none; cursor: zoom-in; text-align: left; font: inherit; color: inherit; width: 96px; }
+.foto-tablet-kotak img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.foto-tablet-kotak small { font-size: 11px; line-height: 1.2; }
 .ttd-pusat { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; font-size: 14px; }
 
 /* Surat mutasi emas */
@@ -2135,6 +2139,21 @@ button.chk-stat { cursor: pointer; }
 .chk-terima-ringkas .bad b, .chk-tidak { color: var(--bad, #b42318); }
 .chk-tidak { font-size: 12px; white-space: nowrap; }
 .chk-selisih { color: #b54708; font-weight: 600; white-space: nowrap; }
+tr.chk-klik { cursor: pointer; }
+tr.chk-klik:hover td, tr.chk-klik.sel td { background: var(--c-gold-soft, #f6efdc); }
+.chk-detail { width: min(860px, 100%); max-height: 90vh; }
+.chk-kv { font-size: 14px; }
+.chk-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; }
+.chk-item-kepala { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.chk-angka { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 12px 0 6px; }
+.chk-angka > div { display: grid; gap: 1px; }
+.chk-angka span { font-size: 12px; color: var(--muted, #6b6475); }
+.chk-angka small { font-size: 11px; color: var(--muted, #6b6475); }
+.chk-xrf { font-size: 13px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.chk-titik { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1px 8px; white-space: nowrap; }
+.chk-foto { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.chk-foto a { display: grid; gap: 2px; text-decoration: none; color: inherit; font-size: 11px; }
+.chk-foto img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .chk-dua { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; margin-top: 12px; align-items: start; }
 .chk-dua > .card { overflow-x: auto; }
 .chk-dua td, .chk-dua th { white-space: nowrap; }

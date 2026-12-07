@@ -70,7 +70,7 @@ app.addHook('onRequest', async (req, reply) => {
     return reply.code(400).send({ error: 'Bad request' });
   }
   p = path.posix.normalize(p.replace(/\\/g, '/').replace(/\/+/g, '/')).toLowerCase();
-  if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai') || p.startsWith('/files/mentah')) return reply.code(404).send({ error: 'Not found' });
+  if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai') || p.startsWith('/files/mentah') || p.startsWith('/files/tablet')) return reply.code(404).send({ error: 'Not found' });
 });
 await app.register(fileRoutes);
 await app.register(routes);
