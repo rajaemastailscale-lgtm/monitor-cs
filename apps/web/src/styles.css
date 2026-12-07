@@ -1481,32 +1481,6 @@ body.has-appnav .grid3.grid4 { grid-template-columns: repeat(4, minmax(0, 1fr)) 
 .xrf-run-state .dot { width: 10px; height: 10px; border-radius: 50%; background: #e0a100; animation: pulse 1s infinite; }
 .xrf-run-clock { font-variant-numeric: tabular-nums; font-weight: 600; opacity: .8; }
 
-/* Uji XRF: analysis animation (customer tablet) */
-.xrf-scan { display: flex; gap: 14px; align-items: center; padding: 10px 4px 14px; }
-.xrf-scan-reticle { position: relative; width: 104px; height: 104px; flex: none; border-radius: 50%; overflow: hidden; background: radial-gradient(circle, rgba(225, 193, 98,.18), rgba(0,0,0,0) 70%); }
-.xrf-scan-reticle .ring { position: absolute; inset: 50%; width: 0; height: 0; border: 2px solid var(--gold-2, #E1C162); border-radius: 50%; transform: translate(-50%, -50%); animation: xrf-ring 2.1s ease-out infinite; opacity: 0; }
-.xrf-scan-reticle .r2 { animation-delay: .7s; }
-.xrf-scan-reticle .r3 { animation-delay: 1.4s; }
-.xrf-scan-reticle .sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(225, 193, 98,.55), rgba(225, 193, 98,0) 70deg, rgba(0,0,0,0) 360deg); animation: xrf-sweep 1.6s linear infinite; }
-.xrf-scan-reticle .cross { position: absolute; inset: 0; background:
-  linear-gradient(rgba(225, 193, 98,.45), rgba(225, 193, 98,.45)) center / 1px 100% no-repeat,
-  linear-gradient(rgba(225, 193, 98,.45), rgba(225, 193, 98,.45)) center / 100% 1px no-repeat;
-  border: 1px solid rgba(225, 193, 98,.35); border-radius: 50%; }
-.xrf-scan-reticle .core { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--gold-2, #E1C162); box-shadow: 0 0 18px 6px rgba(225, 193, 98,.6); animation: pulse 1s infinite; }
-@keyframes xrf-ring { 0% { width: 0; height: 0; opacity: .9; } 100% { width: 104px; height: 104px; opacity: 0; } }
-@keyframes xrf-sweep { to { transform: rotate(360deg); } }
-.xrf-scan-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.xrf-scan-title { display: flex; align-items: center; gap: 8px; color: var(--gold-2, #E1C162); font-weight: 700; font-size: 14px; }
-.xrf-scan-title .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: pulse 1s infinite; }
-.xrf-scan-spectrum { display: flex; align-items: flex-end; gap: 2px; height: 40px; }
-.xrf-scan-spectrum span { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: linear-gradient(to top, rgba(225, 193, 98,.35), var(--gold-2, #E1C162)); transition: height .14s linear; }
-.xrf-scan-els { display: flex; flex-wrap: wrap; gap: 6px; }
-.xrf-scan-els span { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: rgba(255,255,255,.7); border: 1px solid rgba(255,255,255,.15); transition: all .2s; }
-.xrf-scan-els span i { width: 8px; height: 8px; border-radius: 50%; }
-.xrf-scan-els span.on { color: #fff; border-color: var(--gold-2, #E1C162); box-shadow: 0 0 10px rgba(225, 193, 98,.35); }
-.xrf-scan-note { font-size: 11px; color: rgba(255,255,255,.55); }
-@media (prefers-reduced-motion: reduce) { .xrf-scan-reticle .ring, .xrf-scan-reticle .sweep { animation: none; } }
-
 /* Cek rekening (api.co.id): result on the customer tablet + badge for CS / finance */
 .bank-check { margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; }
 .bank-check.ok { background: #e7f6ec; color: #1d6b3a; border: 1px solid #a9dcb9; }
@@ -2316,24 +2290,6 @@ a { color: var(--primary-600); }
 .rating-form textarea.in { display: block; width: 100%; max-width: 480px; margin: 0; resize: none; box-sizing: border-box; }
 .rating-form > .btn { width: 100%; max-width: 480px; margin: 0; justify-content: center; }
 
-/* Customer tablet: water-scale test running ("Sedang Diuji") — gold lowered into a glass of water */
-.ap-alat { position: relative; width: 112px; height: 112px; flex: none; }
-.ap-kait { position: absolute; left: 50%; top: 0; width: 2px; height: 30px; margin-left: -1px; background: var(--primary-200); animation: ap-turun 3s ease-in-out infinite; transform-origin: top; }
-.ap-emas { position: absolute; left: 50%; top: 28px; width: 26px; height: 14px; margin-left: -13px; border-radius: 4px; background: linear-gradient(135deg, var(--secondary-200), var(--secondary-500) 55%, var(--secondary-700)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 2px 4px rgba(0, 0, 0, .3); animation: ap-celup 3s ease-in-out infinite; z-index: 1; }
-.ap-gelas { position: absolute; left: 18px; right: 18px; top: 44px; bottom: 6px; border: 2px solid rgba(255, 255, 255, .55); border-top: 0; border-radius: 0 0 12px 12px; overflow: hidden; }
-.ap-air { position: absolute; left: 0; right: 0; bottom: 0; height: 72%; background: linear-gradient(180deg, rgba(120, 190, 255, .55), rgba(60, 120, 220, .75)); animation: ap-naik 3s ease-in-out infinite; }
-.ap-air::before { content: ''; position: absolute; left: -10%; right: -10%; top: -3px; height: 6px; border-radius: 50%; background: rgba(200, 230, 255, .7); animation: ap-riak 1.5s ease-in-out infinite; }
-.ap-air i { position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, .75); animation: ap-gelembung 2.2s ease-in infinite; opacity: 0; }
-.ap-air i:nth-child(1) { left: 25%; }
-.ap-air i:nth-child(2) { left: 55%; animation-delay: .7s; width: 4px; height: 4px; }
-.ap-air i:nth-child(3) { left: 75%; animation-delay: 1.4s; }
-.air-proses .tp-judul { color: #9fd0ff; }
-@keyframes ap-celup { 0%, 15% { transform: translateY(0); } 45%, 75% { transform: translateY(42px); } 100% { transform: translateY(0); } }
-@keyframes ap-turun { 0%, 15% { transform: scaleY(1); } 45%, 75% { transform: scaleY(2.4); } 100% { transform: scaleY(1); } }
-@keyframes ap-naik { 0%, 15% { height: 72%; } 45%, 75% { height: 80%; } 100% { height: 72%; } }
-@keyframes ap-riak { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
-@keyframes ap-gelembung { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(-40px); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .air-proses * { animation: none !important; } }
 
 /* =====================================================================
    Staff pages: the app bar is a header fixed to the top edge (no longer floating),
@@ -2408,3 +2364,30 @@ html body.has-appnav .toast { bottom: calc(var(--s5) + env(safe-area-inset-botto
   .display .topbar.topbar .who, .display .topbar.topbar .step-pill + .who { margin-left: auto; }
   .display .topbar.topbar .step-pill { order: 10; flex: 1 1 100%; width: 100%; margin: var(--s2) 0 0; }
 }
+
+/* Customer tablet: test in progress (XRF, water scale) as a progress bar — dark panel like the other
+   check cards, a bright gradient bar (XRF purple→gold, water scale blue→purple) with a moving sheen. */
+.uji-progress { --up-a: var(--primary-400); --up-b: var(--secondary-400); --up-glow: rgba(212, 175, 55, .45); --up-soft: var(--secondary-300);
+  display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 16px; color: #fff;
+  background: radial-gradient(120% 100% at 0% 0%, var(--primary-700), var(--primary-900) 70%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.uji-progress.up-air { --up-a: var(--info-500); --up-b: var(--primary-400); --up-glow: rgba(59, 130, 246, .45); --up-soft: #9fd0ff; }
+.up-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.up-judul { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: var(--up-soft); }
+.up-judul .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 currentColor; animation: up-denyut 1.4s ease-out infinite; flex: none; }
+.up-pct { font-size: 28px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.up-bar { position: relative; height: 14px; border-radius: 99px; background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .35); overflow: hidden; }
+.up-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--up-a), var(--up-b)); box-shadow: 0 0 14px var(--up-glow); transition: width .25s linear; overflow: hidden; }
+.up-bar i::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, .28) 0 10px, transparent 10px 22px); background-size: 44px 100%; animation: up-garis .9s linear infinite; }
+.up-tahap { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.up-tahap li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, .5); }
+.up-tahap li.now { color: #fff; font-weight: 600; }
+.up-tahap li.done { color: rgba(255, 255, 255, .8); }
+.up-ic { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .7); }
+.up-tahap li.now .up-ic { background: linear-gradient(135deg, var(--up-a), var(--up-b)); color: #fff; box-shadow: 0 0 10px var(--up-glow); }
+.up-tahap li.done .up-ic { background: var(--success-500); color: #fff; }
+.up-catatan { color: rgba(255, 255, 255, .65); font-size: 12px; line-height: 1.4; }
+@keyframes up-garis { to { background-position: 44px 0; } }
+@keyframes up-denyut { 0% { box-shadow: 0 0 0 0 currentColor; } 100% { box-shadow: 0 0 0 8px transparent; } }
+@media (max-width: 480px) { .up-tahap { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .uji-progress * { animation: none !important; } }

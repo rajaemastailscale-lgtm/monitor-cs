@@ -425,7 +425,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               </small>
             </header>
             <div className="body">
-              <XrfReveal cek={tx.jenis === 'cek'} item={item} phase={phase} processing={!!proc && proc.itemId === item.id} />
+              <XrfReveal cek={tx.jenis === 'cek'} item={item} phase={phase} processing={!!proc && proc.itemId === item.id} since={proc?.itemId === item.id ? proc.startedAt : undefined} />
             </div>
           </div>
           <div className="card">
@@ -433,7 +433,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan air <small>uji kepadatan emas</small>
             </header>
             <div className="body">
-              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} running={live.airRun?.itemId === item.id && live.airRun.phase === phase} />
+              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} running={live.airRun?.itemId === item.id && live.airRun.phase === phase} since={live.airRun?.startedAt} />
             </div>
           </div>
         </CheckSlider>

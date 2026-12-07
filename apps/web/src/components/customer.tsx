@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { XRF_POINTS, kadar, kadarAcuan, karat, karatAcuan, persen, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
-import { AirProses, SedangDiperiksa } from './ui';
+import { SedangDiperiksa, UjiProgress } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
 const ELEMENT_COLORS: Record<string, string> = { Au: '#D4AF37', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
@@ -10,7 +10,7 @@ const ELEMENT_COLORS: Record<string, string> = { Au: '#D4AF37', Ag: '#a9b1bb', C
  * Customer view of the XRF test. The staff uploads the machine's PDF; the
  * customer only sees the machine analysing and each test point appearing.
  */
-export function XrfReveal({ item, phase, processing, cek }: { item: Item | null; phase: Phase; processing: boolean; cek?: boolean }) {
+export function XrfReveal({ item, phase, processing, since, cek }: { item: Item | null; phase: Phase; processing: boolean; /** when CS pressed Mulai uji XRF */ since?: string; cek?: boolean }) {
   const points = item?.[phase].xrf ?? [];
   const need = XRF_POINTS[phase];
   // Reveal new points one by one so the result feels like it comes off the machine.
@@ -59,7 +59,14 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
         ))}
       </div>
       {processing ? (
-        <XrfScan point={points.length + 1} />
+        <UjiProgress
+          tema="xrf"
+          judul={`Uji XRF titik ${points.length + 1}`}
+          since={since}
+          durasi={25}
+          tahap={['Menyiapkan sinar-X', 'Menembak titik uji', 'Membaca spektrum logam', 'Menghitung kadar']}
+          catatan="Hasil tampil di sini begitu alat selesai mengukur."
+        />
       ) : (
         analysing && (
           <div className="analysing">
@@ -110,60 +117,6 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
   );
 }
 
-const SCAN_ELS = ['Au', 'Ag', 'Cu', 'Zn'];
-const SPECTRUM = 28;
-
-/**
- * "Pengecekan XRF" animation while the officer tests the gold: an X-ray reticle with expanding rings
- * and a sweep, a flickering energy spectrum, and the elements being looked for, until the real result
- * arrives (then XrfReveal shows the point). Purely visual: no numbers, so nothing can be mistaken for a result.
- */
-export function XrfScan({ point }: { point: number }) {
-  const [t, setT] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setT((n) => n + 1), 140);
-    return () => clearInterval(id);
-  }, []);
-  // deterministic pseudo-random per tick so all bars move together without Math.random churn
-  const rnd = (i: number) => {
-    const x = Math.sin((t + 1) * 12.9898 + i * 78.233) * 43758.5453;
-    return x - Math.floor(x);
-  };
-  return (
-    <div className="xrf-scan" aria-live="polite">
-      <div className="xrf-scan-reticle" aria-hidden>
-        <span className="ring r1" />
-        <span className="ring r2" />
-        <span className="ring r3" />
-        <span className="sweep" />
-        <span className="cross" />
-        <span className="core" />
-      </div>
-      <div className="xrf-scan-side">
-        <div className="xrf-scan-title">
-          <span className="dot" /> Sinar-X menganalisis titik {point}…
-        </div>
-        <div className="xrf-scan-spectrum" aria-hidden>
-          {Array.from({ length: SPECTRUM }).map((_, i) => {
-            // a travelling wave plus noise — decorative, it does not suggest any element
-            const h = Math.min(1, 0.12 + Math.abs(Math.sin(i * 0.45 - t * 0.35)) * 0.55 + rnd(i) * 0.25);
-            return <span key={i} style={{ height: `${Math.round(h * 100)}%` }} />;
-          })}
-        </div>
-        <div className="xrf-scan-els">
-          {SCAN_ELS.map((el, i) => (
-            <span key={el} className={Math.floor(t / 4) % SCAN_ELS.length === i ? 'on' : ''}>
-              <i style={{ background: ELEMENT_COLORS[el] ?? '#737373' }} />
-              {ELEMENT_NAMES[el]}
-            </span>
-          ))}
-        </div>
-        <div className="xrf-scan-note">Hasil tampil di sini begitu alat selesai mengukur.</div>
-      </div>
-    </div>
-  );
-}
-
 const ICON: Record<TimelineEntry['kind'], string> = { info: '•', timbang: '⚖', xrf: '◎', koreksi: '!', pelanggan: '✓' };
 
 /** "Yang terjadi pada emas Anda" — every staff action, including corrections. */
@@ -203,7 +156,7 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
  * captured with the result (no weights, density or list of measurements).
  * feed: set while the water-scale camera (edge camera "air") sends pictures.
  */
-export function AirReveal({ item, phase, live, feed, running }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean; /** CS started the water-scale test of this item */ running?: boolean }) {
+export function AirReveal({ item, phase, live, feed, running, since }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean; /** CS started the water-scale test of this item */ running?: boolean; since?: string }) {
   const p = item?.[phase];
   const airs = p?.airs ?? [];
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
@@ -211,7 +164,17 @@ export function AirReveal({ item, phase, live, feed, running }: { item: Item | n
   const fresh = !!live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at);
   const shown = airs.find((a) => a.id === chosen) ?? airs.at(-1) ?? null;
   const measuring = fresh || (!shown && !!feed);
-  if (running) return <AirProses />;
+  if (running)
+    return (
+      <UjiProgress
+        tema="air"
+        judul="Uji timbangan air"
+        since={since}
+        durasi={60}
+        tahap={['Menimbang di udara', 'Menimbang di dalam air', 'Menghitung kepadatan', 'Menentukan kadar']}
+        catatan="Emas ditimbang di udara dan di dalam air untuk mengukur kepadatannya. Hasil tampil setelah petugas menyimpannya."
+      />
+    );
   return (
     <div className="xrf-reveal air-reveal">
       <div className="panel air-display has-overlay">

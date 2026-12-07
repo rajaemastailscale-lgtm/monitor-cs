@@ -454,30 +454,43 @@ export function TimbangProses() {
   );
 }
 
-/** Customer tablet while CS runs the water-scale test: gold lowered into water, bubbles rising. */
-export function AirProses() {
+/**
+ * Customer tablet while a test runs (XRF or water scale): a progress bar with the stages of the test.
+ * The device gives no real progress, so the bar follows the time since CS pressed Mulai: fast at first,
+ * then slower, and it stops at 95 % until the result arrives — it never shows "done" before it is.
+ */
+export function UjiProgress({ tema, judul, tahap, since, durasi, catatan }: { tema: 'xrf' | 'air'; judul: string; tahap: string[]; since?: string; /** usual length of the test, seconds */ durasi: number; catatan: string }) {
+  const mulai = useRef(since ? new Date(since).getTime() : Date.now());
+  if (since) mulai.current = new Date(since).getTime();
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const detik = Math.max(0, (now - mulai.current) / 1000);
+  const p = 0.95 * (1 - Math.exp(-detik / (durasi / 2.3)));
+  const pct = Math.round(p * 100);
+  const aktif = Math.min(tahap.length - 1, Math.floor((p / 0.95) * tahap.length));
   return (
-    <div className="panel timbang-proses air-proses" role="status">
-      <div className="ap-alat" aria-hidden>
-        <span className="ap-kait" />
-        <span className="ap-gelas">
-          <span className="ap-air">
-            <i />
-            <i />
-            <i />
-          </span>
+    <div className={`uji-progress up-${tema}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={judul}>
+      <div className="up-head">
+        <span className="up-judul">
+          <span className="dot" /> {judul}
         </span>
-        <span className="ap-emas" />
+        <b className="up-pct">{pct}%</b>
       </div>
-      <div className="tp-teks">
-        <span className="tp-judul">
-          <span className="dot" /> Sedang Diuji
-        </span>
-        <span className="tp-bar">
-          <i />
-        </span>
-        <small>Emas ditimbang di udara dan di dalam air untuk mengukur kepadatannya. Hasil tampil di sini setelah petugas menyimpannya.</small>
+      <div className="up-bar">
+        <i style={{ width: `${Math.max(4, pct)}%` }} />
       </div>
+      <ol className="up-tahap">
+        {tahap.map((t, i) => (
+          <li key={t} className={i < aktif ? 'done' : i === aktif ? 'now' : ''}>
+            <span className="up-ic">{i < aktif ? '✓' : i + 1}</span>
+            {t}
+          </li>
+        ))}
+      </ol>
+      <small className="up-catatan">{catatan}</small>
     </div>
   );
 }
