@@ -34,17 +34,19 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
   const k = done && item ? kadar(item[phase]) : null;
   const analysing = processing || shown < points.length;
   const acuan = item?.[phase].acuan;
-  // CS set the kadar from one measurement (not the XRF average): the customer sees that kadar only, no XRF detail.
-  if (item && acuan && acuan.sumber !== 'rata') {
+  // Kadar typed by CS = the water scale (the only manual kadar): the customer sees that kadar only, no XRF detail.
+  if (item && acuan?.sumber === 'air') {
     const ka = kadarAcuan(item[phase]);
     return (
       <div className="xrf-reveal">
         <div className="xrf-result">
-          Kadar ditetapkan petugas: <b>{ka != null ? persen(ka) : '–'}</b> {ka != null && <span className="karat">{karat(ka)}K</span>}
+          Kadar dari timbangan air: <b>{ka != null ? persen(ka) : '–'}</b> {ka != null && <span className="karat">{karat(ka)}K</span>}
         </div>
       </div>
     );
   }
+
+  const chosenXrf = acuan?.sumber === 'xrf' ? acuan.id : null;
 
   return (
     <div className="xrf-reveal">
@@ -67,13 +69,14 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
       )}
       {!analysing && !visible.length && <div className="muted-dark">Menunggu uji kadar dimulai. Petugas akan menembakkan XRF di beberapa titik.</div>}
       {visible.map((x) => (
-        <div key={x.id} className="xrf-point">
+        <div key={x.id} className={`xrf-point ${chosenXrf === x.id ? 'chosen' : ''}`}>
           <div className="xrf-head">
             <span>
               Titik {x.pointNo} <small>{fmtTime(x.measuredAt)}</small>
             </span>
             <b>Emas {persen(x.au)}</b>
           </div>
+          {chosenXrf === x.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
           <div className="stack">
             {Object.entries(x.elements)
               .sort((a, b) => b[1] - a[1])
@@ -94,7 +97,7 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
           </div>
         </div>
       ))}
-      {k != null && (
+      {k != null && !chosenXrf && (
         <div className="xrf-result">
           <div className="xrf-rumus">
             Rata-rata {visible.length} titik = ({visible.map((x) => persen(x.au)).join(' + ')}) ÷ {visible.length}
