@@ -97,6 +97,22 @@ test('foto latih: simpan, cocokkan dengan catatan CS, cek admin pusat, unduh', {
   }
   assert.equal(await jumlah(), 2);
 
+  // "Mulai uji timbangan air": the tablet animates until the result is saved
+  const { room } = await import('./realtime.ts');
+  assert.equal((await call('cs', 'POST', `/api/items/${item.id}/air-run`, { phase: 'awal', on: true })).statusCode, 200);
+  assert.equal(room(counter.id).airRun?.itemId, item.id);
+  // CS types the kadar and karat shown on the water scale (no AI)
+  const manual = await call('cs', 'POST', `/api/items/${item.id}/air`, { phase: 'awal', from: 'manual', kadar: 75.1, karat: 18 });
+  assert.equal(manual.statusCode, 200, manual.body);
+  assert.deepEqual([manual.json().air.kadar, manual.json().air.karat, manual.json().air.sumber, manual.json().air.kadarDari], [75.1, 18, 'manual', 'alat']);
+  assert.equal(room(counter.id).airRun, null, 'uji selesai saat hasil disimpan');
+  assert.equal((await call('cs', 'POST', `/api/items/${item.id}/air`, { phase: 'awal', from: 'manual', kadar: 75.1, karat: 30 })).statusCode, 400);
+  assert.equal(await jumlah(), 3);
+  const { karatAcuan } = await import('@rajaemas/shared');
+  const fase = { berat: null, beratSumber: null, beratFoto: null, nonEmas: 0, foto: null, xrf: [], airs: [manual.json().air] } as any;
+  assert.equal(karatAcuan({ ...fase, acuan: { sumber: 'air', id: manual.json().air.id } }), 18);
+  assert.equal(karatAcuan({ ...fase, airs: [{ ...manual.json().air, karat: null }], acuan: { sumber: 'air', id: manual.json().air.id } }), 18);
+
   for (const role of ['cs', 'admin']) for (const u of ['/api/admin/latih-air', '/api/admin/latih-air.tar']) assert.equal((await call(role, 'GET', u)).statusCode, 403);
   const list = (await call('superadmin', 'GET', '/api/admin/latih-air?status=belum')).json();
   assert.ok(list.rows.some((r: any) => r.id === ids[2] && r.label.layar === 'hi' && r.url.startsWith('/files/latih-air/')));

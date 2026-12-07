@@ -517,6 +517,16 @@ export function kadarAcuan(p: PhaseData): number | null {
   return p.airs?.find((x) => x.id === a.id)?.kadar ?? null;
 }
 
+/** Karat of the chosen measurement: the karat CS typed from the water scale's display, else from the kadar. */
+export function karatAcuan(p: PhaseData): number | null {
+  const a = p.acuan;
+  if (a?.sumber === 'air') {
+    const r = p.airs?.find((x) => x.id === a.id);
+    if (r?.karat != null) return r.karat;
+  }
+  return karat(kadarAcuan(p));
+}
+
 /** A water-scale result is in but CS has not chosen yet which measurement counts. */
 /**
  * Solid pieces (bars, coins): XRF only reads the surface, so the first check also needs the water scale

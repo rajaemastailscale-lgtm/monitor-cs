@@ -109,6 +109,9 @@ interface Room {
   /** XRF test started by CS ("Mulai uji XRF"): the customer tablet animates until it stops. */
   xrfRun: { itemId: string; phase: string; startedAt: number } | null;
   xrfRunTimer?: NodeJS.Timeout;
+  /** Water-scale test started by CS ("Mulai uji timbangan air"): the customer tablet animates until it stops. */
+  airRun: { itemId: string; phase: string; startedAt: number } | null;
+  airRunTimer?: NodeJS.Timeout;
 }
 
 const rooms = new Map<string, Room>();
@@ -116,7 +119,7 @@ const rooms = new Map<string, Room>();
 export function room(counterId: string): Room {
   let r = rooms.get(counterId);
   if (!r) {
-    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null, airCam: null, xrfRun: null };
+    r = { clients: new Set(), agent: null, deviceCams: new Set(), frames: new Map(), scale: null, weighing: false, previewUntil: 0, edgeStatus: null, edgeAt: 0, deviceScale: null, deviceAir: null, airCam: null, xrfRun: null, airRun: null };
     rooms.set(counterId, r);
   }
   return r;
@@ -167,6 +170,7 @@ export async function joinClient(counterId: string, ws: WebSocket, kind: Kind) {
   send(ws, { type: 'air_live', reading: r.deviceAir });
   if (r.airCam) send(ws, { type: 'air_cam_live', reading: r.airCam });
   send(ws, xrfRunMsg(r));
+  send(ws, airRunMsg(r));
   if (kind === 'staff') {
     send(ws, { type: 'xrf_unassigned', list: await unassignedXrf(counterId) });
     send(ws, { type: 'antrian_call', call: await panggilanCounter(counterId) });
@@ -204,6 +208,28 @@ export function touchXrfRun(counterId: string) {
   if (!r.xrfRun) return;
   clearTimeout(r.xrfRunTimer);
   r.xrfRunTimer = setTimeout(() => setXrfRun(counterId, null), XRF_RUN_IDLE_MS);
+}
+
+const AIR_RUN_IDLE_MS = 5 * 60_000; // stops by itself when CS forgets to save or cancel
+
+function airRunMsg(r: Room) {
+  return r.airRun
+    ? { type: 'air_run', on: true, itemId: r.airRun.itemId, phase: r.airRun.phase, startedAt: new Date(r.airRun.startedAt).toISOString() }
+    : { type: 'air_run', on: false };
+}
+
+/** CS starts / stops the water-scale test of an item; every screen of the counter follows. */
+export function setAirRun(counterId: string, run: { itemId: string; phase: string } | null) {
+  const r = room(counterId);
+  clearTimeout(r.airRunTimer);
+  r.airRun = run ? { ...run, startedAt: Date.now() } : null;
+  if (run) r.airRunTimer = setTimeout(() => setAirRun(counterId, null), AIR_RUN_IDLE_MS);
+  broadcast(counterId, airRunMsg(r));
+}
+
+/** A water-scale result was saved: the test of that item is over. */
+export function endAirRun(counterId: string, itemId: string) {
+  if (room(counterId).airRun?.itemId === itemId) setAirRun(counterId, null);
 }
 
 /** The scale LCD area (counter scale_roi) to the edge, which reads the display itself. */

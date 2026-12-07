@@ -433,7 +433,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan air <small>uji kepadatan emas</small>
             </header>
             <div className="body">
-              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />
+              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} running={live.airRun?.itemId === item.id && live.airRun.phase === phase} />
             </div>
           </div>
         </CheckSlider>

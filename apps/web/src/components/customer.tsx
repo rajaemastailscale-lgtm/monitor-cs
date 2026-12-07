@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { XRF_POINTS, kadar, kadarAcuan, karat, persen, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
+import { XRF_POINTS, kadar, kadarAcuan, karat, karatAcuan, persen, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
-import { SedangDiperiksa } from './ui';
+import { AirProses, SedangDiperiksa } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
 const ELEMENT_COLORS: Record<string, string> = { Au: '#D4AF37', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
@@ -40,7 +40,7 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
     return (
       <div className="xrf-reveal">
         <div className="xrf-result">
-          Kadar dari timbangan air: <b>{ka != null ? persen(ka) : '–'}</b> {ka != null && <span className="karat">{karat(ka)}K</span>}
+          Kadar dari timbangan air: <b>{ka != null ? persen(ka) : '–'}</b> {ka != null && <span className="karat">{karatAcuan(item[phase])?.toLocaleString('id-ID')}K</span>}
         </div>
       </div>
     );
@@ -203,7 +203,7 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
  * captured with the result (no weights, density or list of measurements).
  * feed: set while the water-scale camera (edge camera "air") sends pictures.
  */
-export function AirReveal({ item, phase, live, feed }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean }) {
+export function AirReveal({ item, phase, live, feed, running }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean; /** CS started the water-scale test of this item */ running?: boolean }) {
   const p = item?.[phase];
   const airs = p?.airs ?? [];
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
@@ -211,6 +211,7 @@ export function AirReveal({ item, phase, live, feed }: { item: Item | null; phas
   const fresh = !!live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at);
   const shown = airs.find((a) => a.id === chosen) ?? airs.at(-1) ?? null;
   const measuring = fresh || (!shown && !!feed);
+  if (running) return <AirProses />;
   return (
     <div className="xrf-reveal air-reveal">
       <div className="panel air-display has-overlay">

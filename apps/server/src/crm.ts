@@ -23,7 +23,7 @@ import {
   kadarAcuan,
   labelAcuan,
   subNo,
-  karat,
+  karatAcuan,
   nilaiPhase,
   totalTx,
   waNumber,
@@ -149,7 +149,7 @@ function phaseOut(tx: Transaction, it: Item, p: PhaseData) {
     purity_au_pct: k,
     // which measurement set the purity for the price (chosen by CS): "Rata-rata XRF (3 titik)", "XRF titik 2", "Timbangan air #1"
     purity_source: labelAcuan(p),
-    karat: karat(k),
+    karat: karatAcuan(p),
     fine_gold_g: r3(beratBersih(p) != null && k != null ? (beratBersih(p)! * k) / 100 : null),
     price_class: h.kelas,
     price_per_gram: h.perGram,

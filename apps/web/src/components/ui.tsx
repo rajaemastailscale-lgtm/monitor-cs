@@ -67,6 +67,8 @@ export function TopBar({
     <div className="topbar" ref={ref}>
       <Brand />
       {where && <div className="where">{where}</div>}
+      {/* staff pages: AdminLinks puts the menu here (see AdminLinks.tsx) */}
+      <div className="topnav-slot" />
       {step && compact && idx >= 0 && (
         <div className="step-pill" aria-label={`Langkah ${idx + 1} dari ${STEPS.length}: ${STEPS[idx].label}`}>
           <b>{STEPS[idx].label}</b>
@@ -450,6 +452,46 @@ export function TimbangProses() {
       </div>
     </div>
   );
+}
+
+/** Customer tablet while CS runs the water-scale test: gold lowered into water, bubbles rising. */
+export function AirProses() {
+  return (
+    <div className="panel timbang-proses air-proses" role="status">
+      <div className="ap-alat" aria-hidden>
+        <span className="ap-kait" />
+        <span className="ap-gelas">
+          <span className="ap-air">
+            <i />
+            <i />
+            <i />
+          </span>
+        </span>
+        <span className="ap-emas" />
+      </div>
+      <div className="tp-teks">
+        <span className="tp-judul">
+          <span className="dot" /> Sedang Diuji
+        </span>
+        <span className="tp-bar">
+          <i />
+        </span>
+        <small>Emas ditimbang di udara dan di dalam air untuk mengukur kepadatannya. Hasil tampil di sini setelah petugas menyimpannya.</small>
+      </div>
+    </div>
+  );
+}
+
+/** m:ss since a start time, ticking every second. */
+export function RunClock({ since }: { since?: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!since) return null;
+  const sec = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
+  return <small className="xrf-run-clock">{`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</small>;
 }
 
 export function SedangDiperiksa() {

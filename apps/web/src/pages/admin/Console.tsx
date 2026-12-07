@@ -44,7 +44,7 @@ import {
 } from '@rajaemas/shared';
 import { api, fmtTime, getToken, setToken, useCounterLive, type AntrianCall, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
-import { CamPanel, CheckSlider, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
+import { CamPanel, CheckSlider, RunClock, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { FotoProfil } from '../../components/FotoProfil';
@@ -213,7 +213,7 @@ export default function Console() {
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} airRoi={counter?.airRoi ?? null} demo={!!me.staff.demo} />
+          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} demo={!!me.staff.demo} />
         ) : (
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
@@ -983,7 +983,6 @@ function ActiveTx({
   run,
   scaleOcr,
   scaleRoi,
-  airRoi,
   demo,
 }: {
   demo?: boolean;
@@ -993,7 +992,6 @@ function ActiveTx({
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   scaleOcr: boolean;
   scaleRoi: ScaleRoi | null;
-  airRoi: ScaleRoi | null;
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
@@ -1249,8 +1247,7 @@ function ActiveTx({
               </small>
             </header>
             <div className="body">
-              <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} roi={airRoi} />
-              {(!!live.airCam || (scaleOcr && !!live.frames.air)) && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
+              <AirScalePanel item={item} phase={phase} run={run} cek={cek} live={live} />
             </div>
           </div>
         </CheckSlider>
@@ -1776,17 +1773,6 @@ function TtdCs({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>,
       </button>
     </div>
   );
-}
-
-function RunClock({ since }: { since?: string }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
-  if (!since) return null;
-  const sec = Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000));
-  return <small className="xrf-run-clock">{`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`}</small>;
 }
 
 function XrfUpload({

@@ -90,6 +90,8 @@ export interface CounterLive {
   /** XRF analysis in progress: CS pressed "Mulai uji XRF" (mode device) or a PEDX PDF is being read. */
   xrfProcessing: { itemId: string; phase: string; startedAt?: string; mode?: 'device' | 'pdf' } | null;
   antrianCall: AntrianCall | null;
+  /** Water-scale test in progress: CS pressed "Mulai uji timbangan air". */
+  airRun: { itemId: string; phase: string; startedAt: string } | null;
 }
 
 /** Live counter state over WebSocket (reconnects automatically). */
@@ -111,6 +113,7 @@ export function useCounterLive(path: string | null): CounterLive {
     unassigned: [],
     xrfProcessing: null,
     antrianCall: null,
+    airRun: null,
   });
   const ref = useRef<WebSocket | null>(null);
 
@@ -164,6 +167,8 @@ export function useCounterLive(path: string | null): CounterLive {
               return { ...p, agentOnline: m.online, frames: m.online ? p.frames : {} };
             case 'xrf_processing':
               return { ...p, xrfProcessing: m.on ? { itemId: m.itemId, phase: m.phase, startedAt: m.startedAt, mode: m.mode ?? 'pdf' } : null };
+            case 'air_run':
+              return { ...p, airRun: m.on ? { itemId: m.itemId, phase: m.phase, startedAt: m.startedAt } : null };
             case 'xrf_unassigned':
               return { ...p, unassigned: m.list };
             case 'antrian_call':

@@ -69,7 +69,7 @@ import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
 import { LOKASI_SQL, POSISI_SQL, mutasiRoutes } from './mutasi.ts';
 import { saveFile, readStored, fileUrl, kompres } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun, setAirRun, endAirRun } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
@@ -2224,7 +2224,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'kamera' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string; bacaId?: string };
+    const b = (req.body ?? {}) as { phase?: string; from?: 'device' | 'kamera' | 'manual'; beratUdara?: number; beratAir?: number; densitas?: number; kadar?: number; hapus?: string; bacaId?: string; karat?: number };
     const phase = parsePhase(b.phase);
     if (!phaseOpen(it.step, phase)) throw bad(phase === 'awal' ? 'Hasil cek awal terkunci setelah tahap persetujuan' : 'Timbangan air validasi hanya di tahap validasi');
     const col = phaseCols(phase);
@@ -2263,8 +2263,8 @@ export async function routes(app: FastifyInstance) {
         beratAir: num(b.beratAir, 0, 5000),
         densitas: num(b.densitas, 1, 22),
         kadar: num(b.kadar, 0, 100),
-        // karat on the display, unless CS corrected the kadar afterwards
-        karat: baca?.read.karat != null && Number(b.kadar) === baca.read.kadar ? baca.read.karat : null,
+        // typed by CS from the device display; else the karat the camera read, unless CS corrected the kadar afterwards
+        karat: num(b.karat, 0.01, 24) ?? (baca?.read.karat != null && Number(b.kadar) === baca.read.kadar ? baca.read.karat : null),
         alat: null,
         sumber: b.from === 'kamera' ? 'kamera' : 'manual',
       };
@@ -2292,6 +2292,7 @@ export async function routes(app: FastifyInstance) {
     };
     await q(`UPDATE items SET ${col}_air = $1 WHERE id = $2`, [JSON.stringify([...list, air]), id]);
     if (src.sumber === 'kamera') await cocokkanLatih(it.counter_id, src);
+    endAirRun(it.counter_id, id);
     await audit(it.tx_id, s.nama, 'item.air', { itemId: id, phase, no: list.length + 1, densitas: air.densitas, kadar: air.kadar, sumber: air.sumber, alat: air.alat });
     await publishTx(it.counter_id);
     return { ok: true, air };
@@ -2510,6 +2511,20 @@ export async function routes(app: FastifyInstance) {
     const on = body.on !== false;
     setXrfRun(it.counter_id, on ? { itemId: id, phase } : null);
     await audit(it.tx_id, s.nama, on ? 'xrf.start' : 'xrf.stop', { itemId: id, phase });
+    return { ok: true, on };
+  });
+
+  // CS starts / stops the water-scale test of an item: the customer tablet shows "Sedang diuji" meanwhile.
+  app.post('/api/items/:id/air-run', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const it = await itemForStaff(s, id);
+    const body = (req.body ?? {}) as { phase?: Phase; on?: boolean };
+    const phase = parsePhase(body.phase);
+    const on = body.on !== false;
+    if (on && !phaseOpen(it.step, phase)) throw bad(phase === 'awal' ? 'Hasil cek awal terkunci setelah tahap persetujuan' : 'Timbangan air validasi hanya di tahap validasi');
+    setAirRun(it.counter_id, on ? { itemId: id, phase } : null);
+    await audit(it.tx_id, s.nama, on ? 'air.start' : 'air.stop', { itemId: id, phase });
     return { ok: true, on };
   });
 
