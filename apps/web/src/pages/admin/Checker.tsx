@@ -1,16 +1,17 @@
 // Checker emas: gold the branch bought, item by item, with a 58 mm thermal label per item
-// (kode barang + Code 128 barcode, jenis, gramasi, kadar, karat, no. transaksi + QR to the XRF report). Printed from the browser to the
+// (kode barang + Code 128 barcode, jenis, nama, berat bersih, karat, petugas). Printed from the browser to the
 // thermal printer installed on this PC; the page is sized 58 mm wide.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { STATUS_LABEL, beratBersih, finalPhase, gram, hargaItem, kadar, kadarAcuan, karat, subNo, persen, type Item, type PriceTable, type TxStatus } from '@rajaemas/shared';
+import { STATUS_LABEL, teksSni, beratBersih, finalPhase, gram, hargaItem, kadar, kadarAcuan, karat, subNo, persen, type Item, type PriceTable, type TxStatus, POSISI_LABEL, type PosisiEmas } from '@rajaemas/shared';
 import { api, fmtDate, getToken } from '../../api';
 import { Qr, TopBar, useToast } from '../../components/ui';
 import { Barcode } from '../../components/Barcode';
 import BranchSwitch from '../../components/BranchSwitch';
 import AdminLinks from './AdminLinks';
+import { CheckerDashboard, CheckerMutasi, LacakBarang } from './CheckerPanel';
 
-type CItem = Item & { labelPrintedAt: string | null };
+type CItem = Item & { labelPrintedAt: string | null; posisi?: PosisiEmas; lokasi?: string };
 interface CTx {
   id: string;
   no: string;
@@ -37,6 +38,9 @@ export default function Checker() {
   const [onlyNew, setOnlyNew] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [printing, setPrinting] = useState<Label[]>([]);
+  const [tab, setTab] = useState<'dashboard' | 'barang' | 'mutasi'>('dashboard');
+  const [mutasiAwal, setMutasiAwal] = useState<string | null>(null); // letter opened from the dashboard
+  const [lacak, setLacak] = useState<string | null>(null);
   const [toast, showToast] = useToast();
 
   const load = () => api<CTx[]>(`/api/checker/items?q=${encodeURIComponent(query)}`).then(setRows, (e) => showToast(e.message));
@@ -88,6 +92,24 @@ export default function Checker() {
         <div className="page-title">
           <h1>Checker emas</h1>
         </div>
+        <div className="chips chk-tab" style={{ marginBottom: 16 }}>
+          {(
+            [
+              ['dashboard', 'Dashboard'],
+              ['barang', 'Barang & label'],
+              ['mutasi', 'Surat mutasi'],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => (setMutasiAwal(null), setTab(k))}>
+              {l}
+            </button>
+          ))}
+        </div>
+        {lacak && <LacakBarang id={lacak} tutup={() => (setLacak(null), load())} toast={showToast} />}
+        {tab === 'dashboard' && <CheckerDashboard toast={showToast} keMutasi={(id) => (setMutasiAwal(id ?? null), setTab('mutasi'))} />}
+        {tab === 'mutasi' && <CheckerMutasi key={mutasiAwal ?? ''} awal={mutasiAwal} toast={showToast} onLacak={setLacak} />}
+        {tab === 'barang' && (
+        <>
         <div className="row" style={{ flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 16 }}>
           <input className="in" style={{ width: 280 }} placeholder="Cari kode barang / no. transaksi / penjual" value={query} onChange={(e) => setQuery(e.target.value)} />
           <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
@@ -125,6 +147,8 @@ export default function Checker() {
                   <th className="num">Berat bersih</th>
                   <th className="num">Kadar</th>
                   <th>Karat</th>
+                  <th>Kode SNI</th>
+                  <th>Posisi</th>
                   <th>Label</th>
                   <th />
                 </tr>
@@ -169,6 +193,15 @@ export default function Checker() {
                         {persen(k)}
                       </td>
                       <td data-label="Karat">{k != null && <span className="karat">{hargaItem(tx, it, p).kelas ?? `${karat(k)}K`}</span>}</td>
+                      <td data-label="Kode SNI">{k != null ? <b>{teksSni(k)}</b> : '–'}</td>
+                      <td data-label="Posisi">
+                        {it.posisi && (
+                          <button className="link-btn" onClick={() => setLacak(it.id)} title="Lacak barang">
+                            {POSISI_LABEL[it.posisi]}
+                            {it.posisi !== 'stok' || it.lokasi !== tx.branch ? ` · ${(it.lokasi ?? '').replace(/^RAJA EMAS\s*-\s*/i, '')}` : ''}
+                          </button>
+                        )}
+                      </td>
                       <td data-label="Label">
                         {it.labelPrintedAt ? <span className="pill ok">✓ {fmtDate(it.labelPrintedAt)}</span> : <span className="pill wait">Belum</span>}
                       </td>
@@ -184,6 +217,8 @@ export default function Checker() {
             </table>
           )}
         </div>
+        </>
+        )}
       </div>
       <div className="thermal-sheet" aria-hidden>
         {printing.map((l) => (
@@ -195,35 +230,19 @@ export default function Checker() {
   );
 }
 
-/** One 58 mm label: what the gold is, its weight and fineness, where it came from. */
+/** One 58 mm label, kept short: brand, item code, kind, name, net weight, karat, staff. */
 function ThermalLabel({ tx, it }: Label) {
   const p = finalPhase(it);
   const k = kadarAcuan(p);
   return (
     <div className="thermal-label">
       <div className="tl-brand">RAJA EMAS INDONESIA</div>
-      <div className="tl-sub">{tx.branch}</div>
       {it.kodeBarang && (
         <div className="tl-kode">
           <Barcode value={it.kodeBarang} height={42} module={1.4} />
           <b>{it.kodeBarang}</b>
         </div>
       )}
-      <div className="tl-rule" />
-      <div className="tl-row">
-        <span>No. transaksi</span>
-        <b>{tx.no}</b>
-      </div>
-      <div className="tl-row">
-        <span>Tanggal</span>
-        <b>{new Date(tx.tanggal).toLocaleDateString('id-ID')}</b>
-      </div>
-      <div className="tl-row">
-        <span>Item</span>
-        <b>
-          #{it.no} · {it.reportCode}
-        </b>
-      </div>
       <div className="tl-rule" />
       <div className="tl-big">{it.jenis.toUpperCase()}</div>
       <div className="tl-name">
@@ -236,41 +255,14 @@ function ThermalLabel({ tx, it }: Label) {
           <b>{gram(beratBersih(p))}</b>
         </div>
         <div>
-          <span>Kadar Au</span>
-          <b>{persen(k)}</b>
-        </div>
-        <div>
           <span>Karat</span>
           <b>{k != null ? (hargaItem(tx, it, p).kelas ?? `${karat(k)}K`) : '–'}</b>
         </div>
-        <div>
-          <span>Berat kotor</span>
-          <b>{gram(p.berat)}</b>
-        </div>
       </div>
-      {p.nonEmas > 0 && <div className="tl-row"><span>Non-emas</span><b>{gram(p.nonEmas)}</b></div>}
-      <div className="tl-row">
-        <span>Kondisi</span>
-        <b>{it.kondisi}</b>
-      </div>
-      {(it.parts ?? []).map((pt, i) => (
-        <div className="tl-row" key={pt.id}>
-          <span>
-            {subNo(it.no, i)} {pt.nama}
-          </span>
-          <b>{pt.berat != null ? gram(pt.berat) : '–'}</b>
-        </div>
-      ))}
       <div className="tl-row">
         <span>Petugas</span>
         <b>{tx.staff}</b>
       </div>
-      {it.reportUrl && (
-        <div className="tl-qr">
-          <Qr value={location.origin + it.reportUrl} size={90} />
-          <span>Laporan uji XRF</span>
-        </div>
-      )}
     </div>
   );
 }

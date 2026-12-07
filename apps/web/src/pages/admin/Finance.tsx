@@ -7,6 +7,7 @@ import { STATUS_LABEL, rupiah, type Transaction, type TxStatus } from '@rajaemas
 import { api, fmtDate, getToken } from '../../api';
 import { RekeningBadge, TopBar, useToast } from '../../components/ui';
 import AdminLinks from './AdminLinks';
+import { SignaturePad } from '../../components/SignaturePad';
 
 interface Row {
   id: string;
@@ -20,6 +21,8 @@ interface Row {
   paid_by_nama: string | null;
   hs_validated_at: string | null;
   hs_validated_nama: string | null;
+  pusat_ttd_at: string | null;
+  pusat_ttd_nama: string | null;
   received_at: string | null;
   created_at: string;
   signed_at: string | null;
@@ -315,9 +318,15 @@ export default function Finance() {
 
 function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => void; onError: (msg: string) => void }) {
   const [bukti, setBukti] = useState<string | null>(null);
+  const [ttd, setTtd] = useState<string | null>(null);
+  const [tandaTangan, setTandaTangan] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  useEffect(() => setBukti(null), [row.id]);
+  useEffect(() => {
+    setBukti(null);
+    setTtd(null);
+    setTandaTangan(false);
+  }, [row.id]);
   const act = async (fn: () => Promise<unknown>, msg: string) => {
     setBusy(true);
     try {
@@ -453,6 +462,38 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
             Batalkan status dibayar
           </button>
         )}
+        <div className="ttd-pusat">
+          <b>Tanda tangan Pusat di nota</b>{' '}
+          {row.pusat_ttd_at ? (
+            <span className="pill ok">
+              ✓ {row.pusat_ttd_nama} · {new Date(row.pusat_ttd_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+            </span>
+          ) : !row.hs_validated_at ? (
+            <span className="muted">setelah Head Store memvalidasi</span>
+          ) : tandaTangan ? (
+            <>
+              <div style={{ marginTop: 8 }}>
+                <SignaturePad onChange={setTtd} />
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <button
+                  className="btn sm"
+                  disabled={busy || !ttd}
+                  onClick={() => act(() => api(`/api/finance/tx/${row.id}/ttd-pusat`, { body: { ttd } }), 'Nota ditandatangani Pusat')}
+                >
+                  Simpan tanda tangan
+                </button>
+                <button className="btn ghost sm" onClick={() => setTandaTangan(false)}>
+                  Batal
+                </button>
+              </div>
+            </>
+          ) : (
+            <button className="btn ghost sm" onClick={() => setTandaTangan(true)}>
+              Tanda tangani sebagai Pusat
+            </button>
+          )}
+        </div>
         <p style={{ marginBottom: 0 }}>
           <a href={row.notaUrl} target="_blank">
             Buka nota

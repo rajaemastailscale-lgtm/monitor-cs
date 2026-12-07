@@ -29,8 +29,7 @@ import {
   kadarAcuan,
   hargaItem,
   nilaiPhase,
-  phaseStarted,
-} from '@rajaemas/shared';
+  phaseStarted, teksSni } from '@rajaemas/shared';
 import TidakJadi from '../../components/TidakJadi';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
@@ -312,6 +311,11 @@ function HasilRingkas({ tx, phase, selectedId }: { tx: Transaction; phase: Phase
             Kadar <b>{k != null ? persen(k) : '–'}</b>
             {h?.kelas ? ` · ${h.kelas}` : ''}
           </span>
+          {k != null && (
+            <span>
+              Kode SNI <b>{teksSni(k)}</b>
+            </span>
+          )}
           {!cek && (
             <span>
               Harga/gram <b>{rupiah(h?.perGram)}</b>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, gramasi, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, terbilang, totalTx, type Ownership, type Transaction, identitas } from '@rajaemas/shared';
+import { METODE_BAYAR_LABEL, STATUS_LABEL, finalPhase, subNo, gram, gramasi, hargaItem, kadar, kadarAcuan, nilaiPhase, persen, rupiah, teksSni, terbilang, totalTx, type Ownership, type Transaction, identitas } from '@rajaemas/shared';
 import { api, fmtDate } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
@@ -153,10 +153,10 @@ function NotaJual({ tx }: { tx: NotaTx }) {
                   <td>{it.no}</td>
                   <td>
                     {it.jenis} {it.nama} {h.kelas && <b>{h.kelas}</b>}
-                    <span className="nota-kadar-singkat"> · {persen(kadarAcuan(p))}</span>
+                    <span className="nota-kadar-singkat"> · {persen(kadarAcuan(p))} · SNI {teksSni(kadarAcuan(p))}</span>
                     <small className="muted">
                       {' '}
-                      · kadar {persen(kadarAcuan(p))} · berat kotor {gram(p.berat)}
+                      · kadar {persen(kadarAcuan(p))} · kode SNI {teksSni(kadarAcuan(p))} · berat kotor {gram(p.berat)}
                       {p.nonEmas > 0 ? ` · non-emas ${gram(p.nonEmas)}` : ''}
                       {(it.parts ?? []).length > 0 ? ` · termasuk ${(it.parts ?? []).map((pt, i) => `${subNo(it.no, i)} ${pt.nama}`).join(', ')}` : ''}
                     </small>
@@ -250,7 +250,13 @@ function NotaJual({ tx }: { tx: NotaTx }) {
           <KotakTtd judul="Dibayar Oleh" ttd={tx.ttdCs?.url} nama={tx.ttdCs?.nama ?? tx.staff.nama} peran="Customer Service" />
           <KotakTtd judul="Disetujui Oleh" ttd={tx.signatureUrl} nama={tx.customer.nama} peran="Penjual" />
           <KotakTtd judul="Diperiksa Oleh" ttd={tx.headStore?.ttdUrl} nama={tx.headStore?.by} peran="Head Store" />
-          <KotakTtd judul="Diketahui Pusat" nama={tx.bank ? tx.paidBy : null} peran="Pusat / Finance" kosong="tanda tangan & cap pusat" />
+          <KotakTtd
+            judul="Diketahui Pusat"
+            ttd={tx.ttdPusat?.url}
+            nama={tx.ttdPusat?.nama ?? (tx.bank ? tx.paidBy : null)}
+            peran="Pusat / Finance"
+            kosong="tanda tangan & cap pusat"
+          />
         </div>
         {tx.documents.length > 0 && (
           <div className="nota-dokumen">

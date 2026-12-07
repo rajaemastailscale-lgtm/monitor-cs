@@ -651,3 +651,56 @@ CREATE TABLE IF NOT EXISTS foto_mentah (
 );
 CREATE INDEX IF NOT EXISTS foto_mentah_tx_idx ON foto_mentah (tx_id);
 CREATE INDEX IF NOT EXISTS foto_mentah_ktp_idx ON foto_mentah (ktp_path) WHERE ktp_path IS NOT NULL;
+
+-- v39: tanda tangan elektronik Pusat di nota pembelian ("Diketahui Pusat"), oleh admin pusat atau finance yang
+-- memegang cabangnya, setelah Head Store memvalidasi. Tidak menahan pembayaran.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS pusat_ttd_path text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS pusat_ttd_nama text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS pusat_ttd_at timestamptz;
+
+-- v40: posisi tiap barang emas (bukan hanya per transaksi) dan surat mutasi antarcabang.
+-- items.posisi NULL = mengikuti transaksinya (diperiksa → stok saat dibayar, dikembalikan bila batal/cek);
+-- diisi bila barang berpindah: dikirim (dalam mutasi) → stok di cabang tujuan, bermasalah, dilebur, dijual.
+-- items.lokasi_branch_id NULL = cabang transaksinya. item_log mencatat setiap perpindahan.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS posisi text;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS lokasi_branch_id uuid;
+CREATE TABLE IF NOT EXISTS item_log (
+  id bigserial PRIMARY KEY,
+  item_id uuid NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  posisi text NOT NULL,
+  branch_id uuid,
+  mutasi_id uuid,
+  catatan text,
+  oleh text,
+  at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS item_log_item_idx ON item_log (item_id, at);
+CREATE TABLE IF NOT EXISTS mutasi (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  no text NOT NULL UNIQUE,
+  dari_branch_id uuid NOT NULL REFERENCES branches(id),
+  ke_branch_id uuid NOT NULL REFERENCES branches(id),
+  status text NOT NULL DEFAULT 'dikirim',     -- dikirim | diterima | diterima_sebagian | batal
+  catatan text,
+  dibuat_id uuid,
+  dibuat_nama text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  diterima_nama text,
+  diterima_at timestamptz,
+  catatan_terima text,
+  batal_alasan text
+);
+CREATE INDEX IF NOT EXISTS mutasi_dari_idx ON mutasi (dari_branch_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS mutasi_ke_idx ON mutasi (ke_branch_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS mutasi_item (
+  mutasi_id uuid NOT NULL REFERENCES mutasi(id) ON DELETE CASCADE,
+  item_id uuid NOT NULL REFERENCES items(id),
+  kode text NOT NULL,
+  berat numeric(10,3),          -- berat bersih saat dikirim
+  kadar numeric(6,2),
+  diterima boolean,             -- NULL = belum diperiksa penerima
+  berat_terima numeric(10,3),
+  catatan text,
+  PRIMARY KEY (mutasi_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS mutasi_seq (branch_id uuid NOT NULL, hari text NOT NULL, n int NOT NULL, PRIMARY KEY (branch_id, hari));

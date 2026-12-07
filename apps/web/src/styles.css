@@ -2116,3 +2116,32 @@ table.items th.num { text-align: right; }
 .riwayat-filter { gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .riwayat-filter .in { width: auto; flex: 1 1 200px; max-width: 320px; }
 .foto-asli { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ttd-pusat { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; font-size: 14px; }
+
+/* Surat mutasi emas */
+.mutasi-ttd { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; text-align: center; font-size: 13px; }
+.mutasi-ttd-ruang { height: 64px; display: flex; align-items: flex-end; justify-content: center; }
+.mutasi-qr { display: flex; gap: 12px; align-items: center; margin-top: 20px; font-size: 12px; }
+
+/* Checker: dashboard, mutasi, lacak barang */
+.chk-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.chk-stat { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); text-align: left; font: inherit; color: inherit; }
+.chk-stat b { font-size: 22px; }
+.chk-stat.bad { border-color: #f1b8b2; background: #fff5f4; }
+.chk-stat.live { border-color: var(--gold); background: #fffaf0; }
+button.chk-stat { cursor: pointer; }
+.chk-terima-ringkas { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.chk-terima-ringkas .warn b { color: #b54708; }
+.chk-terima-ringkas .bad b, .chk-tidak { color: var(--bad, #b42318); }
+.chk-tidak { font-size: 12px; white-space: nowrap; }
+.chk-selisih { color: #b54708; font-weight: 600; white-space: nowrap; }
+.chk-dua { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; margin-top: 12px; align-items: start; }
+.chk-dua > .card { overflow-x: auto; }
+.chk-dua td, .chk-dua th { white-space: nowrap; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--purple, #6b3fa0); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
+.lacak-latar { position: fixed; inset: 0; background: rgba(20, 10, 30, .45); display: grid; place-items: center; z-index: 50; padding: 16px; }
+.lacak { width: min(560px, 100%); max-height: 85vh; overflow: auto; }
+.lacak header { display: flex; gap: 8px; align-items: center; }
+.lacak-garis { list-style: none; padding: 0 0 0 18px; margin: 14px 0; border-left: 2px solid var(--line); display: grid; gap: 12px; }
+.lacak-garis li { position: relative; }
+.lacak-garis li::before { content: ''; position: absolute; left: -24px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); }

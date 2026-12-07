@@ -66,6 +66,7 @@ import {
   type StaffSession,
 } from './auth.ts';
 import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
+import { LOKASI_SQL, POSISI_SQL, mutasiRoutes } from './mutasi.ts';
 import { saveFile, readStored, fileUrl, kompres } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
@@ -1581,7 +1582,7 @@ export async function routes(app: FastifyInstance) {
     const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo, t.paid_by, t.paid_by_nama,
-              t.hs_validated_at, t.hs_validated_nama, t.paid_proof_path, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
+              t.hs_validated_at, t.hs_validated_nama, t.paid_proof_path, t.pusat_ttd_at, t.pusat_ttd_nama, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
               s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
          FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
         WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
@@ -1647,6 +1648,28 @@ export async function routes(app: FastifyInstance) {
     const t = await txFinance(s, (req.params as { id: string }).id);
     if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi tidak sedang menunggu pembayaran');
     await payout(t, s, (req.body as any)?.bukti);
+    return { ok: true };
+  });
+
+  // "Diketahui Pusat" on the nota: admin pusat or a finance account holding the branch signs once, after the Head
+  // Store validated (also after payment). Does not hold the payout.
+  app.post('/api/finance/tx/:id/ttd-pusat', { bodyLimit: 2 * 1024 * 1024 }, async (req) => {
+    const s = financeOf(req);
+    const t = await txFinance(s, (req.params as { id: string }).id);
+    if (!t.hs_validated_at || !['menunggu_pembayaran', 'dibayar', 'lunas'].includes(t.status)) throw bad('Nota ditandatangani Pusat setelah Head Store memvalidasi');
+    if (t.pusat_ttd_path) throw bad('Nota ini sudah ditandatangani Pusat');
+    const ttd = String((req.body as any)?.ttd ?? '');
+    if (!ttd) throw bad('Tanda tangan wajib diisi');
+    const img = decodeUpload(ttd, false);
+    if (img.buf.length > 1024 * 1024) throw bad('Gambar tanda tangan terlalu besar');
+    const path = await saveFile('ttd', img.buf, img.ext);
+    const r = await q(
+      `UPDATE transactions SET pusat_ttd_path = $2, pusat_ttd_nama = $3, pusat_ttd_at = now() WHERE id = $1 AND pusat_ttd_path IS NULL RETURNING id`,
+      [t.id, path, s.nama],
+    );
+    if (!r.length) throw bad('Nota ini sudah ditandatangani Pusat');
+    await audit(t.id, `${s.nama} (pusat)`, 'pusat.ttd', { path, role: s.role });
+    await publishTx(t.counter_id);
     return { ok: true };
   });
 
@@ -1782,7 +1805,7 @@ export async function routes(app: FastifyInstance) {
   // ---------- Checker emas: label termal (jenis, gramasi, kadar) untuk emas yang sudah dibeli cabang ----------
   const checkerOf = (req: FastifyRequest) => {
     const s = staffOf(req);
-    if (s.role !== 'checker' && !isAdmin(s.role)) throw new HttpError(403, 'Khusus checker emas');
+    if (s.role !== 'checker' && s.role !== 'headstore' && !isAdmin(s.role)) throw new HttpError(403, 'Khusus checker emas');
     return s;
   };
 
@@ -1812,6 +1835,87 @@ export async function routes(app: FastifyInstance) {
     }
   }
 
+  await mutasiRoutes(app, { assignKodeBarang });
+
+  // Checker dashboard: the check queue, work per day and per branch, where the gold items are.
+  // Branch staff: their branch. Admin pusat: every branch (?branch= for one).
+  app.get('/api/checker/dashboard', async (req) => {
+    const s = staffOf(req);
+    if (!['checker', 'headstore', 'admin', 'superadmin'].includes(s.role)) throw new HttpError(403, 'Khusus checker');
+    const f = req.query as { hari?: string; branch?: string };
+    const hari = Math.min(90, Math.max(1, Number(f.hari) || 14));
+    const cabang: string[] | null =
+      s.role !== 'superadmin' ? [s.branchId] : f.branch && /^[0-9a-f-]{36}$/.test(f.branch) ? [f.branch] : null;
+    // Net weight (approximation of finalPhase: the re-weighed value when there is one).
+    const BERAT = `GREATEST(0, COALESCE(i.val_berat, i.awal_berat, 0) - CASE WHEN i.val_berat IS NOT NULL THEN i.val_non_emas ELSE i.awal_non_emas END)`;
+    const [antrean, perHari, perCabang, posisi, penerimaan] = await Promise.all([
+      q(
+        `SELECT t.id, t.no, t.status, t.step, t.jenis, t.created_at, t.customer->>'nama' AS nama, c.nama AS counter, s.nama AS cs, b.nama AS branch,
+                count(i.id)::int AS item, count(i.id) FILTER (WHERE i.awal_berat IS NOT NULL)::int AS ditimbang
+           FROM transactions t JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id JOIN branches b ON b.id = t.branch_id
+           LEFT JOIN items i ON i.tx_id = t.id
+          WHERE t.status IN ('aktif','menunggu_validasi','menunggu_pembayaran') AND t.jenis <> 'beli' AND NOT t.demo
+            AND ($1::uuid[] IS NULL OR t.branch_id = ANY($1)) AND t.created_at > now() - interval '2 days'
+          GROUP BY t.id, c.nama, s.nama, b.nama ORDER BY t.created_at LIMIT 100`,
+        [cabang],
+      ),
+      q(
+        `WITH tx AS (
+           SELECT t.id, t.created_at, t.status IN ('dibayar','lunas') AS dibeli, t.total, count(i.id) AS item, COALESCE(sum(${BERAT}), 0) AS berat
+             FROM transactions t LEFT JOIN items i ON i.tx_id = t.id
+            WHERE t.jenis <> 'beli' AND NOT t.demo AND ($1::uuid[] IS NULL OR t.branch_id = ANY($1))
+              AND t.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') - ($2::int - 1) * interval '1 day') AT TIME ZONE 'Asia/Jakarta'
+            GROUP BY t.id)
+         SELECT to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS hari, count(*)::int AS transaksi,
+                count(*) FILTER (WHERE dibeli)::int AS dibeli, sum(item)::int AS item,
+                COALESCE(sum(berat) FILTER (WHERE dibeli), 0)::float AS berat, COALESCE(sum(total) FILTER (WHERE dibeli), 0)::bigint AS nilai
+           FROM tx GROUP BY 1 ORDER BY 1 DESC`,
+        [cabang, hari],
+      ),
+      q(
+        `SELECT b.id, b.nama, count(DISTINCT t.id)::int AS transaksi,
+                count(DISTINCT t.id) FILTER (WHERE t.status IN ('dibayar','lunas'))::int AS dibeli, count(i.id)::int AS item,
+                COALESCE(sum(${BERAT}) FILTER (WHERE t.status IN ('dibayar','lunas')), 0)::float AS berat
+           FROM transactions t JOIN branches b ON b.id = t.branch_id LEFT JOIN items i ON i.tx_id = t.id
+          WHERE t.jenis <> 'beli' AND NOT t.demo AND ($1::uuid[] IS NULL OR t.branch_id = ANY($1))
+            AND t.created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') - ($2::int - 1) * interval '1 day') AT TIME ZONE 'Asia/Jakarta'
+          GROUP BY b.id ORDER BY berat DESC, b.nama LIMIT 200`,
+        [cabang, hari],
+      ),
+      q(
+        `SELECT ${POSISI_SQL} AS posisi, count(*)::int AS n, COALESCE(sum(${BERAT}), 0)::float AS berat
+           FROM items i JOIN transactions t ON t.id = i.tx_id
+          WHERE t.jenis <> 'beli' AND NOT t.demo AND ($1::uuid[] IS NULL OR ${LOKASI_SQL} = ANY($1))
+            AND ${POSISI_SQL} IN ('stok','dikirim','bermasalah')
+          GROUP BY 1`,
+        [cabang],
+      ),
+      // Receipts at this branch: letters still waiting, then those received within the period, with the
+      // re-weighed difference and the items that did not arrive.
+      q(
+        `SELECT m.id, m.no, m.status, bd.nama AS dari, bk.nama AS ke, m.created_at, m.dibuat_nama, m.diterima_at, m.diterima_nama,
+                count(mi.item_id)::int AS n, count(mi.item_id) FILTER (WHERE mi.diterima)::int AS n_diterima,
+                count(mi.item_id) FILTER (WHERE mi.diterima = false)::int AS n_tidak,
+                COALESCE(sum(mi.berat), 0)::float AS berat,
+                COALESCE(sum(COALESCE(mi.berat_terima, mi.berat)) FILTER (WHERE mi.diterima), 0)::float AS berat_terima,
+                COALESCE(sum(mi.berat_terima - mi.berat) FILTER (WHERE mi.diterima AND mi.berat_terima IS NOT NULL), 0)::float AS selisih
+           FROM mutasi m JOIN branches bd ON bd.id = m.dari_branch_id JOIN branches bk ON bk.id = m.ke_branch_id
+           LEFT JOIN mutasi_item mi ON mi.mutasi_id = m.id
+          WHERE ($1::uuid[] IS NULL OR m.ke_branch_id = ANY($1))
+            AND (m.status = 'dikirim'
+                 OR (m.status <> 'batal' AND m.diterima_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') - ($2::int - 1) * interval '1 day') AT TIME ZONE 'Asia/Jakarta'))
+          GROUP BY m.id, bd.nama, bk.nama
+          ORDER BY (m.status = 'dikirim') DESC, COALESCE(m.diterima_at, m.created_at) DESC LIMIT 100`,
+        [cabang, hari],
+      ),
+    ]);
+    const mutasiMasuk = await one(
+      `SELECT count(*)::int AS n FROM mutasi WHERE status = 'dikirim' AND ($1::uuid[] IS NULL OR ke_branch_id = ANY($1))`,
+      [cabang],
+    );
+    return { hari, semuaCabang: !cabang, antrean, perHari: perHari.map((r) => ({ ...r, nilai: Number(r.nilai) })), perCabang, posisi, penerimaan, mutasiMasuk: mutasiMasuk.n };
+  });
+
   app.get('/api/checker/items', async (req) => {
     const s = checkerOf(req);
     const f = req.query as { q?: string; status?: string };
@@ -1826,10 +1930,12 @@ export async function routes(app: FastifyInstance) {
     await assignKodeBarang(s.branchId, ids.map((r) => r.id));
     const txs = await loadTxMany(ids.map((r) => r.id));
     const printed = await q(
-      `SELECT id, label_printed_at FROM items WHERE tx_id = ANY($1::uuid[])`,
+      `SELECT i.id, i.label_printed_at, ${POSISI_SQL} AS posisi, bl.nama AS lokasi
+         FROM items i JOIN transactions t ON t.id = i.tx_id JOIN branches bl ON bl.id = ${LOKASI_SQL} WHERE i.tx_id = ANY($1::uuid[])`,
       [ids.map((r) => r.id)],
     );
     const pmap = new Map(printed.map((r) => [r.id, r.label_printed_at?.toISOString() ?? null]));
+    const posisi = new Map(printed.map((r) => [r.id, { posisi: r.posisi, lokasi: r.lokasi }]));
     return txs.map((tx) => ({
       id: tx.id,
       no: tx.no,
@@ -1841,7 +1947,7 @@ export async function routes(app: FastifyInstance) {
       hargaMurni: tx.hargaMurni,
       hargaTabel: tx.hargaTabel,
       jenis: tx.jenis,
-      items: tx.items.map((it) => ({ ...it, labelPrintedAt: pmap.get(it.id) ?? null })),
+      items: tx.items.map((it) => ({ ...it, labelPrintedAt: pmap.get(it.id) ?? null, ...posisi.get(it.id) })),
     }));
   });
 

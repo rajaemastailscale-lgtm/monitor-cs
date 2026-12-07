@@ -396,6 +396,8 @@ export interface Transaction {
   invalid?: { at: string; alasan: string; oleh: string | null } | null;
   /** Jual: the CS signed the nota after the customer ("Dibayar oleh"), before the Head Store. */
   ttdCs?: { url: string; nama: string | null; at: string } | null;
+  /** "Diketahui Pusat": admin pusat or the branch's finance signs electronically after the Head Store validated. */
+  ttdPusat?: { url: string; nama: string | null; at: string } | null;
 }
 
 /**
@@ -454,6 +456,36 @@ export function karat(kadarPct: number | null): number | null {
   if (kadarPct >= 99) return 24;
   return Math.max(0, Math.min(23, Math.floor((kadarPct * 24) / 100 + 1e-9)));
 }
+
+/**
+ * Gold codes (fineness in parts per thousand, as stamped on jewellery) for the grades of SNI 8880 "Barang-barang emas"
+ * (8 K – 24 K). One table: adjust here if the standard document says otherwise.
+ */
+export const KODE_SNI: { kode: string; karat: string; min: number }[] = [
+  { kode: '999', karat: '24K', min: 99.9 },
+  { kode: '990', karat: '24K', min: 99.0 },
+  { kode: '958', karat: '23K', min: 95.8 },
+  { kode: '916', karat: '22K', min: 91.6 },
+  { kode: '875', karat: '21K', min: 87.5 },
+  { kode: '833', karat: '20K', min: 83.3 },
+  { kode: '750', karat: '18K', min: 75.0 },
+  { kode: '700', karat: '17K', min: 70.0 },
+  { kode: '585', karat: '14K', min: 58.5 },
+  { kode: '500', karat: '12K', min: 50.0 },
+  { kode: '417', karat: '10K', min: 41.7 },
+  { kode: '375', karat: '9K', min: 37.5 },
+  { kode: '333', karat: '8K', min: 33.3 },
+];
+/** SNI code of a measured gold content: the highest grade it fully meets (a code never claims more gold than measured). */
+export function kodeSni(kadarPct: number | null | undefined): { kode: string; karat: string } | null {
+  if (kadarPct == null) return null;
+  const g = KODE_SNI.find((x) => kadarPct + 1e-9 >= x.min);
+  return g ? { kode: g.kode, karat: g.karat } : null;
+}
+export const teksSni = (kadarPct: number | null | undefined) => {
+  const k = kodeSni(kadarPct);
+  return k ? `${k.kode} (${k.karat})` : 'di bawah 8K';
+};
 
 export function karatRange(k: number): [number, number] {
   if (k >= 24) return [99, 100];
@@ -809,3 +841,21 @@ export function waPesan(kind: WaKind, tx: Transaction, origin: string): WaPesan 
 }
 
 export const maskNorek = (n: string) => (n.length > 4 ? '•'.repeat(n.length - 4) + n.slice(-4) : n);
+
+/** Where one gold item is (items.posisi; tracking per item, surat mutasi). */
+export type PosisiEmas = 'diperiksa' | 'stok' | 'dikirim' | 'bermasalah' | 'dilebur' | 'dijual' | 'dikembalikan';
+export const POSISI_LABEL: Record<PosisiEmas, string> = {
+  diperiksa: 'Dalam proses transaksi',
+  stok: 'Di cabang',
+  dikirim: 'Dalam pengiriman (mutasi)',
+  bermasalah: 'Bermasalah (tidak diterima)',
+  dilebur: 'Dilebur',
+  dijual: 'Dijual',
+  dikembalikan: 'Dikembalikan ke pelanggan',
+};
+export const MUTASI_STATUS_LABEL: Record<string, string> = {
+  dikirim: 'Dikirim',
+  diterima: 'Diterima',
+  diterima_sebagian: 'Diterima sebagian',
+  batal: 'Dibatalkan',
+};

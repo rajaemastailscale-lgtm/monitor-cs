@@ -12,7 +12,7 @@ const ITEMS = [
   { to: '/admin/kamera', label: 'Kamera', icon: 'videocam', roles: COUNTER },
   { to: '/headstore', label: 'Head Store', icon: 'verified_user', roles: ['headstore', ...ADMIN] },
   { to: '/finance', label: 'Finance', icon: 'payments', roles: ['finance', 'superadmin'] },
-  { to: '/checker', label: 'Checker', icon: 'fact_check', roles: ['checker', ...ADMIN] },
+  { to: '/checker', label: 'Checker', icon: 'fact_check', roles: ['checker', 'headstore', ...ADMIN] },
   { to: '/edge', label: 'Edge', icon: 'router', roles: ADMIN },
   { to: '/admin/pengaturan', label: 'Pengaturan', icon: 'settings', roles: ADMIN },
 ];

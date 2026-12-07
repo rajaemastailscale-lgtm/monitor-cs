@@ -167,6 +167,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     paidBy: t.paid_by_nama ?? null,
     headStore: t.hs_validated_at ? { validatedAt: t.hs_validated_at.toISOString(), by: t.hs_validated_nama ?? null, catatan: t.hs_catatan ?? null, ttdUrl: fileUrl(t.hs_ttd_path) } : null,
     invalid: t.invalid_at ? { at: t.invalid_at.toISOString(), alasan: t.invalid_alasan ?? '', oleh: t.invalid_nama ?? null } : null,
+    ttdPusat: t.pusat_ttd_path ? { url: fileUrl(t.pusat_ttd_path)!, nama: t.pusat_ttd_nama ?? null, at: t.pusat_ttd_at.toISOString() } : null,
     ttdCs: t.cs_ttd_path ? { url: fileUrl(t.cs_ttd_path)!, nama: t.cs_ttd_nama ?? null, at: t.cs_ttd_at.toISOString() } : null,
   };
 }
