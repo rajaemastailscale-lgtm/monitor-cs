@@ -4,6 +4,7 @@ import { LM_RAJA_EMAS, gram, gramasi, persen, rupiah, type DocRef } from '@rajae
 import { api } from '../../api';
 import { Brand, PrintBar, Qr } from '../../components/ui';
 import { COMPANY } from '../../config';
+import PdfHalaman from '../../components/PdfHalaman';
 
 /** Frozen copy of a signed document (server: documents.ts). Rendered as stored — never recomputed. */
 interface Doc {
@@ -57,48 +58,64 @@ interface Doc {
 const waktu = (iso: string) =>
   new Date(iso).toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' }) + ' WIB';
 
-/** Opened inside the tablet's document viewer: Android cannot show a PDF there. */
-const inFrame = window.self !== window.top;
 
 export default function Dokumen() {
   const { slug = '' } = useParams();
   const [d, setD] = useState<Doc | null>(null);
   const [err, setErr] = useState('');
+  const [pdfGagal, setPdfGagal] = useState(false);
   useEffect(() => {
     api<Doc>(`/api/public/dokumen/${slug}`, { auth: false }).then(setD, (e) => setErr(e.message));
   }, [slug]);
+  // e-meterai still being stamped: look again until the stamped letter is there
+  const menunggu = d?.meterai && (d.meterai.status === 'antre' || d.meterai.status === 'proses');
+  useEffect(() => {
+    if (!menunggu) return;
+    const t = setInterval(() => api<Doc>(`/api/public/dokumen/${slug}`, { auth: false }).then(setD, () => {}), 15_000);
+    return () => clearInterval(t);
+  }, [slug, menunggu]);
   if (err) return <div className="doc">{err}</div>;
   if (!d) return <div className="doc muted">Memuat…</div>;
   const c = d.content;
   const sale = d.kind === 'persetujuan';
   const buy = d.kind === 'pembelian';
+  const bermeterai = d.meterai?.status === 'selesai' && !!d.meterai.pdfUrl && !pdfGagal;
 
   return (
     <>
       <PrintBar />
-      {d.meterai && d.meterai.status !== 'gagal' && (
+      {/* A stamped letter is shown as the stamped PDF itself (the e-meterai is a signature over that file). */}
+      {bermeterai ? (
         <div className="doc-meterai noprint">
           <span className="ms" aria-hidden>
-            {d.meterai.status === 'selesai' ? 'verified_user' : 'history'}
+            verified_user
           </span>
           <div className="grow">
-            {d.meterai.status === 'selesai' ? (
-              <>
-                <b>Surat ini sudah dibubuhi e-meterai</b>
-                {d.meterai.at && <> pada {waktu(d.meterai.at)}</>}.{' '}
-                {inFrame ? 'Pindai QR surat ini dengan HP Anda untuk mengunduh PDF-nya.' : 'File PDF inilah yang memuat e-meterai.'}
-              </>
-            ) : (
-              'E-meterai surat ini sedang diproses. Buka lagi halaman ini nanti untuk mengunduh PDF-nya.'
-            )}
+            <b>Surat bermeterai</b>
+            {d.meterai!.at && <> · e-meterai dibubuhkan {waktu(d.meterai!.at)}</>}
           </div>
-          {d.meterai.pdfUrl && !inFrame && (
-            <a className="btn" href={d.meterai.pdfUrl} target="_blank" rel="noreferrer">
-              Buka PDF bermeterai
-            </a>
-          )}
+        </div>
+      ) : (
+        d.meterai &&
+        d.meterai.status !== 'gagal' &&
+        d.meterai.status !== 'selesai' && (
+          <div className="doc-meterai noprint">
+            <span className="ms" aria-hidden>
+              history
+            </span>
+            <div className="grow">E-meterai surat ini sedang dibubuhkan. Setelah selesai, halaman ini otomatis menampilkan surat bermeterai.</div>
+          </div>
+        )
+      )}
+      {bermeterai && d.tidakBerlaku && (
+        <div className="nota-void" style={{ maxWidth: 800, margin: '12px auto 0' }}>
+          <b>⛔ Surat ini TIDAK BERLAKU</b>
+          {d.tidakBerlaku.at ? ` sejak ${waktu(d.tidakBerlaku.at)}` : ''} — {d.tidakBerlaku.alasan}.
         </div>
       )}
+      {bermeterai ? (
+        <PdfHalaman url={d.meterai!.pdfUrl!} gagal={() => setPdfGagal(true)} />
+      ) : (
       <div className="doc">
         <div className="head">
           <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>
@@ -326,6 +343,7 @@ export default function Dokumen() {
           </div>
         )}
       </div>
+      )}
       <div className="noprint" style={{ textAlign: 'center', marginBottom: 30 }}>
         <button className="btn" onClick={() => print()}>
           Simpan / cetak PDF

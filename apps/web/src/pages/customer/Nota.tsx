@@ -48,10 +48,12 @@ function MeteraiNota({ tx }: { tx: Transaction }) {
       <b>E-METERAI</b>
       {m.status === 'selesai' ? (
         <>
-          <span>✓ Dibubuhkan pada {d.no}</span>
-          <a href={m.pdfUrl ?? d.url} target="_blank" rel="noreferrer">
-            Lihat surat bermeterai ↗
-          </a>
+          <span>
+            ✓ Dibubuhkan pada{' '}
+            <a href={d.url} target="_blank" rel="noreferrer">
+              {d.no}
+            </a>
+          </span>
         </>
       ) : (
         <span>{m.status === 'gagal' ? 'Sedang diulang' : 'Sedang dibubuhkan'} pada {d.no}</span>

@@ -4,17 +4,12 @@ import { api } from '../api';
 
 const LABEL = { antre: 'E-meterai: antre', proses: 'E-meterai: diproses', selesai: 'Surat bermeterai', gagal: 'E-meterai gagal' } as const;
 
-/** Staff: e-meterai state of the ownership letter, with the stamped PDF or the reason + "Coba lagi". */
+/** Staff: e-meterai state of the ownership letter (the letter itself shows the stamped version), or the reason + "Coba lagi". */
 export default function MeteraiInfo({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => unknown }) {
   const [busy, setBusy] = useState(false);
   const m = tx.documents.find((d) => d.kind === 'kepemilikan')?.meterai;
   if (!m) return null;
-  if (m.status === 'selesai' && m.pdfUrl)
-    return (
-      <a className="btn ghost sm" style={{ textDecoration: 'none' }} href={m.pdfUrl} target="_blank" rel="noreferrer">
-        {LABEL.selesai} (PDF) ↗
-      </a>
-    );
+  if (m.status === 'selesai') return <span className="pill ok">✓ {LABEL.selesai}</span>;
   const masalah = m.status === 'gagal' || !!m.error;
   return (
     <>
