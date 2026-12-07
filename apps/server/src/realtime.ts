@@ -6,12 +6,19 @@ import { fileUrl } from './storage.ts';
 import { onPanggilan, panggilanCounter } from './antrian.ts';
 
 /** Device XRF readings not yet attached to an item, for this counter (or un-stamped). */
+/**
+ * Device readings CS may still attach on counter $1: not attached yet, and received during the transaction
+ * now on the counter — readings from an earlier customer never carry over (no transaction: none).
+ */
+export const XRF_SESI_SQL = `item_id IS NULL AND (counter_id = $1 OR counter_id IS NULL)
+  AND created_at >= (SELECT t.created_at FROM counters c JOIN transactions t ON t.id = c.active_tx_id WHERE c.id = $1)`;
+
 export async function unassignedXrf(counterId: string) {
   const rows = await q<any>(
     `SELECT id, au, elements, method, name AS sample_name, measured_at, photo_path,
             best_match, reading_no, serial_number
        FROM xrf_device_readings
-      WHERE item_id IS NULL AND (counter_id = $1 OR counter_id IS NULL)
+      WHERE ${XRF_SESI_SQL}
       ORDER BY measured_at DESC
       LIMIT 50`,
     [counterId],
@@ -46,8 +53,7 @@ export function startXrfWatch() {
       if (![...r.clients].some((c) => c.kind === 'staff')) continue;
       try {
         const row = await one<{ n: number; m: Date | null }>(
-          `SELECT count(*)::int AS n, max(created_at) AS m FROM xrf_device_readings
-            WHERE item_id IS NULL AND (counter_id = $1 OR counter_id IS NULL)`,
+          `SELECT count(*)::int AS n, max(created_at) AS m FROM xrf_device_readings WHERE ${XRF_SESI_SQL}`,
           [counterId],
         );
         const sig = `${row?.n ?? 0}:${row?.m ? row.m.getTime() : 0}`;

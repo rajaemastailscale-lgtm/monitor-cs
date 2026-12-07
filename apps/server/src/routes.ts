@@ -69,7 +69,7 @@ import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
 import { LOKASI_SQL, POSISI_SQL, mutasiRoutes } from './mutasi.ts';
 import { saveFile, readStored, fileUrl, kompres } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun, setAirRun, endAirRun } from './realtime.ts';
+import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun, setAirRun, endAirRun, XRF_SESI_SQL } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
@@ -1284,6 +1284,7 @@ export async function routes(app: FastifyInstance) {
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: harga.hargaMurni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
     await publishTx(cid);
+    await publishUnassigned(cid); // a new customer: the previous one's XRF readings leave the list
     // The previous customer's transaction was done but never closed: the queue machine still has that ticket open.
     if (lama?.id) await catatLayanan('service.finished', lama.id, { diganti: true });
     if (!demo) await layaniPanggilan(cid, t.id);
@@ -1303,6 +1304,7 @@ export async function routes(app: FastifyInstance) {
     // Only the click that really frees the counter counts: a double click must not call two customers.
     const ditutup = c.active_tx_id && (await one('UPDATE counters SET active_tx_id = NULL WHERE id = $1 AND active_tx_id = $2 RETURNING id', [cid, c.active_tx_id]));
     await publishTx(cid);
+    await publishUnassigned(cid);
     if (ditutup) await catatLayanan('service.finished', c.active_tx_id);
     return { ok: true };
   });
@@ -2629,11 +2631,11 @@ export async function routes(app: FastifyInstance) {
 
     const attached: { readingNo: number; au: number }[] = [];
     for (const rid of ids) {
-      // Pembacaan harus terlihat dari counter item ini (milik counter itu atau belum di-stamp) & belum tertaut.
+      // Pembacaan harus terlihat dari counter item ini (milik counter itu atau belum di-stamp), belum tertaut,
+      // dan masuk selama transaksi yang sedang aktif (hasil pelanggan sebelumnya tidak bisa ditautkan).
       const r = await one<any>(
-        `SELECT * FROM xrf_device_readings
-          WHERE id = $1 AND item_id IS NULL AND (counter_id = $2 OR counter_id IS NULL)`,
-        [rid, it.counter_id],
+        `SELECT * FROM xrf_device_readings WHERE id = $2 AND ${XRF_SESI_SQL}`,
+        [it.counter_id, rid],
       );
       if (!r) throw bad('Pembacaan alat tidak ditemukan atau sudah ditautkan');
       // No gold found (e.g. a shot at steel or plating): still attached, as Au 0 % — CS decides which XRF
