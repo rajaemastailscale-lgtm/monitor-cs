@@ -631,3 +631,23 @@ CREATE TABLE IF NOT EXISTS promo (
   cabang_ids uuid[] NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- v38: foto mentah — foto asli (resolusi penuh kamera, tanpa kompresi) setiap kali CS memotret dengan kamera
+-- perangkat (foto emas, foto identitas). Disimpan privat di folder mentah/, dibuka lewat GET /api/foto-mentah/:id.
+-- Foto identitas diambil sebelum transaksi ada: tx_id diisi saat transaksi dibuat (dicocokkan lewat ktp_path).
+CREATE TABLE IF NOT EXISTS foto_mentah (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  branch_id uuid NOT NULL,
+  counter_id uuid,
+  tx_id uuid,
+  item_id uuid,
+  jenis text NOT NULL,          -- emas | identitas
+  phase text,                   -- awal | validasi (foto emas)
+  path text NOT NULL,
+  ktp_path text,                -- foto identitas: salinan terkompresi yang dipakai transaksi
+  bytes int NOT NULL,
+  staff_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS foto_mentah_tx_idx ON foto_mentah (tx_id);
+CREATE INDEX IF NOT EXISTS foto_mentah_ktp_idx ON foto_mentah (ktp_path) WHERE ktp_path IS NOT NULL;

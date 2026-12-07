@@ -352,8 +352,9 @@ function FinanceGrupCard({ toast }: { toast: (m: string) => void }) {
       </header>
       <div className="body">
         <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-          Akun finance tanpa grup adalah finance pusat (semua cabang). Satu cabang hanya bisa ikut satu grup; memilihnya di grup lain memindahkannya.
-          {d.cabang.length - grupCabang.size > 0 && ` ${d.cabang.length - grupCabang.size} cabang belum masuk grup mana pun — hanya finance pusat yang melihatnya.`}
+          Cabang dalam grup yang punya akun finance hanya terlihat oleh finance grup itu: finance pusat (akun tanpa grup) dan grup lain tidak melihat
+          transaksinya. Grup tanpa akun finance belum memisahkan apa pun. Satu cabang hanya bisa ikut satu grup; memilihnya di grup lain memindahkannya.
+          {d.cabang.length - grupCabang.size > 0 && ` ${d.cabang.length - grupCabang.size} cabang belum masuk grup mana pun — dipegang finance pusat.`}
         </p>
         {!!d.grup.length && (
           <table className="items" style={{ marginBottom: 12 }}>
@@ -376,7 +377,7 @@ function FinanceGrupCard({ toast }: { toast: (m: string) => void }) {
                         style={{ marginLeft: 6 }}
                         disabled={busy}
                         onClick={() => {
-                          if (!confirm(`Hapus grup ${g.nama}? Akun finance di grup ini menjadi finance pusat (semua cabang).`)) return;
+                          if (!confirm(`Hapus grup ${g.nama}? Akun finance di grup ini menjadi finance pusat, dan cabangnya kembali dipegang finance pusat.`)) return;
                           run(() => api(`/api/admin/finance-grup/${g.id}`, { method: 'DELETE' }), `Grup ${g.nama} dihapus`);
                         }}
                       >
@@ -461,7 +462,7 @@ function FinanceGrupCard({ toast }: { toast: (m: string) => void }) {
                         )
                       }
                     >
-                      <option value="">Finance pusat (semua cabang)</option>
+                      <option value="">Finance pusat (cabang di luar grup)</option>
                       {d.grup.map((g) => (
                         <option key={g.id} value={g.id}>
                           Grup {g.nama} ({g.cabang.length} cabang)

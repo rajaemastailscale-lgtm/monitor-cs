@@ -45,6 +45,7 @@ interface Rekap {
 }
 interface Data {
   grup: { id: string; nama: string } | null;
+  dipegangGrup: number;
   now: string;
   baru: { id: string; no: string; total: number; branch: string }[];
   ringkasan: Partial<Record<TxStatus, { n: number; total: number }>>;
@@ -168,11 +169,15 @@ export default function Finance() {
             </span>
           )}
         </div>
-        {data?.grup && (
+        {data?.grup ? (
           <p className="muted" style={{ margin: '0 0 12px' }}>
             Akun ini hanya melihat dan membayar transaksi {branches.length} cabang grup <b>{data.grup.nama}</b>.
           </p>
-        )}
+        ) : data?.dipegangGrup ? (
+          <p className="muted" style={{ margin: '0 0 12px' }}>
+            {data.dipegangGrup} cabang dipegang finance grup dan tidak tampil di sini; akun ini melihat {branches.length} cabang lainnya.
+          </p>
+        ) : null}
         <div className="fin-stats">
           {(['menunggu_pembayaran', 'lunas'] as TxStatus[]).map((k) => (
             <button key={k} className={`fin-stat ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>
@@ -185,7 +190,7 @@ export default function Finance() {
         {!!data?.rekap.length && (
           <div className="card" style={{ marginTop: 16 }}>
             <header>
-              Pembayaran per petugas finance <small>dibayar & selesai · {branch ? 'cabang terpilih' : data?.grup ? `semua cabang grup ${data.grup.nama}` : 'semua cabang'}</small>
+              Pembayaran per petugas finance <small>dibayar & selesai · {branch ? 'cabang terpilih' : data?.grup ? `semua cabang grup ${data.grup.nama}` : data?.dipegangGrup ? 'cabang di luar grup finance' : 'semua cabang'}</small>
             </header>
             <div className="fin-rekap">
               {data.rekap.map((r) => (

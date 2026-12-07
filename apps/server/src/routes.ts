@@ -66,7 +66,7 @@ import {
   type StaffSession,
 } from './auth.ts';
 import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
-import { saveFile, readStored, fileUrl } from './storage.ts';
+import { saveFile, readStored, fileUrl, kompres } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
 import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
@@ -206,6 +206,21 @@ function decodeUpload(b64: string, allowPdf: boolean): { buf: Buffer; ext: strin
   if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { buf, ext: 'png', mime: 'image/png' };
   if (allowPdf && buf.subarray(0, 5).toString() === '%PDF-') return { buf, ext: 'pdf', mime: 'application/pdf' };
   throw bad(allowPdf ? 'File harus JPG, PNG, atau PDF' : 'File harus JPG atau PNG');
+}
+
+/** Keeps the untouched original of a device-camera photo (folder mentah/, no compression, private). */
+async function simpanMentah(
+  s: StaffSession,
+  img: { buf: Buffer; ext: string },
+  o: { counterId: string | null; txId?: string | null; itemId?: string | null; jenis: 'emas' | 'identitas'; phase?: string | null; ktpPath?: string | null },
+) {
+  const path = await saveFile('mentah', img.buf, img.ext);
+  const r = await one(
+    `INSERT INTO foto_mentah (branch_id, counter_id, tx_id, item_id, jenis, phase, path, ktp_path, bytes, staff_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+    [s.branchId, o.counterId, o.txId ?? null, o.itemId ?? null, o.jenis, o.phase ?? null, path, o.ktpPath ?? null, img.buf.length, s.sid],
+  );
+  return r.id as string;
 }
 
 const idvRef = (id: string) => id + '|' + sign('idv:' + id);
@@ -939,11 +954,11 @@ export async function routes(app: FastifyInstance) {
   // ---------- Transactions ----------
   // KTP photo: from the tray camera (fromCamera) or an uploaded image. NIK & name are
   // read by AI when available; the file stays private (never under the public /files URL).
-  app.post('/api/counters/:cid/ktp', { bodyLimit: 10 * 1024 * 1024 }, async (req) => {
+  app.post('/api/counters/:cid/ktp', { bodyLimit: 20 * 1024 * 1024 }, async (req) => {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
     await counterForStaff(s, cid);
-    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string };
+    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string; mentah?: boolean };
     // jenis: identity document — 'ktp' (default), 'sim' or 'paspor' (the latter two without Dukcapil)
     const jenis = b.jenis === 'sim' || b.jenis === 'paspor' ? b.jenis : 'ktp';
     let img: { buf: Buffer; ext: string; mime: string };
@@ -954,7 +969,15 @@ export async function routes(app: FastifyInstance) {
     } else {
       img = decodeUpload(b.image ?? '', false);
     }
+    let asli: { buf: Buffer; ext: string } | null = null;
+    if (b.mentah && !b.fromCamera) {
+      // Full-resolution device photo: kept as is (foto mentah); reading and the transaction use the usual compressed copy.
+      asli = img;
+      const k = await kompres('ktp', img.buf, img.ext);
+      img = { buf: k.buf, ext: k.ext, mime: k.ext === 'png' ? 'image/png' : 'image/jpeg' };
+    }
     const path = await saveFile('ktp', img.buf, img.ext);
+    if (asli) await simpanMentah(s, asli, { counterId: cid, jenis: 'identitas', ktpPath: path });
     const preview = `data:${img.mime};base64,${img.buf.toString('base64')}`;
     if (jenis !== 'ktp') return { ref: ktpRef(path), preview, jenis, ...(await readIdDoc(jenis, img.buf, img.mime)) };
     const read = await readKtp(img.buf, img.mime as 'image/jpeg' | 'image/png');
@@ -1239,6 +1262,7 @@ export async function routes(app: FastifyInstance) {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [no, s.branchId, cid, s.sid, JSON.stringify({ ...cust, tglLahir: tglLahir ?? undefined }), harga.hargaMurni, ktpPath, idv && JSON.stringify(idv), jenis, hargaTabel && JSON.stringify(hargaTabel), hj && JSON.stringify(hj), demo],
     );
+    if (ktpPath) await q('UPDATE foto_mentah SET tx_id = $1 WHERE ktp_path = $2 AND tx_id IS NULL', [t.id, ktpPath]);
     const lama = await one(
       `WITH lama AS (SELECT active_tx_id FROM counters WHERE id = $2 FOR UPDATE)
        UPDATE counters SET active_tx_id = $1 FROM lama WHERE id = $2 RETURNING lama.active_tx_id AS id`,
@@ -1288,6 +1312,42 @@ export async function routes(app: FastifyInstance) {
     return loadTx(id);
   });
 
+  // Raw device-camera photos (foto_mentah): branch staff of that branch; finance within its scope; admin pusat all.
+  const fotoMentahBoleh = async (s: StaffSession, branchId: string) => {
+    if (s.role === 'superadmin') return true;
+    if (s.role === 'finance') {
+      const { cabang } = await cakupanFinance(s);
+      return !cabang || cabang.includes(branchId);
+    }
+    return s.branchId === branchId;
+  };
+  app.get('/api/tx/:id/foto-mentah', async (req) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT branch_id FROM transactions WHERE id = $1', [id]) : null;
+    if (!t || !(await fotoMentahBoleh(s, t.branch_id))) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    const rows = await q(
+      `SELECT f.id, f.jenis, f.phase, f.bytes, f.created_at, i.no AS item_no, st.nama AS oleh
+         FROM foto_mentah f LEFT JOIN items i ON i.id = f.item_id LEFT JOIN staff st ON st.id = f.staff_id
+        WHERE f.tx_id = $1 ORDER BY f.created_at`,
+      [id],
+    );
+    return rows.map((r) => ({ ...r, url: `/api/foto-mentah/${r.id}` }));
+  });
+  app.get('/api/foto-mentah/:id', async (req, reply) => {
+    const s = staffOf(req);
+    const { id } = req.params as { id: string };
+    const f = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT branch_id, path, tx_id FROM foto_mentah WHERE id = $1', [id]) : null;
+    if (!f || !(await fotoMentahBoleh(s, f.branch_id))) throw new HttpError(404, 'Foto tidak ditemukan');
+    const buf = await readStored(f.path);
+    await audit(f.tx_id, s.nama, 'foto_mentah.buka', { id });
+    return reply
+      .type(f.path.endsWith('.png') ? 'image/png' : 'image/jpeg')
+      .header('cache-control', 'private, no-store')
+      .header('content-disposition', `inline; filename="foto-asli-${id.slice(0, 8)}.${f.path.endsWith('.png') ? 'png' : 'jpg'}"`)
+      .send(buf);
+  });
+
   // History. Branch staff (CS, admin, Head Store, Checker): their branch. Finance: the branches of its group, or
   // every branch (finance pusat), optionally one (?branch=). ?q= searches number/name, ?sebelum= (ISO) pages back.
   app.get('/api/transactions', async (req) => {
@@ -1304,6 +1364,7 @@ export async function routes(app: FastifyInstance) {
       `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
               t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
               t.invalid_at, t.invalid_alasan, b.nama AS branch, t.hs_validated_nama, t.paid_by_nama, t.paid_at,
+              (SELECT count(*)::int FROM foto_mentah f WHERE f.tx_id = t.id) AS foto_mentah,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
                           FROM documents d WHERE d.tx_id = t.id), '[]') AS docs,
               COALESCE((SELECT json_agg(json_build_object('id', i.id, 'no', i.no, 'nama', i.nama) ORDER BY i.no)
@@ -1481,16 +1542,29 @@ export async function routes(app: FastifyInstance) {
     if (s.role !== 'finance' && s.role !== 'superadmin') throw new HttpError(403, 'Khusus finance');
     return s;
   };
-  /** Branches a finance account may see and pay: its group's (finance_grup), or null = all (finance pusat, admin pusat). */
+  /**
+   * Branches a finance account may see and pay. In a group (finance_grup): that group's branches. Without a group
+   * (finance pusat): every branch except those held by a group that has an active finance account, so a branch
+   * assigned to a group's finance is theirs alone. null = everything (admin pusat).
+   */
   const cakupanFinance = async (s: StaffSession) => {
-    if (s.role !== 'finance') return { grup: null, cabang: null as string[] | null };
+    if (s.role !== 'finance') return { grup: null, cabang: null as string[] | null, dipegangGrup: 0 };
     const g = await one(
       `SELECT g.id, g.nama, COALESCE(array_agg(c.branch_id) FILTER (WHERE c.branch_id IS NOT NULL), '{}') AS cabang
          FROM staff s JOIN finance_grup g ON g.id = s.finance_grup_id LEFT JOIN finance_grup_cabang c ON c.grup_id = g.id
         WHERE s.id = $1 GROUP BY g.id`,
       [s.sid],
     );
-    return g ? { grup: { id: g.id as string, nama: g.nama as string }, cabang: g.cabang as string[] } : { grup: null, cabang: null };
+    if (g) return { grup: { id: g.id as string, nama: g.nama as string }, cabang: g.cabang as string[], dipegangGrup: 0 };
+    const r = await one(
+      `WITH dipegang AS (
+         SELECT c.branch_id FROM finance_grup_cabang c
+          WHERE EXISTS (SELECT 1 FROM staff f WHERE f.finance_grup_id = c.grup_id AND f.role = 'finance' AND f.active))
+       SELECT COALESCE(array_agg(b.id) FILTER (WHERE b.id NOT IN (SELECT branch_id FROM dipegang)), '{}') AS cabang,
+              (SELECT count(*)::int FROM dipegang) AS n
+         FROM branches b`,
+    );
+    return { grup: null, cabang: r.n ? (r.cabang as string[]) : null, dipegangGrup: r.n as number };
   };
   const txFinance = async (s: StaffSession, id: string) => {
     const { cabang } = await cakupanFinance(s);
@@ -1501,7 +1575,7 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/api/finance/tx', async (req) => {
     const fs = financeOf(req);
-    const { grup, cabang } = await cakupanFinance(fs);
+    const { grup, cabang, dipegangGrup } = await cakupanFinance(fs);
     const f = req.query as { status?: string; branch?: string; q?: string; demo?: string; oleh?: string; sejak?: string };
     const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
     const rows = await q(
@@ -1528,9 +1602,9 @@ export async function routes(app: FastifyInstance) {
          FROM staff s
          LEFT JOIN transactions t ON t.paid_by = s.id AND t.jenis <> 'beli' AND t.status IN ('dibayar','lunas') AND ($1 OR NOT t.demo)
               AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($3::uuid[] IS NULL OR t.branch_id = ANY($3))
-        WHERE (s.role = 'finance' AND ($4::uuid IS NULL OR s.finance_grup_id = $4)) OR t.id IS NOT NULL
+        WHERE (s.role = 'finance' AND ($5 OR s.finance_grup_id IS NOT DISTINCT FROM $4)) OR t.id IS NOT NULL
         GROUP BY s.id ORDER BY (s.role = 'finance') DESC, s.nama`,
-      [f.demo === '1', f.branch || null, cabang, grup?.id ?? null],
+      [f.demo === '1', f.branch || null, cabang, grup?.id ?? null, fs.role === 'superadmin'],
     );
     const sum = await q(
       `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
@@ -1553,6 +1627,7 @@ export async function routes(app: FastifyInstance) {
       : [];
     return {
       grup,
+      dipegangGrup,
       now: new Date().toISOString(),
       baru: baru.map((r) => ({ ...r, total: Number(r.total) })),
       ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
@@ -2243,23 +2318,26 @@ export async function routes(app: FastifyInstance) {
 
   // Gold photo: from the tray camera (edge / device-camera page), or an image taken with
   // this device's camera or uploaded from the console.
-  app.post('/api/items/:id/photo', { bodyLimit: 10 * 1024 * 1024 }, async (req) => {
+  app.post('/api/items/:id/photo', { bodyLimit: 20 * 1024 * 1024 }, async (req) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
     const it = await itemForStaff(s, id);
-    const b = (req.body ?? {}) as { phase: Phase; image?: string };
+    const b = (req.body ?? {}) as { phase: Phase; image?: string; mentah?: boolean };
     const phase = parsePhase(b.phase);
     let foto: string;
+    let mentah: string | null = null;
     if (b.image) {
       const img = decodeUpload(b.image, false);
       foto = await saveFile('baki', img.buf, img.ext);
+      // From the device camera: the full-resolution original is kept too (the display copy is compressed).
+      if (b.mentah) mentah = await simpanMentah(s, img, { counterId: it.counter_id, txId: it.tx_id, itemId: id, jenis: 'emas', phase });
     } else {
       const frame = latestFrame(it.counter_id, 'baki');
       if (!frame) throw bad('Kamera baki tidak mengirim gambar — pakai kamera perangkat atau unggah foto');
       foto = await saveFile('baki', frame);
     }
     await q(`UPDATE items SET ${phaseCols(phase)}_foto = $1 WHERE id = $2`, [foto, id]);
-    await audit(it.tx_id, s.nama, 'item.photo', { itemId: id, phase, foto });
+    await audit(it.tx_id, s.nama, 'item.photo', { itemId: id, phase, foto, ...(mentah ? { mentah } : {}) });
     await publishTx(it.counter_id);
     return { ok: true };
   });

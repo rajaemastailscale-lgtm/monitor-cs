@@ -610,7 +610,7 @@ function NewTx({
     if (source === 'device' && !deviceId && devices[0]) setDeviceId(devices[0].deviceId);
   }, [devices, source]);
 
-  async function readKtp(body: { fromCamera?: boolean; image?: string }) {
+  async function readKtp(body: { fromCamera?: boolean; image?: string; mentah?: boolean }) {
     setBusy(true);
     setNote('');
     setIdv(null);
@@ -775,8 +775,9 @@ function NewTx({
                     style={{ marginTop: 10 }}
                     disabled={busy || devices.length === 0}
                     onClick={() => {
-                      const img = captureJpeg(videoRef.current);
-                      if (img) readKtp({ image: img });
+                      // full camera resolution: the server keeps this original (foto mentah) next to the compressed copy
+                      const img = captureJpeg(videoRef.current, Infinity, 0.95);
+                      if (img) readKtp({ image: img, mentah: true });
                     }}
                   >
                     📷 {ktp ? 'Foto ulang' : `Ambil foto ${docLabel}`}
@@ -1291,7 +1292,8 @@ function GoldPhoto({
     setSource(k);
     localStorage.setItem('re_photo_src', k);
   };
-  const save = (image?: string) => run(() => api(`/api/items/${itemId}/photo`, { body: { phase, image } }), 'Foto emas disimpan — tampil di tablet pelanggan');
+  const save = (image?: string, mentah = false) =>
+    run(() => api(`/api/items/${itemId}/photo`, { body: { phase, image, mentah } }), 'Foto emas disimpan — tampil di tablet pelanggan');
 
   return (
     <>
@@ -1347,8 +1349,8 @@ function GoldPhoto({
             className="btn sm"
             disabled={devices.length === 0}
             onClick={() => {
-              const img = captureJpeg(videoRef.current, 1920, 0.9);
-              if (img) save(img);
+              const img = captureJpeg(videoRef.current, Infinity, 0.95);
+              if (img) save(img, true);
             }}
           >
             📷 Ambil foto

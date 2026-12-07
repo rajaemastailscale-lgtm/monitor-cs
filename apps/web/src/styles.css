@@ -2115,3 +2115,4 @@ table.items th.num { text-align: right; }
 @media (max-width: 700px) { .promo-form { grid-template-columns: 1fr; } }
 .riwayat-filter { gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .riwayat-filter .in { width: auto; flex: 1 1 200px; max-width: 320px; }
+.foto-asli { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

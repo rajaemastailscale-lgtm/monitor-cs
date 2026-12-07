@@ -109,7 +109,7 @@ export const fileUrl = (rel: string | null | undefined) => (rel ? `/files/${rel}
 export async function fileRoutes(app: FastifyInstance) {
   app.get('/files/*', async (req, reply) => {
     const rel = (req.params as { '*': string })['*'];
-    if (!REL.test(rel) || /^(ktp|meterai)\//.test(rel)) return reply.code(404).send({ error: 'Not found' });
+    if (!REL.test(rel) || /^(ktp|meterai|mentah)\//.test(rel)) return reply.code(404).send({ error: 'Not found' });
     try {
       const buf = await readStored(rel);
       // Names are unique and files never change.

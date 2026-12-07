@@ -60,7 +60,7 @@ app.addHook('onSend', async (_req, reply, payload) => {
   reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   return payload;
 });
-// KTP photos are private: only served through GET /api/tx/:id/ktp (staff login).
+// KTP photos are private: only served through GET /api/tx/:id/ktp (staff login); raw photos through GET /api/foto-mentah/:id.
 // Stamped letters carry the full ID number: only through GET /api/public/dokumen/:slug/pdf (signed link).
 app.addHook('onRequest', async (req, reply) => {
   let p = req.url.split('?')[0];
@@ -70,7 +70,7 @@ app.addHook('onRequest', async (req, reply) => {
     return reply.code(400).send({ error: 'Bad request' });
   }
   p = path.posix.normalize(p.replace(/\\/g, '/').replace(/\/+/g, '/')).toLowerCase();
-  if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai')) return reply.code(404).send({ error: 'Not found' });
+  if (p.startsWith('/files/ktp') || p.startsWith('/files/meterai') || p.startsWith('/files/mentah')) return reply.code(404).send({ error: 'Not found' });
 });
 await app.register(fileRoutes);
 await app.register(routes);

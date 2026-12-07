@@ -26,12 +26,59 @@ interface Row {
   invalid_at: string | null;
   invalid_alasan: string | null;
   branch: string;
+  foto_mentah: number;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
   xrf: { no: number; nama: string; url: string }[];
 }
 
 const OLEH: Record<string, string> = { pelanggan: 'Pelanggan', petugas: 'Petugas', head_store: 'Head Store' };
+
+interface FotoMentah {
+  id: string;
+  jenis: 'emas' | 'identitas';
+  phase: string | null;
+  item_no: number | null;
+  bytes: number;
+  created_at: string;
+  oleh: string | null;
+  url: string;
+}
+
+/** Raw device-camera photos of a transaction: private, so opened with the login (fetch → blob). */
+function FotoAsli({ txId, n }: { txId: string; n: number }) {
+  const [list, setList] = useState<FotoMentah[] | null>(null);
+  const [err, setErr] = useState('');
+  const buka = async (f: FotoMentah) => {
+    const w = window.open('', '_blank');
+    try {
+      const r = await fetch(f.url, { headers: { authorization: `Bearer ${getToken()}` } });
+      if (!r.ok) throw new Error('Foto tidak bisa dibuka');
+      const url = URL.createObjectURL(await r.blob());
+      if (w) w.location.href = url;
+      else window.location.href = url;
+    } catch (e: any) {
+      w?.close();
+      setErr(e.message);
+    }
+  };
+  if (!list)
+    return (
+      <button className="btn ghost sm" onClick={() => api<FotoMentah[]>(`/api/tx/${txId}/foto-mentah`).then(setList, (e) => setErr(e.message))}>
+        Foto asli ({n})
+      </button>
+    );
+  return (
+    <div className="foto-asli">
+      {list.map((f) => (
+        <button key={f.id} className="btn ghost sm" title={`${(f.bytes / 1024 / 1024).toLocaleString('id-ID', { maximumFractionDigits: 1 })} MB · ${f.oleh ?? ''} · ${new Date(f.created_at).toLocaleString('id-ID')}`} onClick={() => buka(f)}>
+          {f.jenis === 'identitas' ? 'Asli identitas' : `Asli emas ${f.item_no ?? ''}${f.phase === 'validasi' ? ' (validasi)' : ''}`}
+        </button>
+      ))}
+      {err && <span className="muted" style={{ fontSize: 12 }}>{err}</span>}
+    </div>
+  );
+}
 
 const STATUS_FILTER: { key: string; label: string }[] = [
   { key: '', label: 'Semua status' },
@@ -205,6 +252,7 @@ export default function Riwayat() {
                           {r.xrf.length > 1 ? `Uji XRF ${x.no}` : 'Uji XRF'}
                         </a>
                       ))}
+                      {r.foto_mentah > 0 && <FotoAsli txId={r.id} n={r.foto_mentah} />}
                       {r.documents.map((d) => (
                         <a key={d.no} className="btn ghost sm" style={{ textDecoration: 'none' }} href={d.url} target="_blank" title={d.no}>
                           {d.kind === 'kepemilikan' ? 'Kepemilikan' : d.kind === 'pembelian' ? 'Pembelian' : 'Persetujuan'}

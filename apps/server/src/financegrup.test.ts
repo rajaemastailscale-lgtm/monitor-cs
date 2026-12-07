@@ -70,8 +70,12 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   // Group finance: only branch A; finance pusat (no group): both.
   const tA = await lihat(finA);
   assert.ok(tA.includes(a.tx) && !tA.includes(b.tx));
+  // Branch A is held by a group with a finance account: finance pusat no longer sees it, only the rest.
   const tP = await lihat(finPusat);
-  assert.ok(tP.includes(a.tx) && tP.includes(b.tx));
+  assert.ok(!tP.includes(a.tx) && tP.includes(b.tx));
+  assert.equal((await call(finPusat, 'POST', `/api/finance/tx/${a.tx}/paid`, {})).status, 404);
+  assert.ok(!((await call(finPusat, 'GET', '/api/finance/branches')).body as any[]).some((r) => r.id === a.id));
+  assert.ok((await call(finPusat, 'GET', '/api/finance/tx')).body.dipegangGrup >= 1);
   assert.deepEqual(((await call(finA, 'GET', '/api/finance/branches')).body as any[]).map((r) => r.id), [a.id]);
   assert.equal((await call(finA, 'GET', '/api/finance/tx')).body.grup.nama, `Grup A ${x}`);
   // History: group finance sees only its branches (also when asking for another one); finance pusat all.
@@ -79,6 +83,7 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   assert.ok((await riwayat(finA)).includes(a.tx) && !(await riwayat(finA)).includes(b.tx));
   assert.deepEqual(await riwayat(finA, `branch=${b.id}`), []);
   assert.deepEqual(await riwayat(finPusat, `branch=${b.id}&q=FG/B/${x}`), [b.tx]);
+  assert.deepEqual(await riwayat(finPusat, `branch=${a.id}`), []);
   // Branch roles: their branch; they read the Google review status but do not record it.
   const hs = await akun(`hs-${x}`, 'headstore');
   const ck = await akun(`ck-${x}`, 'checker');
@@ -104,9 +109,33 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   const g2 = await call(pusat, 'POST', '/api/admin/finance-grup', { nama: `Grup C ${x}`, cabang: [c.id] });
   assert.equal(g2.body.pindah[0].grup, `Grup A ${x}`);
   assert.ok(!(await lihat(finA)).includes(c.tx));
+  assert.ok((await lihat(finPusat)).includes(c.tx), 'grup tanpa akun finance tidak memisahkan cabangnya');
   // Deleting the group makes its finance accounts finance pusat again.
   assert.equal((await call(pusat, 'DELETE', `/api/admin/finance-grup/${g.body.id}`)).status, 200);
   assert.ok((await lihat(finA)).includes(b.tx));
+  assert.ok((await lihat(finPusat)).includes(a.tx), 'cabang grup yang dihapus kembali ke finance pusat');
+
+  // ---- raw device-camera photo: original kept privately, listed with the transaction ----
+  const aktif = await one(
+    `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, jenis, status)
+     SELECT $1, branch_id, counter_id, staff_id, '{}', 2000000, 'jual', 'aktif' FROM transactions WHERE id = $2 RETURNING id`,
+    [`FG/M/${x}`, a.tx],
+  );
+  const item = await one(`INSERT INTO items (tx_id, no, report_code) VALUES ($1, 1, $2) RETURNING id`, [aktif.id, `FG-${x}`]);
+  assert.equal((await call(pusat, 'POST', `/api/items/${item.id}/photo`, { phase: 'awal', image: PNG, mentah: true })).status, 200);
+  assert.equal((await call(pusat, 'POST', `/api/items/${item.id}/photo`, { phase: 'awal', image: PNG })).status, 200);
+  const mentah = (await call(pusat, 'GET', `/api/tx/${aktif.id}/foto-mentah`)).body;
+  assert.deepEqual(mentah.map((f: any) => [f.jenis, f.item_no, f.bytes]), [['emas', 1, Buffer.from(PNG.split(',')[1], 'base64').length]]);
+  const asli = await app.inject({ url: mentah[0].url, headers: { authorization: `Bearer ${pusat}` } });
+  assert.equal(asli.statusCode, 200);
+  assert.deepEqual(asli.rawPayload, Buffer.from(PNG.split(',')[1], 'base64'), 'byte-for-byte original');
+  assert.equal((await app.inject({ url: mentah[0].url })).statusCode, 401);
+  assert.equal((await app.inject({ url: `/files/${(await one('SELECT path FROM foto_mentah WHERE id = $1', [mentah[0].id])).path}` })).statusCode, 404, 'not public');
+  assert.equal((await call(hs, 'GET', `/api/tx/${aktif.id}/foto-mentah`)).status, 200, 'staff of the branch');
+  const lain = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'HS B',$2,$3,'headstore') RETURNING id`, [b.id, `hsb-${x}`, hashPin(PIN)]);
+  const hsB = (await app.inject({ method: 'POST', url: '/api/login', payload: { username: `hsb-${x}`, pin: PIN } })).json().token;
+  assert.ok(lain.id);
+  assert.equal((await call(hsB, 'GET', `/api/tx/${aktif.id}/foto-mentah`)).status, 404, 'other branch');
 
   // ---- promos ----
   assert.equal((await call(pusat, 'POST', '/api/admin/promo', { judul: 'Tanpa gambar' })).status, 400);

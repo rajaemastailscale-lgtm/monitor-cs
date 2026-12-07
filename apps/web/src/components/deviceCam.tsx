@@ -59,7 +59,7 @@ export function DeviceVideo({
     let cancelled = false;
     setErr('');
     navigator.mediaDevices
-      .getUserMedia({ video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+      .getUserMedia({ video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 3840 }, height: { ideal: 2160 } } }) // the camera's best: photos keep their original (foto mentah)
       .then((s) => {
         if (cancelled) return s.getTracks().forEach((t) => t.stop());
         stream = s;
