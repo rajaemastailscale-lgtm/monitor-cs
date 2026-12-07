@@ -418,6 +418,40 @@ export function ScaleBadge({
 }
 
 /** Corner box of a camera picture while the item on it is still being measured. */
+/** Customer tablet while the gold is on the scale: an animated scale and a running read-out (no number until it is fixed). */
+export function TimbangProses() {
+  return (
+    <div className="panel timbang-proses" role="status">
+      <div className="tp-alat" aria-hidden>
+        <span className="tp-gelombang" />
+        <span className="tp-gelombang g2" />
+        <span className="tp-piring">
+          <span className="tp-emas" />
+        </span>
+        <span className="tp-tiang" />
+        <span className="tp-dasar">
+          <span className="tp-layar">
+            <i>8</i>
+            <i>.</i>
+            <i>8</i>
+            <i>8</i>
+            <i>8</i>
+          </span>
+        </span>
+      </div>
+      <div className="tp-teks">
+        <span className="tp-judul">
+          <span className="dot" /> Timbangan digital sedang membaca berat…
+        </span>
+        <span className="tp-bar">
+          <i />
+        </span>
+        <small>Berat tampil di sini setelah angka timbangan stabil dan ditetapkan petugas.</small>
+      </div>
+    </div>
+  );
+}
+
 export function SedangDiperiksa() {
   return (
     <div className="badge periksa" role="status">

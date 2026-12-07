@@ -1549,21 +1549,32 @@ function WeighControls({
       await api(`/api/counters/${counterId}/weighing`, { body: { on: false } });
       setV('');
     }, 'Penimbangan dibatalkan — belum ada berat yang dicatat');
+  // when this weighing started (for the running clock, like the XRF test)
+  const [sejak, setSejak] = useState<string | undefined>(undefined);
+  useEffect(() => setSejak(live.weighing ? new Date().toISOString() : undefined), [live.weighing]);
   return (
     <div style={{ marginTop: 10 }}>
-      <div className="row" style={{ alignItems: 'center' }}>
-        {!live.weighing ? (
-          <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: true } }))}>
-            ⚖ {item[phase].berat != null ? 'Timbang ulang' : 'Mulai'}
-          </button>
-        ) : (
-          <button className="btn ghost sm" onClick={batal}>
-            <span className="ms" aria-hidden>
-              undo
+      <div className={`xrf-run ${live.weighing ? 'on' : ''}`} style={{ marginTop: 0, marginBottom: 10 }}>
+        {live.weighing ? (
+          <>
+            <span className="xrf-run-state">
+              <span className="dot" /> Uji timbangan berjalan <RunClock since={sejak} />
             </span>
-            Batal
+            <button type="button" className="btn ghost sm" onClick={batal}>
+              ■ Batal
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn gold"
+            onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: true } }), 'Uji timbangan dimulai — tablet pelanggan menampilkan prosesnya')}
+          >
+            ▶ {item[phase].berat != null ? 'Uji timbangan ulang' : 'Mulai uji timbangan'}
           </button>
         )}
+      </div>
+      <div className="row" style={{ alignItems: 'center' }}>
         <input className="in sm" style={{ width: 90 }} placeholder="0,000" value={v} onChange={(e) => setV(e.target.value.replace(',', '.'))} />
         <span>g</span>
         <button

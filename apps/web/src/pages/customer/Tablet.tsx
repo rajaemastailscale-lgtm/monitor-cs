@@ -36,7 +36,7 @@ import { LOGO_URL } from '../../config';
 import { TABLET_KEY } from './Home';
 import { FotoCs } from '../../components/FotoProfil';
 import { SignaturePad } from '../../components/SignaturePad';
-import { CamPanel, CheckSlider, Qr, SedangDiperiksa, TopBar, useToast } from '../../components/ui';
+import { CamPanel, CheckSlider, Qr, TimbangProses, TopBar, useToast } from '../../components/ui';
 import { AirReveal, Timeline, XrfReveal } from '../../components/customer';
 import { BeliApproval, BeliPayment, BeliProduk, BeliReceipt } from './TabletBeli';
 import { useFotoTahap } from '../../components/fotoTahap';
@@ -206,11 +206,13 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
         <div className="eyebrow">Selamat datang di Raja Emas</div>
         <h1 className="greet-title">Selamat datang,</h1>
         <div className="hero-name">{nama}</div>
-        <div className="served-by">
-          <span className="ms" aria-hidden>
-            support_agent
+        <div className="served-by served-by-foto">
+          <FotoCs foto={tx.staff.foto} nama={tx.staff.nama} size={72} />
+          <span>
+            <small>Anda dilayani oleh</small>
+            <b>{tx.staff.nama}</b>
+            <small>{tx.counter.nama}</small>
           </span>
-          Anda dilayani oleh <b>{tx.staff.nama}</b> · {tx.counter.nama}
         </div>
         <p className="greet-text">
           {beli
@@ -411,7 +413,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
                   </div>
                 </CamPanel>
               ) : (
-                <CamPanel empty={live.weighing ? 'Emas sedang ditimbang' : 'Menunggu emas ditaruh'}>{live.weighing ? <SedangDiperiksa /> : null}</CamPanel>
+                live.weighing ? <TimbangProses /> : <CamPanel empty="Menunggu uji timbangan dimulai" />
               )}
             </div>
           </div>
@@ -998,8 +1000,8 @@ function RatingCard({ tx, post, compact }: { tx: Transaction; post: (p: string, 
   return (
     <div className={compact ? '' : 'card'}>
       {!compact && <header>Bagaimana pelayanan kami?</header>}
-      <div className={compact ? '' : 'body'} style={{ textAlign: 'center' }}>
-        {compact && <div style={{ fontWeight: 600, marginBottom: 6 }}>Bagaimana pelayanan kami?</div>}
+      <div className={`rating-form ${compact ? 'compact' : 'body'}`}>
+        {compact && <div className="rating-judul">Bagaimana pelayanan kami?</div>}
         <div className="stars pick">
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} className={n <= stars ? 'on' : ''} onClick={() => setStars(n)} aria-label={`${n} bintang`}>
@@ -1015,9 +1017,8 @@ function RatingCard({ tx, post, compact }: { tx: Transaction; post: (p: string, 
               placeholder="Saran atau komentar (opsional)"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              style={{ marginTop: 10, resize: 'none' }}
             />
-            <button className="btn" style={{ marginTop: 10 }} onClick={() => post('rating', { rating: stars, comment })}>
+            <button className="btn" onClick={() => post('rating', { rating: stars, comment })}>
               Kirim penilaian
             </button>
           </>
