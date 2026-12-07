@@ -1091,9 +1091,17 @@ function ActiveTx({
               }}
             />
           )}
-          {idx > 0 && tx.step !== 'tinjau' && !(beli && tx.step === 'persetujuan') && (
-            <button className="btn ghost" onClick={() => goto(keys[idx - 1])}>
-              ← Kembali
+          {/* every step of a running transaction can go back one step; once the customer has signed (Head Store,
+              payment) the transaction is no longer here, and Head Store returns or rejects it instead */}
+          {idx > 0 && (
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (tx.step === 'tinjau' && !confirm('Kembali ke Validasi? Tablet pelanggan ikut kembali; pelanggan belum menandatangani apa pun.')) return;
+                goto(keys[idx - 1]);
+              }}
+            >
+              ← Kembali{beli && tx.step === 'persetujuan' ? ': ubah daftar' : ''}
             </button>
           )}
           {tx.step !== 'tinjau' && tx.step !== 'persetujuan' && tx.step !== 'validasi' && STEPS[idx + 1] && (
@@ -1118,11 +1126,6 @@ function ActiveTx({
       {beli ? (
         <>
           <BeliItems tx={tx} run={run} />
-          {tx.step === 'persetujuan' && (
-            <button className="btn ghost" onClick={() => goto('produk')}>
-              ← Ubah daftar (pembeli belum tanda tangan)
-            </button>
-          )}
         </>
       ) : (
       <>
