@@ -344,12 +344,13 @@ export interface Transaction {
   status: TxStatus;
   branch: { id: string; nama: string; alamat: string; googleReviewUrl?: string | null };
   counter: { id: string; nama: string };
-  staff: { id: string; nama: string };
+  /** foto: the CS's profile photo (shown to the customer), null when not set. */
+  staff: { id: string; nama: string; foto?: string | null };
   /**
    * nik: the customer key — the 16-digit NIK for a KTP, else "SIM-<number>" / "PASPOR-<number>"
    * (no NIK on those documents; they are not checked against Dukcapil). Use identitas() to show it.
    */
-  customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string };
+  customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; agama?: string; kota?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string };
   /** Identity check against population data (api.co.id), or a reasoned override when the service was down. */
   idv: { result: 'verified' | 'override'; referenceNumber?: string; checkedAt?: string; alasan?: string; by?: string; source?: 'pelanggan_terdaftar' } | null;
   survey: { sumber?: string; kepemilikan?: string; jumlah?: number } | null;
@@ -390,7 +391,9 @@ export interface Transaction {
   /** Who recorded the payment (finance account for transfers, CS for cash) — staff only. */
   paidBy?: string | null;
   /** Jual: Head Store check after the customer signed (null = not validated yet). */
-  headStore?: { validatedAt: string; by: string | null; catatan: string | null } | null;
+  headStore?: { validatedAt: string; by: string | null; catatan: string | null; ttdUrl?: string | null } | null;
+  /** Jual: the CS signed the nota after the customer ("Dibayar oleh"), before the Head Store. */
+  ttdCs?: { url: string; nama: string | null; at: string } | null;
 }
 
 /**
@@ -481,6 +484,13 @@ export function kadarAcuan(p: PhaseData): number | null {
 }
 
 /** A water-scale result is in but CS has not chosen yet which measurement counts. */
+/**
+ * Solid pieces (bars, coins): XRF only reads the surface, so the first check also needs the water scale
+ * (density shows a plated or filled core). Jewellery and others: XRF alone is enough.
+ */
+export const JENIS_WAJIB_AIR: readonly string[] = ['Logam mulia', 'Koin'];
+export const wajibAir = (jenis: string | null | undefined) => !!jenis && JENIS_WAJIB_AIR.includes(jenis);
+
 export const perluPilihKadar = (p: PhaseData): boolean => !!p.airs?.length && (!p.acuan || kadarAcuan(p) == null);
 
 /**
@@ -488,8 +498,9 @@ export const perluPilihKadar = (p: PhaseData): boolean => !!p.airs?.length && (!
  * average counts by itself); with a water-scale result → CS chose the kadar. The console moves on to the next
  * item at this moment, and the customer tablet follows the same rule.
  */
-export function itemSelesai(p: PhaseData, phase: Phase): boolean {
+export function itemSelesai(p: PhaseData, phase: Phase, jenis?: string): boolean {
   if (p.berat == null) return false;
+  if (phase === 'awal' && jenis && wajibAir(jenis) && !p.airs?.length) return false;
   return p.airs?.length ? !perluPilihKadar(p) : p.xrf.length >= XRF_POINTS[phase] && kadarAcuan(p) != null;
 }
 
@@ -641,6 +652,9 @@ export function umur(tglLahir: string | null | undefined, at: Date = new Date())
   if (at.getMonth() + 1 < mo || (at.getMonth() + 1 === mo && at.getDate() < d)) n--;
   return n >= 0 && n < 130 ? n : null;
 }
+
+/** Religions on the KTP (Dukcapil). */
+export const AGAMA_OPTIONS = ['Islam', 'Kristen', 'Katolik', 'Hindu', 'Buddha', 'Konghucu', 'Kepercayaan terhadap Tuhan YME'];
 
 export const maskNik = (nik: string) => (nik.length > 8 ? nik.slice(0, 4) + '••••••••' + nik.slice(-4) : nik);
 

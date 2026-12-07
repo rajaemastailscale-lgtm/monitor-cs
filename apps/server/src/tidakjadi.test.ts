@@ -156,6 +156,7 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   const riwayat = (await call(cs, 'GET', '/api/transactions')).body;
   assert.equal(riwayat.find((r: any) => r.id === d).batal_kode, 'ditolak_head_store');
 
+
   // ---- Riwayat: laporan XRF hanya untuk item yang punya hasil XRF ----
   const x1 = await one(`INSERT INTO items (tx_id, no, nama, report_code) VALUES ($1, 1, 'Cincin', $2) RETURNING id`, [d, `A${suffix}`]);
   await q(`INSERT INTO items (tx_id, no, nama, report_code) VALUES ($1, 2, 'Gelang', $2)`, [d, `B${suffix}`]);
@@ -223,4 +224,16 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   assert.equal((await terakhir()).visit_id, h, 'salah input bukan alasan pelanggan');
   await q(`UPDATE transactions SET status = 'aktif' WHERE branch_id = $1 AND status = 'batal'`, [branch.id]);
   assert.equal(await terakhir(), null);
+  // ---- nota: tanda tangan berurutan pelanggan → CS → Head Store ----
+  const TTD = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  const nt = await mulai('jual', 'pembayaran', 'menunggu_validasi');
+  assert.match((await call(hs, 'POST', `/api/headstore/tx/${nt}/validasi`, { ttd: TTD })).body.error, /CS belum menandatangani/);
+  assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: 'bukan gambar' })).status, 400);
+  assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: TTD })).status, 200);
+  assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: TTD })).status, 400, 'sekali saja');
+  assert.match((await call(hs, 'POST', `/api/headstore/tx/${nt}/validasi`, {})).body.error, /Tanda tangan Head Store wajib/);
+  assert.equal((await call(hs, 'POST', `/api/headstore/tx/${nt}/validasi`, { ttd: TTD, catatan: 'ok' })).status, 200);
+  const tn = await one('SELECT status, cs_ttd_nama, cs_ttd_path IS NOT NULL AS cs, hs_ttd_path IS NOT NULL AS hs FROM transactions WHERE id = $1', [nt]);
+  assert.deepEqual({ ...tn }, { status: 'menunggu_pembayaran', cs_ttd_nama: `CS-${suffix}`.toUpperCase(), cs: true, hs: true });
+  assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: TTD })).status, 400, 'setelah validasi tidak bisa lagi');
 });

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { XRF_POINTS, kadar, kadarDariDensitas, karat, persen, type AirReading, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
+import { XRF_POINTS, kadar, kadarAcuan, karat, persen, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
-import { LiveImg, SedangDiperiksa } from './ui';
+import { SedangDiperiksa } from './ui';
 
 export const ELEMENT_NAMES: Record<string, string> = { Au: 'Emas', Ag: 'Perak', Cu: 'Tembaga', Zn: 'Seng', Ni: 'Nikel', Pd: 'Paladium', Pt: 'Platina', Cd: 'Kadmium', Fe: 'Besi' };
 const ELEMENT_COLORS: Record<string, string> = { Au: '#c9a24a', Ag: '#a9b1bb', Cu: '#c46a3a', Zn: '#7f8fa6' };
@@ -34,7 +34,17 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
   const k = done && item ? kadar(item[phase]) : null;
   const analysing = processing || shown < points.length;
   const acuan = item?.[phase].acuan;
-  const chosenXrf = acuan?.sumber === 'xrf' ? acuan.id : null;
+  // CS set the kadar from one measurement (not the XRF average): the customer sees that kadar only, no XRF detail.
+  if (item && acuan && acuan.sumber !== 'rata') {
+    const ka = kadarAcuan(item[phase]);
+    return (
+      <div className="xrf-reveal">
+        <div className="xrf-result">
+          Kadar ditetapkan petugas: <b>{ka != null ? persen(ka) : '–'}</b> {ka != null && <span className="karat">{karat(ka)}K</span>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="xrf-reveal">
@@ -57,14 +67,13 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
       )}
       {!analysing && !visible.length && <div className="muted-dark">Menunggu uji kadar dimulai. Petugas akan menembakkan XRF di beberapa titik.</div>}
       {visible.map((x) => (
-        <div key={x.id} className={`xrf-point ${chosenXrf === x.id ? 'chosen' : ''}`}>
+        <div key={x.id} className="xrf-point">
           <div className="xrf-head">
             <span>
               Titik {x.pointNo} <small>{fmtTime(x.measuredAt)}</small>
             </span>
             <b>Emas {persen(x.au)}</b>
           </div>
-          {chosenXrf === x.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
           <div className="stack">
             {Object.entries(x.elements)
               .sort((a, b) => b[1] - a[1])
@@ -87,7 +96,11 @@ export function XrfReveal({ item, phase, processing, cek }: { item: Item | null;
       ))}
       {k != null && (
         <div className="xrf-result">
-          Rata-rata {visible.length} titik: <b>{persen(k)}</b> <span className="karat">{karat(k)}K</span>
+          <div className="xrf-rumus">
+            Rata-rata {visible.length} titik = ({visible.map((x) => persen(x.au)).join(' + ')}) ÷ {visible.length}
+          </div>
+          Kadar <b>{persen(k)}</b> <span className="karat">{karat(k)}K</span>{' '}
+          <small>dipakai untuk {cek ? 'hasil' : 'harga'}</small>
         </div>
       )}
     </div>
@@ -183,72 +196,39 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
 }
 
 /**
- * Customer view of the water-scale (density) test: every measurement of this item, the device's latest
- * result while it is being measured, and which measurement the officer chose for the price.
+ * Customer view of the water-scale test: an animation while it is being measured, then only the photo
+ * captured with the result (no weights, density or list of measurements).
+ * feed: set while the water-scale camera (edge camera "air") sends pictures.
  */
-/** feed: live pictures of the water-scale camera (edge camera "air"), if one is set up. */
-/** One line about the water scale under its camera picture. */
-const AIR_INFO = (fresh: AirLive | null, shownAir: AirReading | null, airs: AirReading[]) =>
-  fresh ? '● Hasil terbaru dari timbangan air' : shownAir ? `Pengukuran ${airs.indexOf(shownAir) + 1}` : 'Menunggu pengukuran timbangan air.';
-/** The customer sees the karat only; weights and density are kept with the measurement. */
-const airKarat = (x: { kadar: number | null; densitas: number | null } | null) => {
-  const k = x ? (x.kadar ?? kadarDariDensitas(x.densitas)) : null;
-  return k != null ? `${karat(k)}K` : '–';
-};
-
-export function AirReveal({ item, phase, live, feed, cek }: { item: Item | null; phase: Phase; live: AirLive | null; /** set while the water-scale camera sends pictures */ feed?: FrameFeed; cek?: boolean }) {
+export function AirReveal({ item, phase, live, feed }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean }) {
   const p = item?.[phase];
   const airs = p?.airs ?? [];
   const chosen = p?.acuan?.sumber === 'air' ? p.acuan.id : null;
-  // a device result from the last 2 minutes that is not recorded yet = "sedang diukur"
-  const fresh = live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at) ? live : null;
-  // not measuring: the box shows the measurement chosen for the price, else the latest one
-  const shownAir = airs.find((a) => a.id === chosen) ?? airs.at(-1) ?? null;
+  // a device result from the last 2 minutes that is not recorded yet = still being measured
+  const fresh = !!live && Date.now() - new Date(live.at).getTime() < 120_000 && !airs.some((a) => a.deviceAt === live.at);
+  const shown = airs.find((a) => a.id === chosen) ?? airs.at(-1) ?? null;
+  const measuring = fresh || (!shown && !!feed);
   return (
     <div className="xrf-reveal air-reveal">
-      {/* same layout as the digital scale: dark panel, measurement box in the bottom-right corner */}
       <div className="panel air-display has-overlay">
-        {/* with a water-scale camera: its live picture (or the photo of the shown measurement); the text goes under it */}
-        {feed ? (
-          <LiveImg feed={feed} cam="air" alt="Kamera timbangan air" />
-        ) : !fresh && shownAir?.foto ? (
-          <img src={shownAir.foto} alt="Kamera timbangan air" />
+        {!measuring && shown?.foto ? (
+          <img src={shown.foto} alt="Hasil timbangan air" />
         ) : (
-          <div className="empty">
-          {fresh ? (
-            <span className="air-display-dev">
-              <span className="dot" /> Hasil terbaru dari timbangan air
-            </span>
-          ) : shownAir ? (
-            `Pengukuran ${airs.indexOf(shownAir) + 1}`
-          ) : (
-            'Menunggu pengukuran timbangan air.'
-          )}
-        </div>
+          <div className="empty">{measuring ? 'Emas sedang ditimbang di dalam air' : shown ? 'Pengukuran selesai' : 'Menunggu pengukuran timbangan air.'}</div>
         )}
         <div className="overlay">
-          {feed && !fresh && !shownAir ? (
+          {measuring ? (
             <SedangDiperiksa />
           ) : (
-            <div className="badge">
-              <small>{fresh ? '● SEDANG DIUKUR' : shownAir ? (chosen === shownAir.id ? `✓ DIPAKAI UNTUK ${cek ? 'HASIL' : 'HARGA'}` : `PENGUKURAN ${airs.indexOf(shownAir) + 1}`) : 'TIMBANGAN AIR'}</small>
-              <b>{airKarat(fresh ?? shownAir)}</b>
-            </div>
+            shown && (
+              <div className="badge">
+                <small>TIMBANGAN AIR</small>
+                <b>✓ Selesai</b>
+              </div>
+            )
           )}
         </div>
       </div>
-      {(feed || (!fresh && shownAir?.foto)) && <div className="air-caption">{AIR_INFO(fresh, shownAir, airs)}</div>}
-      {airs.map((a, i) => (
-        <div key={a.id} className={`xrf-point ${chosen === a.id ? 'chosen' : ''}`}>
-          <div className="xrf-head">
-            <span>
-              Pengukuran {i + 1} <small>{fmtTime(a.at)}</small>
-            </span>
-            <b>{airKarat(a)}</b>
-          </div>
-          {chosen === a.id && <div className="air-chosen">✓ dipakai untuk {cek ? 'hasil' : 'harga'}</div>}
-        </div>
-      ))}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   densitasDariBerat,
   kadarDariDensitas,
   kadarAcuan,
+  wajibAir,
   labelAcuan,
   type AirReading,
   type ItemPart,
@@ -46,7 +47,7 @@ import {
   gramasi,
   kurangSerial,
 } from '@rajaemas/shared';
-import { cleanDob, readIdDoc, readKtp } from './ktp.ts';
+import { cleanAgama, cleanDob, readIdDoc, readKtp } from './ktp.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q, urutCounter } from './db.ts';
@@ -326,6 +327,7 @@ function stepGuard(tx: Transaction, to: StepKey) {
     for (const it of tx.items) {
       need(it.awal.berat != null, `Item ${it.no}: berat belum ditetapkan`);
       need(it.awal.xrf.length > 0 || !!it.awal.airs?.length, `Item ${it.no}: belum ada hasil XRF / timbangan air`);
+      if (!tx.demo) need(!wajibAir(it.jenis) || !!it.awal.airs?.length, `Item ${it.no}: ${it.jenis} (barang solid) wajib diuji timbangan air`);
       need(kadarAcuan(it.awal) != null, `Item ${it.no}: pilih pengukuran yang dipakai untuk ${cek ? 'hasil' : 'harga'} (${labelAcuan(it.awal)})`);
       if (cek) continue; // no price in Cek Emas
       const h = hargaItem(tx, it, it.awal);
@@ -418,6 +420,42 @@ export async function routes(app: FastifyInstance) {
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }), role: s.role };
   });
 
+  // Own profile photo: shown on the customer tablet next to "Dilayani oleh".
+  app.post('/api/me/foto', async (req) => {
+    const s = staffOf(req);
+    const { image } = (req.body ?? {}) as { image?: string };
+    if (!image) {
+      await q('UPDATE staff SET foto_path = NULL WHERE id = $1', [s.sid]);
+      await audit(null, s.nama, 'staff.foto', { hapus: true });
+      return { foto: null };
+    }
+    const img = decodeUpload(image, false);
+    if (img.buf.length > 8 * 1024 * 1024) throw bad('Foto terlalu besar (maks. 8 MB)');
+    const path = await saveFile('staff', img.buf, img.ext);
+    await q('UPDATE staff SET foto_path = $1 WHERE id = $2', [path, s.sid]);
+    await audit(null, s.nama, 'staff.foto', { path });
+    return { foto: fileUrl(path) };
+  });
+
+  // CS signs the nota ("Dibayar oleh") after the customer signed, before the Head Store validates.
+  app.post('/api/tx/:id/ttd-cs', async (req) => {
+    const s = staffOf(req);
+    const t = await txForStaff(s, (req.params as { id: string }).id);
+    if (t.jenis === 'beli' || t.jenis === 'cek') throw bad('Tanda tangan CS hanya untuk nota pembelian emas');
+    if (t.status !== 'menunggu_validasi') throw bad('Nota ditandatangani CS setelah pelanggan menandatangani dan sebelum validasi Head Store');
+    if (t.cs_ttd_path) throw bad('Nota sudah ditandatangani CS');
+    const img = decodeUpload(String((req.body as any)?.ttd ?? ''), false);
+    const path = await saveFile('ttd', img.buf, 'png');
+    const r = await q(
+      `UPDATE transactions SET cs_ttd_path = $2, cs_ttd_at = now(), cs_ttd_nama = $3 WHERE id = $1 AND status = 'menunggu_validasi' AND cs_ttd_path IS NULL RETURNING id`,
+      [t.id, path, s.nama],
+    );
+    if (!r.length) throw bad('Nota sudah ditandatangani atau tahapnya berubah');
+    await audit(t.id, s.nama, 'cs.ttd', { path });
+    await publishTx(t.counter_id);
+    return { ok: true };
+  });
+
   app.get('/api/me', async (req) => {
     const s = staffOf(req);
     const branch = await one('SELECT id, kode, nama, alamat, harga_murni, harga_updated_at, google_review_url, harga_wilayah_karat, harga_wilayah_beli FROM branches WHERE id = $1', [
@@ -427,7 +465,7 @@ export async function routes(app: FastifyInstance) {
       s.branchId,
     ]);
     return {
-      staff: { id: s.sid, nama: s.nama, role: s.role, demo: !!(await one('SELECT demo FROM staff WHERE id = $1', [s.sid]))?.demo },
+      staff: await one('SELECT demo, foto_path FROM staff WHERE id = $1', [s.sid]).then((x) => ({ id: s.sid, nama: s.nama, role: s.role, demo: !!x?.demo, foto: fileUrl(x?.foto_path) })),
       branch: {
         ...branch,
         hargaMurni: branch.harga_murni,
@@ -945,6 +983,8 @@ export async function routes(app: FastifyInstance) {
       tglLahir: c.tgl_lahir,
       hp: c.hp,
       alamat: c.alamat ?? null,
+      agama: c.agama ?? null,
+      kota: c.kota ?? null,
       verified: !!c.verified_at,
       verifiedAt: c.verified_at,
       referenceNumber: c.idv_reference,
@@ -971,7 +1011,7 @@ export async function routes(app: FastifyInstance) {
       if (cur?.status === 'aktif') throw bad('Masih ada transaksi aktif di counter ini');
     }
     const body = req.body as {
-      customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
+      customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; agama?: string; kota?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
       ktpRef: string;
       idvRef?: string;
       idvOverride?: string;
@@ -994,9 +1034,13 @@ export async function routes(app: FastifyInstance) {
     // Address as on the card (OCR) or as typed by CS — required, except for demo accounts.
     const alamat = String(body.customer?.alamat ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 300);
     if (!demo && alamat.length < 10) throw bad(`Alamat pelanggan wajib diisi (sesuai ${idJenis === 'paspor' ? 'tempat tinggal' : docLabel})`);
-    const cust: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string } = {
+    const agama = cleanAgama(body.customer?.agama);
+    const kota = String(body.customer?.kota ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 80);
+    const cust: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; agama?: string; kota?: string; idJenis?: IdJenis; idNomor?: string; kewarganegaraan?: string } = {
       nama: String(body.customer?.nama ?? '').trim().toUpperCase(),
       ...(alamat ? { alamat } : {}),
+      ...(agama ? { agama } : {}),
+      ...(kota ? { kota } : {}),
       nik: idJenis === 'ktp' ? String(body.customer?.nik ?? '').replace(/\D/g, '') : idKey(idJenis, idNomor),
       hp: String(body.customer?.hp ?? '').replace(/[^\d+]/g, ''),
       ...(idJenis === 'ktp' ? {} : { idJenis, idNomor, kewarganegaraan }),
@@ -1047,14 +1091,15 @@ export async function routes(app: FastifyInstance) {
       [t.id, cid],
     );
     await q(
-      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan, alamat) VALUES ($1,$2,$3,$4,1,now(),$5,$6,$7)
+      `INSERT INTO customers (nik, nama, tgl_lahir, hp, tx_count, last_tx_at, id_jenis, kewarganegaraan, alamat, agama, kota) VALUES ($1,$2,$3,$4,1,now(),$5,$6,$7,$8,$9)
        ON CONFLICT (nik) DO UPDATE SET hp = COALESCE(NULLIF(EXCLUDED.hp, ''), customers.hp),
          alamat = COALESCE(NULLIF(EXCLUDED.alamat, ''), customers.alamat),
+         agama = COALESCE(EXCLUDED.agama, customers.agama), kota = COALESCE(EXCLUDED.kota, customers.kota),
          id_jenis = EXCLUDED.id_jenis, kewarganegaraan = COALESCE(EXCLUDED.kewarganegaraan, customers.kewarganegaraan),
          tx_count = customers.tx_count + 1, last_tx_at = now(), updated_at = now(),
          nama = CASE WHEN customers.verified_at IS NULL THEN EXCLUDED.nama ELSE customers.nama END,
          tgl_lahir = CASE WHEN customers.verified_at IS NULL THEN COALESCE(EXCLUDED.tgl_lahir, customers.tgl_lahir) ELSE customers.tgl_lahir END`,
-      [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null, alamat || null],
+      [cust.nik, cust.nama, tglLahir, cust.hp, idJenis, idJenis === 'ktp' ? null : kewarganegaraan || null, alamat || null, agama, kota || null],
     );
     await audit(t.id, s.nama, 'tx.create', { no, hargaMurni: harga.hargaMurni, jenis, hargaJual: hj && { produk: hj.produk.length, diambil: hj.diambil }, hargaTabel: hargaTabel && { wilayah: hargaTabel.wilayahKarat.nama, diperbarui: hargaTabel.diperbarui } });
     if (idv) await audit(t.id, s.nama, idv.result === 'verified' ? 'idv.verified' : 'idv.override', idv);
@@ -1400,12 +1445,17 @@ export async function routes(app: FastifyInstance) {
     const s = headStoreOf(req);
     const t = await hsTx(s, (req.params as { id: string }).id);
     if (t.status !== 'menunggu_validasi') throw bad('Transaksi tidak sedang menunggu validasi Head Store');
+    // Nota signatures in order: customer → CS → Head Store.
+    if (!t.cs_ttd_path && !t.demo) throw bad('CS belum menandatangani nota — minta CS menandatangani di konsol dulu');
+    const ttd = (req.body as any)?.ttd;
+    if (!ttd && !t.demo) throw bad('Tanda tangan Head Store wajib diisi');
+    const ttdPath = ttd ? await saveFile('ttd', decodeUpload(ttd, false).buf, 'png') : null;
     const catatan = String((req.body as any)?.catatan ?? '').trim().slice(0, 300) || null;
     const r = await q(
       `UPDATE transactions SET status = 'menunggu_pembayaran', step = 'pembayaran', hs_validated_at = now(), hs_validated_by = $2,
-              hs_validated_nama = $3, hs_catatan = $4
+              hs_validated_nama = $3, hs_catatan = $4, hs_ttd_path = $5
         WHERE id = $1 AND status = 'menunggu_validasi' RETURNING id`,
-      [t.id, s.sid, s.nama, catatan],
+      [t.id, s.sid, s.nama, catatan, ttdPath],
     );
     if (!r.length) throw bad('Transaksi tidak sedang menunggu validasi Head Store');
     await audit(t.id, `${s.nama} (Head Store)`, 'hs.validasi', { catatan, total: Number(t.total), metode: t.pembayaran?.metode ?? null });
@@ -2479,18 +2529,18 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/display/:token/info', async (req) => {
     const { token } = req.params as { token: string };
     const t = await one(
-      `SELECT c.nama AS counter, b.nama AS branch, st.nama AS cs, st.active
+      `SELECT c.nama AS counter, b.nama AS branch, st.nama AS cs, st.foto_path AS cs_foto, st.active
          FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN branches b ON b.id = c.branch_id JOIN staff st ON st.id = t.staff_id
         WHERE t.token = $1`,
       [token],
     );
     if (t) {
       if (!t.active) throw new HttpError(404, 'Akun CS tablet ini nonaktif');
-      return { counter: t.counter, branch: t.branch, cs: t.cs };
+      return { counter: t.counter, branch: t.branch, cs: t.cs, csFoto: fileUrl(t.cs_foto) };
     }
     const c = await one('SELECT c.nama, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.display_token = $1', [token]);
     if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
-    return { counter: c.nama, branch: c.branch_nama, cs: null };
+    return { counter: c.nama, branch: c.branch_nama, cs: null, csFoto: null };
   });
 
   // ---------- Customer tablet ----------
@@ -2792,7 +2842,12 @@ export async function routes(app: FastifyInstance) {
     const id = parseNotaSlug(slug);
     const tx = id ? await loadTx(id) : null;
     if (!tx || !hasNota(tx.status)) throw new HttpError(404, 'Nota tidak ditemukan');
-    return tx;
+    // For the nota's notes 7 & 8 (ownership and origin of the gold) and its letterhead.
+    const [own, br] = await Promise.all([
+      one(`SELECT content->'kepemilikan' AS k FROM documents WHERE tx_id = $1 AND kind = 'kepemilikan'`, [tx.id]),
+      one('SELECT telepon FROM branches WHERE id = $1', [tx.branch.id]),
+    ]);
+    return { ...tx, kepemilikan: own?.k ?? null, branchTelepon: br?.telepon ?? null };
   });
 
   // Cek Emas result: only what the page shows (no identity number, phone or address).

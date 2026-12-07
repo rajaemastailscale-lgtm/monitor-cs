@@ -133,9 +133,9 @@ export function useToast(): [ReactNode, (msg: string) => void] {
   return [msg ? <div className="toast">{msg}</div> : null, setMsg];
 }
 
-function status(p: Item['awal'], phase: Phase, terkunci: boolean) {
+function status(p: Item['awal'], phase: Phase, terkunci: boolean, jenis?: string) {
   // After the phase is closed the result stands, however it was chosen.
-  if (terkunci ? p.berat != null && kadarAcuan(p) != null : itemSelesai(p, phase)) return <span className="pill ok">✓ Selesai</span>;
+  if (terkunci ? p.berat != null && kadarAcuan(p) != null : itemSelesai(p, phase, jenis)) return <span className="pill ok">✓ Selesai</span>;
   if (p.berat != null || p.xrf.length || p.airs?.length) return <span className="pill live">● Diperiksa</span>;
   return <span className="pill wait">Menunggu</span>;
 }
@@ -187,7 +187,7 @@ export function ItemTable({
               <th className="num">Kadar</th>
               <th>Karat</th>
               {!cek && <th className="num">Harga / g</th>}
-              {!cek && <th className="num">Estimasi</th>}
+              {!cek && <th className="num">Jumlah harga</th>}
             </>
           ) : (
             <>
@@ -218,7 +218,7 @@ export function ItemTable({
               <td data-label="Item" className="m-title">
                 <b>{it.nama}</b>
               </td>
-              <td data-label="Status">{pakaiAwal ? <span className="pill ok">✓ Hasil cek awal</span> : status(p, phase, terkunci)}</td>
+              <td data-label="Status">{pakaiAwal ? <span className="pill ok">✓ Hasil cek awal</span> : status(p, phase, terkunci, it.jenis)}</td>
               {phase === 'awal' ? (
                 <>
                   <td className="num" data-label="Berat">{gram(p.berat)}</td>
@@ -236,7 +236,7 @@ export function ItemTable({
                   {!cek && (
                     <>
                       <td className="num" data-label="Harga / g">{rupiah(hargaItem(tx, it, p).perGram)}</td>
-                      <td className="num" data-label="Estimasi">
+                      <td className="num" data-label="Jumlah harga">
                         <b>{rupiah(nilaiPhase(tx, it, p))}</b>
                       </td>
                     </>

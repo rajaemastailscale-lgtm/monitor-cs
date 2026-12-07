@@ -8,6 +8,7 @@ import { api, getToken } from '../../api';
 import { ItemTable, RekeningBadge, TopBar, useToast } from '../../components/ui';
 import BranchSwitch from '../../components/BranchSwitch';
 import MeteraiInfo from '../../components/Meterai';
+import { SignaturePad } from '../../components/SignaturePad';
 import AdminLinks from './AdminLinks';
 
 const fmtDate = (iso: string) =>
@@ -159,6 +160,7 @@ export default function HeadStore() {
 function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => void; onError: (msg: string) => void }) {
   const [tx, setTx] = useState<HsTx | null>(null);
   const [catatan, setCatatan] = useState('');
+  const [ttd, setTtd] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const muat = () => void api<HsTx>(`/api/headstore/tx/${id}`).then(setTx, (e) => onError(e.message));
   useEffect(muat, [id]);
@@ -281,6 +283,21 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
         <div className="body">
           {tx.status === 'menunggu_validasi' ? (
             <>
+              <div className="ttd-urutan">
+                <span className="ok">✓ Pelanggan</span>
+                <span className={tx.ttdCs ? 'ok' : 'wait'}>{tx.ttdCs ? `✓ CS (${tx.ttdCs.nama ?? tx.staff.nama})` : '… CS belum tanda tangan'}</span>
+                <span className="wait">Head Store</span>
+              </div>
+              {!tx.ttdCs && !tx.demo ? (
+                <p className="error" style={{ marginTop: 8 }}>
+                  CS <b>{tx.staff.nama}</b> belum menandatangani nota. Validasi bisa dilakukan setelah CS menandatangani di konsolnya.
+                </p>
+              ) : (
+                <>
+                  <label className="f">Tanda tangan Head Store (Diperiksa oleh){tx.demo ? ' — opsional untuk demo' : ''}</label>
+                  <SignaturePad onChange={setTtd} />
+                </>
+              )}
               <label className="f">Catatan Head Store (opsional)</label>
               <textarea className="in" rows={2} value={catatan} maxLength={300} onChange={(e) => setCatatan(e.target.value)} style={{ width: '100%' }} />
               <div className="row" style={{ gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
@@ -295,7 +312,12 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
                   Tolak
                 </button>
                 <span className="grow" />
-                <button className="btn gold lg" disabled={busy} onClick={() => void act('validasi', { catatan }, `${tx.no} divalidasi — diteruskan ke ${tunai ? 'CS (tunai)' : 'Finance'}`)}>
+                <button
+                  className="btn gold lg"
+                  disabled={busy || (!tx.demo && (!tx.ttdCs || !ttd))}
+                  title={!tx.demo && !ttd ? 'Tanda tangani dulu' : undefined}
+                  onClick={() => void act('validasi', { catatan, ttd }, `${tx.no} divalidasi — diteruskan ke ${tunai ? 'CS (tunai)' : 'Finance'}`)}
+                >
                   ✓ Validasi · teruskan ke {tunai ? 'CS (tunai)' : 'Finance'}
                 </button>
               </div>

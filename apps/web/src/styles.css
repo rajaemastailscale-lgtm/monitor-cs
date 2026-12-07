@@ -1951,3 +1951,88 @@ table.items th.num { text-align: right; }
 .page .latih-grid .card + .card { margin-top: 0; }
 .latih img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #111; }
 .latih .in { width: 100%; min-width: 0; }
+
+/* Dry scale gave no stable weight: CS cancels or types it */
+.weigh-macet { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #fff4e0; color: #7a4b00; font-size: 13px; line-height: 1.4; }
+
+/* Customer tablet: short results per item (gross weight, kadar, price per gram, price) */
+.hasil-ringkas ul { list-style: none; margin: 0; padding: 0; }
+.hasil-ringkas li { padding: 12px 16px; border-bottom: 1px solid var(--gold-soft); }
+.hasil-ringkas li.sel { background: #fffaf0; }
+.hasil-ringkas .hr-nama { font-size: 16px; margin-bottom: 4px; }
+.hasil-ringkas .hr-isi { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; color: var(--muted); }
+.hasil-ringkas .hr-isi b { color: var(--ink, #2b1d2e); font-weight: 700; }
+.hasil-ringkas .hr-nilai { margin-left: auto; }
+.hasil-ringkas .hr-sub { font-size: 12px; margin-top: 4px; }
+.hasil-ringkas .hr-total { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+.hasil-ringkas .hr-total b { font-size: 22px; }
+.xrf-rumus { font-size: 12px; opacity: .8; margin-bottom: 4px; }
+
+/* CS profile photo: console (change it) and customer tablet (who serves you) */
+.foto-profil { position: relative; width: 34px; height: 34px; border-radius: 50%; padding: 0; border: 2px solid var(--gold-2); background: var(--gold-soft); color: var(--maroon, #4a1d3f); font-weight: 700; cursor: pointer; overflow: visible; vertical-align: middle; flex: none; }
+.foto-profil img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.foto-profil.busy { opacity: .5; }
+.foto-profil-plus { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; background: var(--gold); color: #fff; font-style: normal; font-size: 12px; line-height: 16px; text-align: center; }
+.foto-cs { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; background: var(--gold-soft); color: var(--maroon, #4a1d3f); font-weight: 700; border: 2px solid var(--gold-2); flex: none; vertical-align: middle; }
+.foto-cs img { width: 100%; height: 100%; object-fit: cover; }
+.tablet-cs { display: flex; align-items: center; gap: 10px; }
+.idle-cs { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 12px; color: #fff; font-size: 20px; }
+
+/* Nota signatures in order: customer → CS → Head Store */
+.ttd-urutan { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; margin: 6px 0; }
+.ttd-urutan span { padding: 3px 10px; border-radius: 999px; background: #f1edf2; color: var(--muted); }
+.ttd-urutan .ok { background: #e6f4ea; color: #1e6b3a; }
+.ttd-urutan .now { background: var(--gold); color: var(--maroon); font-weight: 700; }
+.ttd-cs { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ttd-cs-done { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px; border-radius: 10px; background: #f6faf6; font-size: 14px; }
+.ttd-cs-done img { height: 56px; max-width: 160px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+
+/* Nota pembelian (jual) — like the branch's paper nota, one A4 page */
+.nota-rei { font-size: 13px; }
+.nota-rei dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 6px 0 0; }
+.nota-rei dt::after { content: ' :'; }
+.nota-rei dd { margin: 0; }
+.nota-kop { display: flex; justify-content: space-between; gap: 16px; border-bottom: 3px double var(--ink); padding-bottom: 10px; }
+.nota-kop h1 { font-size: 20px; font-style: italic; text-decoration: underline; margin: 0 0 4px; }
+.nota-logo { background: var(--maroon); color: #fff; padding: 8px 12px; border-radius: 10px; align-self: flex-start; }
+.nota-atas { display: flex; gap: 24px; margin: 14px 0; }
+.nota-customer { flex: 1.3; }
+.nota-judul { flex: 1; border-top: 2px solid var(--ink); padding-top: 6px; }
+.nota-judul h2 { margin: 0; font-size: 22px; border-bottom: 2px solid var(--ink); padding-bottom: 4px; }
+.nota-sub { font-weight: 700; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--ink); padding: 3px 0; }
+.nota-item { width: 100%; border-collapse: collapse; }
+.nota-rei .nota-item th { background: #eee; color: var(--ink); padding: 6px; font-size: 12px; text-align: left; letter-spacing: 0; text-transform: none; }
+.nota-item td { border-bottom: 1px solid #ccc; padding: 5px 6px; vertical-align: top; }
+.nota-rei .nota-item .num, .nota-rei .nota-total .num { text-align: right; white-space: nowrap; }
+.nota-item small { display: block; font-size: 10.5px; }
+.nota-bawah { display: flex; gap: 20px; margin: 10px 0; align-items: flex-start; }
+.nota-bayar { flex: 1; min-width: 0; }
+.nota-metode, .nota-rek { display: flex; gap: 6px 22px; flex-wrap: wrap; margin-bottom: 8px; }
+.nota-metode span, .nota-rek span { white-space: nowrap; }
+.nota-cek { font-size: 15px; }
+.nota-terbilang { font-style: italic; font-size: 12px; }
+.nota-rei .nota-total { border-collapse: collapse; width: 320px; flex: none; margin: 0; }
+.nota-total td { border: 1px solid var(--ink); padding: 4px 6px; }
+.nota-total .grand td { font-weight: 700; }
+.nota-note { border: 1px solid var(--ink); padding: 8px 10px; position: relative; font-size: 11.5px; }
+.nota-note ol { margin: 4px 0 0; padding-left: 18px; }
+.nota-note li { margin-bottom: 2px; }
+.nota-note-ttd { text-align: center; margin: 6px 0 0 auto; width: 200px; }
+.nota-note-ttd img { height: 54px; max-width: 190px; object-fit: contain; display: block; margin: 0 auto; }
+.nota-note-ttd div { border-top: 1px solid var(--ink); padding-top: 2px; }
+.nota-ttd { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--ink); border-top: 0; }
+.nota-ttd-kotak { text-align: center; padding: 6px 8px; border-left: 1px solid var(--ink); }
+.nota-ttd-kotak:first-child { border-left: 0; }
+.nota-ttd-judul { font-weight: 600; }
+.nota-ttd-img { height: 70px; display: grid; place-items: center; font-size: 11px; }
+.nota-ttd-img img { max-height: 66px; max-width: 100%; object-fit: contain; }
+.nota-ttd-nama { border-top: 1px solid var(--ink); margin: 0 10px; padding-top: 2px; display: flex; flex-direction: column; }
+.nota-ttd-nama small { color: var(--muted); font-size: 10.5px; }
+.nota-kaki > span:last-child { white-space: nowrap; }
+.nota-kaki { display: flex; gap: 12px; align-items: center; margin-top: 12px; font-size: 11px; color: var(--muted); }
+@media print {
+  @page { size: A4; margin: 10mm; }
+  .nota-rei { font-size: 11px; padding: 0 !important; }
+  .nota-ttd, .nota-note, .nota-bawah { break-inside: avoid; }
+  .nota-item td { padding: 3px 5px; }
+}

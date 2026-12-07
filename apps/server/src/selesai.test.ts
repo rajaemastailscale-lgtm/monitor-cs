@@ -27,3 +27,13 @@ test('item selesai: dengan timbangan air menunggu pilihan kadar', () => {
   assert.equal(labelAcuan(rata), 'Rata-rata XRF (3 titik)');
   assert.equal(itemSelesai({ ...dua, acuan: { sumber: 'xrf', id: 'dihapus' } }, 'awal'), false);
 });
+
+test('barang solid (logam mulia, koin) wajib timbangan air di cek awal', () => {
+  const xrf = p({ xrf: x(99.9, 99.9, 99.9) });
+  assert.equal(itemSelesai(xrf, 'awal', 'Perhiasan'), true);
+  assert.equal(itemSelesai(xrf, 'awal', 'Logam mulia'), false);
+  assert.equal(itemSelesai(xrf, 'awal', 'Koin'), false);
+  assert.equal(itemSelesai({ ...xrf, airs: air, acuan: { sumber: 'rata' } }, 'awal', 'Logam mulia'), true);
+  // validasi (re-measuring) does not repeat the water test
+  assert.equal(itemSelesai(p({ xrf: x(99.9, 99.9) }), 'validasi', 'Koin'), true);
+});

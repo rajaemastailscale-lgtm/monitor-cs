@@ -583,3 +583,14 @@ CREATE TABLE IF NOT EXISTS antrian_panggilan (
 CREATE INDEX IF NOT EXISTS antrian_panggilan_counter_idx ON antrian_panggilan (counter_id, called_at DESC);
 CREATE INDEX IF NOT EXISTS antrian_panggilan_tx_idx ON antrian_panggilan (tx_id) WHERE tx_id IS NOT NULL;
 UPDATE antrian_panggilan SET source = 'manual' WHERE source = 'scan'; -- v33 awal menamainya scan
+
+-- v34: agama & kota dari KTP (usia dihitung dari tgl_lahir), dan foto profil petugas (tampil di tablet pelanggan).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS agama text;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS kota text;
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS foto_path text;
+-- Tanda tangan di nota pembelian (jual): pelanggan → CS → Head Store. CS menandatangani setelah pelanggan,
+-- Head Store menandatangani saat memvalidasi (validasi butuh tanda tangan CS lebih dulu).
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_path text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_nama text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_ttd_path text;

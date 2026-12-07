@@ -15,6 +15,7 @@ import {
   subNo,
   XRF_POINTS,
   itemSelesai,
+  wajibAir,
   waMessage,
   waPesan,
   waNumber,
@@ -34,6 +35,8 @@ import {
   type Transaction,
   type TxJenis,
   ID_JENIS_LABEL,
+  AGAMA_OPTIONS,
+  umur,
   idKey,
   identitas,
   type IdJenis,
@@ -44,13 +47,15 @@ import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, CheckSlider, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
 import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
+import { FotoProfil } from '../../components/FotoProfil';
+import { SignaturePad } from '../../components/SignaturePad';
 import TidakJadi from '../../components/TidakJadi';
 import { AcuanPicker, AirScalePanel } from './AirScale';
 
 const fmtCounterUrl = (token: string) => `/tablet/${token}`;
 
 interface Me {
-  staff: { id: string; nama: string; role: string; demo?: boolean };
+  staff: { id: string; nama: string; role: string; demo?: boolean; foto?: string | null };
   branch: { id: string; nama: string; hargaMurni: number; hargaUpdatedAt: string | null; hargaTabel: PriceTable | null };
   harga: { sumber: 'api' | 'manual'; diperbarui: string | null; error: string | null };
   counters: { id: string; nama: string; displayToken: string; activeTxId: string | null; scaleRoi: ScaleRoi | null; airRoi?: ScaleRoi | null }[];
@@ -167,6 +172,7 @@ export default function Console() {
         }
         right={
           <>
+            <FotoProfil foto={me.staff.foto} nama={me.staff.nama} onChange={(foto) => setMe({ ...me, staff: { ...me.staff, foto } })} onError={showToast} />{' '}
             <b>{me.staff.nama}</b>{' '}
             <AdminLinks role={me.staff.role} />
           </>
@@ -504,6 +510,8 @@ interface KnownCustomer {
   tglLahir: string | null;
   hp: string | null;
   alamat?: string | null;
+  agama?: string | null;
+  kota?: string | null;
   verified: boolean;
   verifiedAt: string | null;
   referenceNumber: string | null;
@@ -534,7 +542,7 @@ function NewTx({
 }) {
   // Demo account: no KTP photo and no Dukcapil check.
   const idvEnabled = idvOn && !demo;
-  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '', alamat: '', idNomor: '', kewarganegaraan: '' }); // tglLahir: YYYY-MM-DD (date input)
+  const [c, setC] = useState({ nama: '', nik: '', hp: '', tglLahir: '', alamat: '', agama: '', kota: '', idNomor: '', kewarganegaraan: '' }); // tglLahir: YYYY-MM-DD (date input)
   // Identity document: KTP (NIK + Dukcapil) or SIM / passport (number only, no Dukcapil)
   const [idJenis, setIdJenis] = useState<IdJenis>('ktp');
   const isKtp = idJenis === 'ktp';
@@ -575,6 +583,8 @@ function NewTx({
           tglLahir: k.verified ? dmyToIso(k.tglLahir) || prev.tglLahir : prev.tglLahir || dmyToIso(k.tglLahir),
           hp: prev.hp || k.hp || '',
           alamat: prev.alamat || k.alamat || '',
+          agama: prev.agama || k.agama || '',
+          kota: prev.kota || k.kota || '',
         }));
       })
       .catch(() => {});
@@ -605,6 +615,7 @@ function NewTx({
     setNote('');
     setIdv(null);
     setIdvError(null);
+    const mulai = performance.now();
     try {
       const r = await api<{
         ref: string;
@@ -615,9 +626,12 @@ function NewTx({
         nama: string | null;
         tglLahir: string | null;
         alamat?: string | null;
+        agama?: string | null;
+        kota?: string | null;
         source: string | null;
         note?: string;
       }>(`/api/counters/${counterId}/ktp`, { body: { ...body, jenis: idJenis } });
+      const detik = ((performance.now() - mulai) / 1000).toLocaleString('id-ID', { maximumFractionDigits: 1 });
       setKtp({ ref: r.ref, preview: r.preview });
       setC((prev) => ({
         ...prev,
@@ -627,11 +641,13 @@ function NewTx({
         nama: r.nama ?? prev.nama,
         tglLahir: dmyToIso(r.tglLahir) || prev.tglLahir,
         alamat: r.alamat || prev.alamat,
+        agama: r.agama || prev.agama,
+        kota: r.kota || prev.kota,
       }));
       const got = isKtp ? r.nik : r.nomor;
       setNote(
         got
-          ? `✓ Terisi otomatis dari ${docLabel}${r.source === 'api.co.id' ? ` (OCR ${docLabel})` : ' (AI)'} — cocokkan dengan dokumen aslinya.`
+          ? `✓ Terisi otomatis dari ${docLabel}${r.source === 'api.co.id' ? ` (OCR ${docLabel})` : ' (AI)'} dalam ${detik} detik — cocokkan dengan dokumen aslinya.`
           : `${r.note ? r.note + '. ' : ''}Isi data manual.`,
       );
     } catch (e: any) {
@@ -803,8 +819,8 @@ function NewTx({
                 api(`/api/counters/${counterId}/transactions`, {
                   body: {
                     customer: isKtp
-                      ? { nama: c.nama, nik: c.nik, hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat }
-                      : { nama: c.nama, nik: '', hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat, idJenis, idNomor: c.idNomor, kewarganegaraan: c.kewarganegaraan },
+                      ? { nama: c.nama, nik: c.nik, hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat, agama: c.agama, kota: c.kota }
+                      : { nama: c.nama, nik: '', hp: c.hp, tglLahir: isoToDmy(c.tglLahir), alamat: c.alamat, agama: c.agama, kota: c.kota, idJenis, idNomor: c.idNomor, kewarganegaraan: c.kewarganegaraan },
                     ktpRef: ktp?.ref,
                     idvRef: isKtp ? (idvValid?.ref ?? undefined) : undefined,
                     idvOverride: isKtp && !idvValid && idvError?.providerDown ? override : undefined,
@@ -849,7 +865,25 @@ function NewTx({
             </>
           )}
           <label className="f">Tanggal lahir{idvEnabled || !isKtp ? ' (wajib)' : ''}</label>
-          <input className="in" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
+          <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+            <input className="in grow" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
+            {umur(isoToDmy(c.tglLahir)) != null && <span className="pill">Usia {umur(isoToDmy(c.tglLahir))} tahun</span>}
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <div className="grow">
+              <label className="f">Agama</label>
+              <select className="in" value={c.agama} onChange={(e) => setC({ ...c, agama: e.target.value })}>
+                <option value="">— pilih —</option>
+                {AGAMA_OPTIONS.map((a) => (
+                  <option key={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+            <div className="grow">
+              <label className="f">Kota / kabupaten</label>
+              <input className="in" value={c.kota} placeholder="mis. KOTA BANDUNG" onChange={(e) => setC({ ...c, kota: e.target.value.toUpperCase().slice(0, 80) })} />
+            </div>
+          </div>
           <label className="f">
             Alamat {idJenis === 'paspor' ? 'tempat tinggal' : `sesuai ${docLabel}`}
             {demo ? '' : ' (wajib)'}
@@ -962,7 +996,7 @@ function ActiveTx({
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
-  const selesai = (it: Transaction['items'][number]) => itemSelesai(it[phase], phase);
+  const selesai = (it: Transaction['items'][number]) => itemSelesai(it[phase], phase, it.jenis);
   // Without a choice by CS: the first item that is not done yet.
   const item = useMemo(() => tx.items.find((i) => i.id === sel) ?? tx.items.find((i) => !selesai(i)) ?? tx.items[0] ?? null, [tx, sel, phase]);
   // When the item being checked becomes done, move on to the next unfinished one (after it, then from the
@@ -1115,12 +1149,12 @@ function ActiveTx({
         {(tx.step === 'welcome' || tx.step === 'cek') && item && <PartsEditor item={item} run={run} />}
         {tx.step === 'persetujuan' && (
           <div className="body" style={{ textAlign: 'right' }}>
-            Estimasi total: <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'awal'))}</b>
+            Jumlah harga: <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'awal'))}</b>
           </div>
         )}
         {(tx.step === 'validasi' || tx.step === 'tinjau') && (
           <div className="body" style={{ textAlign: 'right' }}>
-            Estimasi awal {rupiah(totalTx(tx, 'awal'))} → total final <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'final'))}</b>
+            Jumlah harga awal {rupiah(totalTx(tx, 'awal'))} → total final <b style={{ fontSize: 20 }}>{rupiah(totalTx(tx, 'final'))}</b>
           </div>
         )}
       </div>
@@ -1196,7 +1230,10 @@ function ActiveTx({
 
           <div className="card">
             <header>
-              Timbangan air <small>{(p.airs ?? []).length} pengukuran</small>
+              Timbangan air{' '}
+              <small>
+                {phase === 'awal' && wajibAir(item.jenis) && !(p.airs ?? []).length ? `wajib · ${item.jenis} barang solid` : `${(p.airs ?? []).length} pengukuran`}
+              </small>
             </header>
             <div className="body">
               <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} roi={airRoi} />
@@ -1496,16 +1533,33 @@ function WeighControls({
     if (ocr != null && (live.weighing || reading?.stable)) setV(String(ocr));
   }, [ocr, live.weighing, reading?.stable]);
   const source = ocr != null && Number(v) === ocr ? (reading?.source === 'rs232' ? 'rs232' : 'kamera') : 'manual';
+  // No stable weight after a while: say so, so CS cancels and retries or types it (nothing moves on by itself).
+  const [macet, setMacet] = useState(false);
+  const stabil = !!live.scale?.stable;
+  useEffect(() => {
+    setMacet(false);
+    if (!live.weighing || stabil) return;
+    const t = setTimeout(() => setMacet(true), 20_000);
+    return () => clearTimeout(t);
+  }, [live.weighing, stabil]);
+  const batal = () =>
+    run(async () => {
+      await api(`/api/counters/${counterId}/weighing`, { body: { on: false } });
+      setV('');
+    }, 'Penimbangan dibatalkan — belum ada berat yang dicatat');
   return (
     <div style={{ marginTop: 10 }}>
       <div className="row" style={{ alignItems: 'center' }}>
         {!live.weighing ? (
           <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: true } }))}>
-            ⚖ Mulai
+            ⚖ {item[phase].berat != null ? 'Timbang ulang' : 'Mulai'}
           </button>
         ) : (
-          <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/weighing`, { body: { on: false } }))}>
-            Stop
+          <button className="btn ghost sm" onClick={batal}>
+            <span className="ms" aria-hidden>
+              undo
+            </span>
+            Batal
           </button>
         )}
         <input className="in sm" style={{ width: 90 }} placeholder="0,000" value={v} onChange={(e) => setV(e.target.value.replace(',', '.'))} />
@@ -1523,6 +1577,11 @@ function WeighControls({
           Tetapkan
         </button>
       </div>
+      {macet && (
+        <div className="weigh-macet" role="alert">
+          Timbangan belum memberi angka stabil. Tekan <b>Batal</b> lalu timbang ulang, atau ketik beratnya dan tekan <b>Tetapkan</b>. Transaksi tidak lanjut sebelum berat ditetapkan.
+        </div>
+      )}
       <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
         {live.weighing && live.scale?.stable && '✓ Angka stabil dari kamera. '}
         Foto layar timbangan disimpan saat berat ditetapkan.
@@ -1678,6 +1737,34 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
 }
 
 /** mm:ss since `since` (ISO), ticking every second. */
+/** CS signs the nota ("Dibayar oleh") after the customer and before the Head Store, who cannot validate until then. */
+function TtdCs({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
+  const [ttd, setTtd] = useState<string | null>(null);
+  if (tx.ttdCs)
+    return (
+      <div className="ttd-cs-done">
+        <img src={tx.ttdCs.url} alt="Tanda tangan CS" />
+        <span>
+          ✓ Nota ditandatangani CS <b>{tx.ttdCs.nama}</b> · {fmtTime(tx.ttdCs.at)}. Menunggu tanda tangan Head Store.
+        </span>
+      </div>
+    );
+  return (
+    <div className="ttd-cs">
+      <div className="ttd-urutan">
+        <span className="ok">✓ Pelanggan</span>
+        <span className="now">CS — Anda</span>
+        <span className="wait">Head Store</span>
+      </div>
+      <label className="f">Tanda tangan CS di nota (Dibayar oleh)</label>
+      <SignaturePad onChange={setTtd} />
+      <button className="btn gold" disabled={!ttd} style={{ marginTop: 8 }} onClick={() => run(() => api(`/api/tx/${tx.id}/ttd-cs`, { body: { ttd } }), 'Nota ditandatangani — diteruskan ke Head Store')}>
+        Tanda tangani nota
+      </button>
+    </div>
+  );
+}
+
 function RunClock({ since }: { since?: string }) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -1917,6 +2004,7 @@ function DoneTx({
               Pelanggan sudah menandatangani surat persetujuan. Setelah Head Store memvalidasi, transaksi {tx.bank ? <>naik ke <b>Finance</b> untuk ditransfer</> : <>kembali ke sini untuk penyerahan uang tunai</>}.
             </p>
           )}
+          {tx.status === 'menunggu_validasi' && <TtdCs tx={tx} run={run} />}
           {tx.status === 'menunggu_pembayaran' && tx.bank && role === 'cs' && (
             <p style={{ marginTop: 0 }}>
               <span className="analysing" style={{ color: 'var(--maroon)', justifyContent: 'flex-start' }}>

@@ -27,13 +27,17 @@ import {
   identitas,
   finalPhase,
   kadarAcuan,
+  hargaItem,
+  nilaiPhase,
   phaseStarted,
 } from '@rajaemas/shared';
 import TidakJadi from '../../components/TidakJadi';
 import { api, useCounterLive } from '../../api';
 import { LOGO_URL } from '../../config';
 import { TABLET_KEY } from './Home';
-import { CamPanel, CheckSlider, ItemTable, Qr, ScaleBadge, TopBar, useToast } from '../../components/ui';
+import { FotoCs } from '../../components/FotoProfil';
+import { SignaturePad } from '../../components/SignaturePad';
+import { CamPanel, CheckSlider, Qr, SedangDiperiksa, TopBar, useToast } from '../../components/ui';
 import { AirReveal, Timeline, XrfReveal } from '../../components/customer';
 import { BeliApproval, BeliPayment, BeliProduk, BeliReceipt } from './TabletBeli';
 
@@ -46,7 +50,7 @@ export default function Tablet() {
   }, [token]);
   // Counter dihapus / token diganti → kembali ke layar masuk petugas untuk memasang ulang.
   const nav = useNavigate();
-  const [where, setWhere] = useState<{ counter: string; branch: string; cs: string | null } | null>(null);
+  const [where, setWhere] = useState<{ counter: string; branch: string; cs: string | null; csFoto?: string | null } | null>(null);
   // Dicek berkala: tablet bisa dilepas (akun CS memasang tablet lain, counter dipakai tablet lain).
   useEffect(() => {
     if (!token) return;
@@ -100,9 +104,12 @@ export default function Tablet() {
               {live.ready ? 'Petugas akan memulai pemeriksaan emas Anda.' : 'Menghubungkan…'}
             </p>
             {where?.cs && (
-              <p style={{ color: '#fff', fontSize: 20, marginTop: 8 }}>
-                Anda dilayani oleh <b>{where.cs}</b>
-              </p>
+              <div className="idle-cs">
+                <FotoCs foto={where.csFoto} nama={where.cs} size={96} />
+                <span>
+                  Anda dilayani oleh <b>{where.cs}</b>
+                </span>
+              </div>
             )}
           </div>
           {where && (
@@ -128,10 +135,13 @@ export default function Tablet() {
           </>
         }
         right={
-          <>
-            <span style={{ opacity: 0.7, fontSize: 11 }}>Dilayani</span>
-            <b>{tx.staff.nama}</b>
-          </>
+          <span className="tablet-cs">
+            <FotoCs foto={tx.staff.foto} nama={tx.staff.nama} size={40} />
+            <span>
+              <span style={{ opacity: 0.7, fontSize: 11, display: 'block' }}>Dilayani</span>
+              <b>{tx.staff.nama}</b>
+            </span>
+          </span>
         }
       />
       <div className="page">
@@ -267,8 +277,74 @@ function Welcome({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) 
   );
 }
 
+/**
+ * Results for the customer, one short block per item: gross weight, kadar, price per gram, price.
+ * Validasi: the re-measured values once CS started re-measuring an item, else the first check.
+ */
+function HasilRingkas({ tx, phase, selectedId }: { tx: Transaction; phase: Phase; selectedId?: string | null }) {
+  const cek = tx.jenis === 'cek';
+  if (!tx.items.length) return <p className="muted">Belum ada item. Petugas sedang menyiapkan emas Anda.</p>;
+  let jumlah = 0;
+  const rows = tx.items.map((it) => {
+    const p = phase === 'validasi' && phaseStarted(it.validasi) ? it.validasi : it.awal;
+    const k = kadarAcuan(p);
+    const h = k != null ? hargaItem(tx, it, p) : null;
+    const nilai = nilaiPhase(tx, it, p);
+    jumlah += nilai ?? 0;
+    return (
+      <li key={it.id} className={selectedId === it.id ? 'sel' : ''}>
+        <div className="hr-nama">
+          <b>
+            {it.no}. {it.nama}
+          </b>{' '}
+          <span className="muted">{it.jenis}</span>
+        </div>
+        <div className="hr-isi">
+          <span>
+            Berat kotor <b>{gram(p.berat)}</b>
+          </span>
+          {p.nonEmas > 0 && (
+            <span>
+              Berat bersih <b>{gram(beratBersih(p))}</b>
+            </span>
+          )}
+          <span>
+            Kadar <b>{k != null ? persen(k) : '–'}</b>
+            {h?.kelas ? ` · ${h.kelas}` : ''}
+          </span>
+          {!cek && (
+            <span>
+              Harga/gram <b>{rupiah(h?.perGram)}</b>
+            </span>
+          )}
+          {!cek && (
+            <span className="hr-nilai">
+              Harga <b>{rupiah(nilai)}</b>
+            </span>
+          )}
+        </div>
+        {!!it.parts?.length && (
+          <div className="muted hr-sub">
+            Termasuk {it.parts.map((pt) => `${pt.nama}${pt.berat != null ? ` (${gram(pt.berat)})` : ''}`).join(', ')}
+          </div>
+        )}
+      </li>
+    );
+  });
+  return (
+    <div className="card hasil-ringkas">
+      <ul>{rows}</ul>
+      {!cek && (
+        <div className="hr-total">
+          Jumlah harga <b>{rupiah(jumlah)}</b>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function currentItem(tx: Transaction, phase: Phase): Item | null {
-  return tx.items.find((it) => !itemSelesai(it[phase], phase)) ?? tx.items[tx.items.length - 1] ?? null;
+  return tx.items.find((it) => !itemSelesai(it[phase], phase, it.jenis)) ?? tx.items[tx.items.length - 1] ?? null;
 }
 
 /** Step 4 without re-measuring: CS reviews the first check, the customer sees its results. */
@@ -281,9 +357,7 @@ function Validating({ tx }: { tx: Transaction }) {
       </div>
       <p className="muted">Petugas memeriksa kembali hasil pemeriksaan emas Anda. Mohon tunggu sebentar.</p>
       <h2 className="section-title">Hasil pemeriksaan</h2>
-      <div className="card">
-        <ItemTable tx={tx} phase="awal" />
-      </div>
+      <HasilRingkas tx={tx} phase="awal" />
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
       </div>
@@ -295,7 +369,7 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
   const proc = live.xrfProcessing;
   const item = (proc && tx.items.find((i) => i.id === proc.itemId)) || currentItem(tx, phase);
   const p = item?.[phase] ?? null;
-  const done = tx.items.filter((it) => itemSelesai(it[phase], phase)).length;
+  const done = tx.items.filter((it) => itemSelesai(it[phase], phase, it.jenis)).length;
   return (
     <>
       <div className="row" style={{ alignItems: 'baseline' }}>
@@ -322,14 +396,22 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
               Timbangan digital <small>{p?.berat != null ? gram(p.berat) : ''}</small>
             </header>
             <div className="body">
-              <CamPanel src={p?.berat != null && !live.weighing ? p.beratFoto ?? undefined : live.frames.timbangan} live={p?.berat != null && !live.weighing ? undefined : { feed: live.feed, cam: 'timbangan' }} empty="Menunggu emas ditaruh">
-                <ScaleBadge p={p} scale={live.scale} weighing={live.weighing} live={live.scaleLive} source={live.scaleSource} />
-              </CamPanel>
+              {/* final result only: the photo of the scale at the moment the weight was fixed, and that weight */}
+              {p?.berat != null && !live.weighing ? (
+                <CamPanel src={p.beratFoto ?? undefined} empty="Berat ditetapkan">
+                  <div className="badge">
+                    <small>✓ BERAT</small>
+                    <b>{gram(p.berat)}</b>
+                  </div>
+                </CamPanel>
+              ) : (
+                <CamPanel empty={live.weighing ? 'Emas sedang ditimbang' : 'Menunggu emas ditaruh'}>{live.weighing ? <SedangDiperiksa /> : null}</CamPanel>
+              )}
             </div>
           </div>
           <div className="card">
             <header>
-              Timbangan air <small>{(p?.airs ?? []).length ? `${p!.airs!.length} pengukuran` : 'uji karat'}</small>
+              Timbangan air <small>uji kepadatan emas</small>
             </header>
             <div className="body">
               <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />
@@ -348,10 +430,8 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
           </div>
         </CheckSlider>
       )}
-      <h2 className="section-title">Rincian pemeriksaan</h2>
-      <div className="card">
-        <ItemTable tx={tx} phase={phase} selectedId={item?.id} />
-      </div>
+      <h2 className="section-title">Hasil pemeriksaan</h2>
+      <HasilRingkas tx={tx} phase={phase} selectedId={item?.id} />
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
       </div>
@@ -369,7 +449,7 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
       <h1>Hasil pemeriksaan & penawaran</h1>
       <div className="row card-row split">
         <div className="total-card grow">
-          <div className="eyebrow">Estimasi harga emas Anda</div>
+          <div className="eyebrow">Jumlah harga emas Anda</div>
           <div className="big">{rupiah(total)}</div>
           <div className="sub">
             {tx.items.length} item · berat bersih {gram(totalBersih(tx, 'awal'))} · harga final mengikuti hasil validasi
@@ -384,7 +464,7 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
               </>
             ) : (
               <>
-                <h2>Apakah Anda setuju menjual dengan estimasi ini?</h2>
+                <h2>Apakah Anda setuju menjual dengan harga ini?</h2>
                 <p className="muted" style={{ marginTop: 0 }}>Berikutnya Anda menandatangani surat keterangan kepemilikan emas.</p>
                 <div className="row">
                   <button className="btn ghost lg" onClick={() => setBatal(true)}>
@@ -408,9 +488,7 @@ function Approval({ tx, post }: { tx: Transaction; post: (p: string, b: unknown)
           ? `Harga = berat bersih × harga per gram sesuai kelas karat hasil uji XRF, menurut daftar harga resmi Raja Emas wilayah ${tx.hargaTabel.wilayahKarat.nama} (diperbarui ${new Date(tx.hargaTabel.diperbarui).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}).`
           : `Harga dihitung dari berat bersih × kadar emas × harga emas murni hari ini (${rupiah(tx.hargaMurni)}/g).`}
       </p>
-      <div className="card" style={{ margin: '0 0 16px' }}>
-        <ItemTable tx={tx} phase="awal" />
-      </div>
+      <HasilRingkas tx={tx} phase="awal" />
       <div style={{ marginTop: 16 }}>
         <Timeline entries={tx.timeline} />
       </div>
@@ -551,63 +629,6 @@ function OwnershipSign({ tx, post, onBack }: { tx: Transaction; post: (p: string
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const drawing = useRef(false);
-  const dirty = useRef(false);
-  useEffect(() => {
-    const c = ref.current!;
-    c.width = c.offsetWidth * 2;
-    c.height = c.offsetHeight * 2;
-    const ctx = c.getContext('2d')!;
-    ctx.scale(2, 2);
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#1f1a17';
-  }, []);
-  const pos = (e: React.PointerEvent) => {
-    const r = ref.current!.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top] as const;
-  };
-  return (
-    <div>
-      <canvas
-        ref={ref}
-        className="sign"
-        onPointerDown={(e) => {
-          drawing.current = true;
-          const ctx = ref.current!.getContext('2d')!;
-          ctx.beginPath();
-          ctx.moveTo(...pos(e));
-          ref.current!.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!drawing.current) return;
-          const ctx = ref.current!.getContext('2d')!;
-          ctx.lineTo(...pos(e));
-          ctx.stroke();
-          dirty.current = true;
-        }}
-        onPointerUp={() => {
-          drawing.current = false;
-          if (dirty.current) onChange(ref.current!.toDataURL('image/png'));
-        }}
-      />
-      <button
-        className="btn ghost sm"
-        onClick={() => {
-          const c = ref.current!;
-          c.getContext('2d')!.clearRect(0, 0, c.width, c.height);
-          dirty.current = false;
-          onChange(null);
-        }}
-      >
-        Ulangi tanda tangan
-      </button>
     </div>
   );
 }
@@ -834,8 +855,8 @@ function CekSelesai({ tx, post }: { tx: Transaction; post: (p: string, b: unknow
         <h1 className="grow">Pemeriksaan emas Anda selesai</h1>
         <span className="muted">{tx.no}</span>
       </div>
-      <div className="card" style={{ marginBottom: 16 }}>
-        <ItemTable tx={tx} phase="awal" />
+      <div style={{ marginBottom: 16 }}>
+        <HasilRingkas tx={tx} phase="awal" />
       </div>
       <div className="row status-row">
         <div className="grow status-col">

@@ -15,11 +15,15 @@ export interface KtpData {
   tglLahir: string | null; // DD-MM-YYYY
   /** Address as on the card: street, RT/RW, kelurahan, kecamatan, kota/kabupaten, provinsi. */
   alamat: string | null;
+  /** Religion as on the card, one of AGAMA_OPTIONS (null when unreadable or not one of them). */
+  agama: string | null;
+  /** Kota / kabupaten as on the card, e.g. "KOTA BANDUNG", "KABUPATEN BOGOR". */
+  kota: string | null;
   source: 'api.co.id' | 'ai' | null;
   note?: string;
 }
 
-const EMPTY: KtpData = { nik: null, nama: null, tglLahir: null, alamat: null, source: null };
+const EMPTY: KtpData = { nik: null, nama: null, tglLahir: null, alamat: null, agama: null, kota: null, source: null };
 
 const cleanNik = (v: unknown) => {
   const d = String(v ?? '').replace(/\D/g, '');
@@ -61,6 +65,28 @@ export function cleanAlamat(d: any): string | null {
   ].filter(Boolean);
   return parts.length ? parts.join(', ').toUpperCase().slice(0, 300) : null;
 }
+/** Religion from the card: "ISLAM", "Kristen Protestan", "KATHOLIK" → one of AGAMA_OPTIONS. */
+export function cleanAgama(v: unknown): string | null {
+  const t = String(v ?? '').toUpperCase().replace(/[^A-Z ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  if (/ISLAM|MUSLIM/.test(t)) return 'Islam';
+  if (/KATH?OLIK/.test(t)) return 'Katolik';
+  if (/KRISTEN|PROTESTAN/.test(t)) return 'Kristen';
+  if (/HINDU/.test(t)) return 'Hindu';
+  if (/BUDH?DHA|BUDHA|BUDDHA/.test(t)) return 'Buddha';
+  if (/KONG ?HU ?CU|KHONGHUCU/.test(t)) return 'Konghucu';
+  if (/KEPERCAYAAN|PENGHAYAT/.test(t)) return 'Kepercayaan terhadap Tuhan YME';
+  return null;
+}
+/** Kota / kabupaten from the card fields (names vary between services). */
+export function cleanKota(d: any): string | null {
+  if (!d || typeof d !== 'object') return null;
+  for (const k of ['kabupaten_kota', 'kota_kabupaten', 'kota', 'kabupaten', 'city', 'regency']) {
+    const v = val(d[k]);
+    if (v) return v.toUpperCase().slice(0, 80);
+  }
+  return null;
+}
 /** "01-01-1990", "01/01/1990", "1990-01-01" → "01-01-1990" */
 export function cleanDob(v: unknown): string | null {
   const s = String(v ?? '').trim();
@@ -94,7 +120,7 @@ async function ocrApiCoId(image: Buffer, mime: string): Promise<KtpData | { erro
       return { error: msg };
     }
     const d = body?.data ?? {};
-    return { nik: cleanNik(d.nik), nama: cleanName(d.nama), tglLahir: cleanDob(d.tanggal_lahir), alamat: cleanAlamat(d), source: 'api.co.id' };
+    return { nik: cleanNik(d.nik), nama: cleanName(d.nama), tglLahir: cleanDob(d.tanggal_lahir), alamat: cleanAlamat(d), agama: cleanAgama(d.agama ?? d.religion), kota: cleanKota(d), source: 'api.co.id' };
   } catch (e: any) {
     return { error: `layanan OCR tidak terjangkau (${e.message})` };
   }
@@ -103,8 +129,8 @@ async function ocrApiCoId(image: Buffer, mime: string): Promise<KtpData | { erro
 const ai = env.aiEnabled ? new Anthropic({ apiKey: env.aiApiKey, baseURL: env.aiBaseUrl }) : null;
 
 const PROMPT = `Foto ini seharusnya KTP (Kartu Tanda Penduduk) Indonesia.
-Baca NIK (16 digit), nama, tanggal lahir, dan alamat sesuai KTP (alamat, RT/RW, kel/desa, kecamatan, kota/kabupaten, provinsi).
-Balas HANYA JSON: {"nik":"3201010101010001","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","alamat":"JL. ...","rt_rw":"001/002","kel_desa":"...","kecamatan":"...","kabupaten_kota":"...","provinsi":"..."}
+Baca NIK (16 digit), nama, tanggal lahir, agama, dan alamat sesuai KTP (alamat, RT/RW, kel/desa, kecamatan, kota/kabupaten, provinsi).
+Balas HANYA JSON: {"nik":"3201010101010001","nama":"NAMA LENGKAP","tanggal_lahir":"DD-MM-YYYY","agama":"ISLAM","alamat":"JL. ...","rt_rw":"001/002","kel_desa":"...","kecamatan":"...","kabupaten_kota":"...","provinsi":"..."}
 Jika bukan KTP atau tidak terbaca, isi nilainya null.`;
 
 async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> {
@@ -129,7 +155,7 @@ async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> 
     if (res.stop_reason === 'refusal') return null;
     const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const p = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as Record<string, unknown>;
-    return { nik: cleanNik(p.nik), nama: cleanName(p.nama), tglLahir: cleanDob(p.tanggal_lahir), alamat: cleanAlamat(p), source: 'ai' };
+    return { nik: cleanNik(p.nik), nama: cleanName(p.nama), tglLahir: cleanDob(p.tanggal_lahir), alamat: cleanAlamat(p), agama: cleanAgama(p.agama), kota: cleanKota(p), source: 'ai' };
   } catch (err) {
     if (err instanceof Anthropic.APIError) console.warn(`[ktp] AI error ${err.status}: ${err.message}`);
     else console.warn('[ktp] gagal membaca KTP dengan AI', err);
