@@ -128,7 +128,7 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   assert.deepEqual(mentah.map((f: any) => [f.jenis, f.item_no, f.bytes]), [['emas', 1, Buffer.from(PNG.split(',')[1], 'base64').length]]);
   const asli = await app.inject({ url: mentah[0].url, headers: { authorization: `Bearer ${pusat}` } });
   assert.equal(asli.statusCode, 200);
-  assert.deepEqual(asli.rawPayload, Buffer.from(PNG.split(',')[1], 'base64'), 'byte-for-byte original');
+  assert.deepEqual(asli.rawPayload, Buffer.from(PNG.split(',')[1], 'base64'), 'tiny image: compressing would not save space, kept as it came');
   assert.equal((await app.inject({ url: mentah[0].url })).statusCode, 401);
   assert.equal((await app.inject({ url: `/files/${(await one('SELECT path FROM foto_mentah WHERE id = $1', [mentah[0].id])).path}` })).statusCode, 404, 'not public');
   assert.equal((await call(hs, 'GET', `/api/tx/${aktif.id}/foto-mentah`)).status, 200, 'staff of the branch');

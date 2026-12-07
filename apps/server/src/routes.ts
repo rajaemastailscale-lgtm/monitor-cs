@@ -208,17 +208,18 @@ function decodeUpload(b64: string, allowPdf: boolean): { buf: Buffer; ext: strin
   throw bad(allowPdf ? 'File harus JPG, PNG, atau PDF' : 'File harus JPG atau PNG');
 }
 
-/** Keeps the untouched original of a device-camera photo (folder mentah/, no compression, private). */
+/** Keeps the full-resolution device-camera photo (folder mentah/, up to 4K, compressed JPEG, private). */
 async function simpanMentah(
   s: StaffSession,
   img: { buf: Buffer; ext: string },
   o: { counterId: string | null; txId?: string | null; itemId?: string | null; jenis: 'emas' | 'identitas'; phase?: string | null; ktpPath?: string | null },
 ) {
-  const path = await saveFile('mentah', img.buf, img.ext);
+  const k = await kompres('mentah', img.buf, img.ext);
+  const path = await saveFile('mentah', k.buf, k.ext, true);
   const r = await one(
     `INSERT INTO foto_mentah (branch_id, counter_id, tx_id, item_id, jenis, phase, path, ktp_path, bytes, staff_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-    [s.branchId, o.counterId, o.txId ?? null, o.itemId ?? null, o.jenis, o.phase ?? null, path, o.ktpPath ?? null, img.buf.length, s.sid],
+    [s.branchId, o.counterId, o.txId ?? null, o.itemId ?? null, o.jenis, o.phase ?? null, path, o.ktpPath ?? null, k.buf.length, s.sid],
   );
   return r.id as string;
 }
@@ -971,7 +972,7 @@ export async function routes(app: FastifyInstance) {
     }
     let asli: { buf: Buffer; ext: string } | null = null;
     if (b.mentah && !b.fromCamera) {
-      // Full-resolution device photo: kept as is (foto mentah); reading and the transaction use the usual compressed copy.
+      // Full-resolution device photo: kept at full resolution (foto mentah); reading and the transaction use the usual compressed copy.
       asli = img;
       const k = await kompres('ktp', img.buf, img.ext);
       img = { buf: k.buf, ext: k.ext, mime: k.ext === 'png' ? 'image/png' : 'image/jpeg' };

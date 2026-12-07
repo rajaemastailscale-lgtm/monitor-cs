@@ -776,7 +776,7 @@ function NewTx({
                     disabled={busy || devices.length === 0}
                     onClick={() => {
                       // full camera resolution: the server keeps this original (foto mentah) next to the compressed copy
-                      const img = captureJpeg(videoRef.current, Infinity, 0.95);
+                      const img = captureJpeg(videoRef.current, Infinity, 0.85);
                       if (img) readKtp({ image: img, mentah: true });
                     }}
                   >
@@ -1349,7 +1349,7 @@ function GoldPhoto({
             className="btn sm"
             disabled={devices.length === 0}
             onClick={() => {
-              const img = captureJpeg(videoRef.current, Infinity, 0.95);
+              const img = captureJpeg(videoRef.current, Infinity, 0.85);
               if (img) save(img, true);
             }}
           >

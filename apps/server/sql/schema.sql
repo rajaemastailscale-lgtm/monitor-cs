@@ -632,7 +632,7 @@ CREATE TABLE IF NOT EXISTS promo (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- v38: foto mentah — foto asli (resolusi penuh kamera, tanpa kompresi) setiap kali CS memotret dengan kamera
+-- v38: foto mentah — foto asli (resolusi penuh kamera hingga 4K, dikompres JPEG mutu 85) setiap kali CS memotret dengan kamera
 -- perangkat (foto emas, foto identitas). Disimpan privat di folder mentah/, dibuka lewat GET /api/foto-mentah/:id.
 -- Foto identitas diambil sebelum transaksi ada: tx_id diisi saat transaksi dibuat (dicocokkan lewat ktp_path).
 CREATE TABLE IF NOT EXISTS foto_mentah (

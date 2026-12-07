@@ -34,6 +34,7 @@ async function s3Fetch(method: 'GET' | 'PUT' | 'HEAD', rel: string, body?: Buffe
 
 // Longest side in px and JPEG quality. ID cards and transfer proofs stay sharper: people read the small text.
 // Not listed = stored as it came (signatures and PDFs are hashed or signed, latih-air is training material).
+// mozjpeg: the same quality in a smaller file.
 const KOMPRES: Record<string, { sisi: number; mutu: number }> = {
   timbangan: { sisi: 1280, mutu: 80 },
   air: { sisi: 1280, mutu: 80 },
@@ -42,6 +43,8 @@ const KOMPRES: Record<string, { sisi: number; mutu: number }> = {
   ktp: { sisi: 2000, mutu: 88 },
   bukti: { sisi: 2400, mutu: 88 },
   promo: { sisi: 1920, mutu: 85 },
+  // Device-camera originals: full resolution up to 4K (detail for later checks), compressed like a phone photo.
+  mentah: { sisi: 3840, mutu: 85 },
 };
 
 /** Smaller JPEG of a photo; the original when that is not smaller or the picture cannot be read. */
@@ -53,7 +56,7 @@ export async function kompres(folder: string, buf: Buffer, ext: string): Promise
       .autoOrient()
       .resize({ width: k.sisi, height: k.sisi, fit: 'inside', withoutEnlargement: true })
       .flatten({ background: '#fff' })
-      .jpeg({ quality: k.mutu })
+      .jpeg({ quality: k.mutu, mozjpeg: true })
       .toBuffer();
     // A second JPEG round costs detail: only when it really saves space.
     return out.length < buf.length * 0.8 ? { buf: out, ext: 'jpg' } : { buf, ext };
@@ -68,8 +71,8 @@ async function simpanLokal(rel: string, buf: Buffer) {
 }
 
 /** Saves a file and returns its relative path. */
-export async function saveFile(folder: string, asli: Buffer, extAsli = 'jpg'): Promise<string> {
-  const { buf, ext } = await kompres(folder, asli, extAsli);
+export async function saveFile(folder: string, asli: Buffer, extAsli = 'jpg', terkompres = false): Promise<string> {
+  const { buf, ext } = terkompres ? { buf: asli, ext: extAsli } : await kompres(folder, asli, extAsli);
   const day = new Date().toISOString().slice(0, 10);
   const rel = path.posix.join(folder, day, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`);
   if (!s3) {
