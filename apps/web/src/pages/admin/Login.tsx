@@ -30,7 +30,7 @@ export default function Login() {
   }
 
   return (
-    <div className="idle" style={{ minHeight: '100vh' }}>
+    <div className="idle login-putih" style={{ minHeight: '100vh' }}>
       <form className="card" onSubmit={submit} style={{ width: 360, color: 'var(--ink)' }}>
         <header style={{ background: 'var(--maroon)', color: '#fff', justifyContent: 'center', padding: 18 }}>
           <Brand />

@@ -157,7 +157,7 @@ export default function TabletMasuk() {
   }, [branches, cari, home]);
 
   return (
-    <div className="idle tablet-masuk">
+    <div className="idle tablet-masuk login-putih">
       <div className="card tm-card">
         <header className="tm-head">
           <Brand />
