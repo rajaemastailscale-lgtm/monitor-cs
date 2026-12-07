@@ -2379,3 +2379,32 @@ html body.has-appnav .toast { bottom: calc(var(--s5) + env(safe-area-inset-botto
   body.has-appnav .topbar.topbar { border-radius: 0 0 18px 18px; }
   .topnav-item { font-size: 12px; }
 }
+/* pasang tablet pelanggan: dialog QR di console berlatar putih (kepala kartu di tablet tetap ungu) */
+.pair-overlay.pasang-tablet { background: rgba(255, 255, 255, .92); }
+.pair-overlay.pasang-tablet > .card { box-shadow: 0 0 0 1px var(--primary-100), var(--card-3d-shadow); }
+
+/* Customer tablet: the same docked header as the console — full width at the top edge, dark,
+   rounded bottom corners. The step pill stays (the tablet's progress), centred. */
+.display .topbar.topbar {
+  position: sticky; top: 0; z-index: 40;
+  margin: 0 !important; min-height: 72px;
+  padding: 0 max(var(--s6), calc((100% - var(--content-w)) / 2)) !important;
+  display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s5);
+  background: linear-gradient(180deg, #1f1340, #160c30); color: #fff;
+  border: 0; border-radius: 0 0 24px 24px;
+  box-shadow: 0 10px 28px -8px rgba(23, 8, 59, .45);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.display .topbar.topbar::before { display: none; }
+.display .topbar.topbar > * { min-height: 0; }
+.display .topbar.topbar .brand { flex: none; }
+.display .topbar.topbar .where { flex: none; }
+.display .topbar.topbar .step-pill { flex: 0 1 300px; margin: 0 auto; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .16); box-shadow: none; }
+.display .topbar.topbar .who { flex: none; margin-left: auto; }
+.display .topbar.topbar .step-pill + .who { margin-left: 0; }
+@media (max-width: 760px) {
+  .display .topbar.topbar { flex-wrap: wrap; column-gap: var(--s3); row-gap: 0; padding: var(--s2) var(--s4) var(--s3) !important; border-radius: 0 0 18px 18px; }
+  .display .topbar.topbar .where { display: none; }
+  .display .topbar.topbar .who, .display .topbar.topbar .step-pill + .who { margin-left: auto; }
+  .display .topbar.topbar .step-pill { order: 10; flex: 1 1 100%; width: 100%; margin: var(--s2) 0 0; }
+}

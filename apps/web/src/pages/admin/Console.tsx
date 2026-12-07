@@ -273,7 +273,7 @@ function PairTabletDialog({
   }, [kode]);
   const sisa = kode ? Math.max(0, Math.round((new Date(kode.expiresAt).getTime() - now) / 1000)) : 0;
   return (
-    <div className="pair-overlay" role="dialog" aria-label="Pasang tablet pelanggan" onClick={onClose}>
+    <div className="pair-overlay pasang-tablet" role="dialog" aria-label="Pasang tablet pelanggan" onClick={onClose}>
       <div className="card pair-dialog" onClick={(e) => e.stopPropagation()}>
         <header>
           Pasang tablet pelanggan
