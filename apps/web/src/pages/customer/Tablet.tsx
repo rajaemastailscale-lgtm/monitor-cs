@@ -419,14 +419,6 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
           </div>
           <div className="card">
             <header>
-              Timbangan air <small>uji kepadatan emas</small>
-            </header>
-            <div className="body">
-              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />
-            </div>
-          </div>
-          <div className="card">
-            <header>
               Laporan uji XRF{' '}
               <small>
                 {p?.xrf.length ?? 0}/{XRF_POINTS[phase]}
@@ -434,6 +426,14 @@ function Checking({ tx, live, phase }: { tx: Transaction; live: ReturnType<typeo
             </header>
             <div className="body">
               <XrfReveal cek={tx.jenis === 'cek'} item={item} phase={phase} processing={!!proc && proc.itemId === item.id} />
+            </div>
+          </div>
+          <div className="card">
+            <header>
+              Timbangan air <small>uji kepadatan emas</small>
+            </header>
+            <div className="body">
+              <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} />
             </div>
           </div>
         </CheckSlider>

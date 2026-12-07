@@ -1231,6 +1231,18 @@ function ActiveTx({
 
           <div className="card">
             <header>
+              Uji XRF{' '}
+              <small>
+                {p.xrf.length}/{XRF_POINTS[phase]} titik
+              </small>
+            </header>
+            <div className="body">
+              <XrfUpload item={item} phase={phase} run={run} live={live} />
+            </div>
+          </div>
+
+          <div className="card">
+            <header>
               Timbangan air{' '}
               <small>
                 {phase === 'awal' && wajibAir(item.jenis) && !(p.airs ?? []).length ? `wajib · ${item.jenis} barang solid` : `${(p.airs ?? []).length} pengukuran`}
@@ -1239,18 +1251,6 @@ function ActiveTx({
             <div className="body">
               <AirScalePanel item={item} phase={phase} counterId={counterId} live={live} run={run} cek={cek} ai={scaleOcr} roi={airRoi} />
               {(!!live.airCam || (scaleOcr && !!live.frames.air)) && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
-            </div>
-          </div>
-
-          <div className="card">
-            <header>
-              Uji XRF{' '}
-              <small>
-                {p.xrf.length}/{XRF_POINTS[phase]} titik
-              </small>
-            </header>
-            <div className="body">
-              <XrfUpload item={item} phase={phase} run={run} live={live} />
             </div>
           </div>
         </CheckSlider>

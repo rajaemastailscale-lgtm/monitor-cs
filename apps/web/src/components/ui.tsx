@@ -578,7 +578,7 @@ export function CheckSlider({ pageKey, weighed, children }: { pageKey: string; w
       <div className="check-dots" role="tablist" aria-label="Kartu pemeriksaan">
         {Array.from({ length: pages }).map((_, i) => (
           <button key={i} type="button" role="tab" aria-selected={page === i} className={page === i ? 'on' : ''} onClick={() => goTo(i)}>
-            {i === 0 ? 'Foto & timbangan' : 'Timbangan air & XRF'}
+            {i === 0 ? 'Foto & timbangan' : 'XRF & timbangan air'}
           </button>
         ))}
       </div>
