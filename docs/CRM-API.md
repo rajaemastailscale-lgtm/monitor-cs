@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Versi** | 1.7.0 |
+| **Versi** | 1.8.0 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/crm/v1` |
 | **Spesifikasi mesin** | [`/api/crm/v1/openapi.yaml`](https://monitor-cs.rajaemas.cloud/api/crm/v1/openapi.yaml) (OpenAPI 3.0). Bisa diimpor ke Postman, Insomnia, atau generator klien. |
 | **Sifat** | Hanya baca (GET). API ini tidak bisa mengubah data toko. |
@@ -72,7 +72,7 @@ curl -s https://monitor-cs.rajaemas.cloud/api/crm/v1/me \
 {
   "key": { "id": "2f89efd3-…", "name": "CRM — Tim Marketing" },
   "scope": { "branch": null, "all_branches": true },
-  "api_version": "1.7.0",
+  "api_version": "1.8.0",
   "server_time": "2026-11-27T16:58:08.154Z",
   "rate_limit_per_minute": 300
 }
@@ -492,6 +492,7 @@ Contoh satu kunjungan (dipotong pada item kedua):
   "outcome": "sold",
   "deal": true,
   "cancel_reason": null,
+  "invalidation": null,
   "cancellation": null,
   "is_demo": false,
   "gold_price_per_gram": 2000000,
@@ -657,6 +658,8 @@ Beli: aktif ──(tanda tangan surat pembelian)──> menunggu_pembayaran ─�
 | `in_progress` | Masih `aktif` |
 
 `deal` meringkasnya lagi: `true` = jadi, `false` = tidak jadi, `null` = masih berjalan atau Cek Emas.
+
+**Diinvalidasi.** Transaksi yang sudah dibayar bisa dinyatakan tidak berlaku oleh Head Store atau admin, misalnya karena salah input atau emasnya bermasalah. `status`, `outcome`, dan `deal` tidak berubah karena uangnya sudah berpindah, tetapi `invalidation` terisi: `{ "reason": "…", "by_name": "…", "at": "…" }`. Nota dan surat transaksi itu tertulis **TIDAK BERLAKU**. Untuk laporan penjualan, lewati kunjungan yang `invalidation`-nya tidak `null`.
 
 ### 7.2a Alasan tidak jadi
 
@@ -938,6 +941,7 @@ Belum ada. Tarik berkala dengan `updated_since`. Bila dibutuhkan, hubungi tim Ra
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.8.0 | 2026-12-07 | `invalidation` di `/visits`: transaksi yang sudah dibayar lalu dinyatakan tidak berlaku (alasan, siapa, kapan) |
 | 1.7.0 | 2026-12-05 | Data cabang dari API-REI: `rei_branch_id`, `opening_hours`, `opening_note`, `maps_url` di `/branches`. Nama, alamat, dan telepon cabang yang tertaut ke REI kini berasal dari REI. |
 | 1.6.0 | 2026-12-04 | ID dari CRM IONBIT: `crm_outlet_id` di setiap `branch`, `crm_cs_id` di setiap `staff`; `city` dan `phone` di `/branches`. **Arti berubah:** `stats.sold_*`, `paid_value`, dan `last_sold_at` hanya untuk pelanggan yang menjual; pembelian pindah ke `stats.bought_*` dan `last_bought_at`. `/customers` tidak lagi menghitung transaksi demo. `water_scale[].source` bisa `kamera`. Diubah tanpa `/v2` karena belum ada sistem yang memakai API ini. |
 | 1.5.0 | 2026-12-03 | Alasan tidak jadi terakhir per pelanggan: `last_cancellation` di `/customers` dan `/customers/{nik}` |

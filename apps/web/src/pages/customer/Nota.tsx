@@ -22,12 +22,50 @@ type NotaTx = Transaction & { kepemilikan?: Ownership | null; branchTelepon?: st
 
 const kotak = (on: boolean) => <span className="nota-cek">{on ? '☑' : '☐'}</span>;
 
+/** Voided after payment: a stamp over the nota and the reason at the top. */
+function TidakBerlaku({ tx }: { tx: Transaction }) {
+  if (!tx.invalid) return null;
+  return (
+    <>
+      <div className="nota-void-cap" aria-hidden>
+        TIDAK BERLAKU
+      </div>
+      <div className="nota-void">
+        <b>⛔ Nota ini TIDAK BERLAKU</b> sejak {new Date(tx.invalid.at).toLocaleString('id-ID')}
+        {tx.invalid.oleh ? ` (dibatalkan oleh ${tx.invalid.oleh})` : ''}. Alasan: {tx.invalid.alasan}
+      </div>
+    </>
+  );
+}
+
+/** E-meterai: stamped on the signed ownership / purchase letter of this transaction; shown on the nota with a link. */
+function MeteraiNota({ tx }: { tx: Transaction }) {
+  const d = tx.documents.find((x) => x.meterai && (x.kind === 'kepemilikan' || x.kind === 'pembelian'));
+  const m = d?.meterai;
+  if (!d || !m) return null;
+  return (
+    <div className={`nota-meterai ${m.status === 'selesai' ? 'ok' : ''}`}>
+      <b>E-METERAI</b>
+      {m.status === 'selesai' ? (
+        <>
+          <span>✓ Dibubuhkan pada {d.no}</span>
+          <a href={m.pdfUrl ?? d.url} target="_blank" rel="noreferrer">
+            Lihat surat bermeterai ↗
+          </a>
+        </>
+      ) : (
+        <span>{m.status === 'gagal' ? 'Sedang diulang' : 'Sedang dibubuhkan'} pada {d.no}</span>
+      )}
+    </div>
+  );
+}
+
 /** One signature box at the foot of the nota: title, signature (or empty), name under the line. */
-function KotakTtd({ judul, ttd, nama, peran }: { judul: string; ttd?: string | null; nama?: string | null; peran: string }) {
+function KotakTtd({ judul, ttd, nama, peran, kosong = 'belum ditandatangani' }: { judul: string; ttd?: string | null; nama?: string | null; peran: string; kosong?: string }) {
   return (
     <div className="nota-ttd-kotak">
       <div className="nota-ttd-judul">{judul}</div>
-      <div className="nota-ttd-img">{ttd ? <img src={ttd} alt={`Tanda tangan ${peran}`} /> : <span className="muted">belum ditandatangani</span>}</div>
+      <div className="nota-ttd-img">{ttd ? <img src={ttd} alt={`Tanda tangan ${peran}`} /> : <span className="muted">{kosong}</span>}</div>
       <div className="nota-ttd-nama">
         <b>{nama || '…………………'}</b>
         <small>{peran}</small>
@@ -51,7 +89,8 @@ function NotaJual({ tx }: { tx: NotaTx }) {
   return (
     <>
       <PrintBar />
-      <div className="doc nota-rei">
+      <div className={`doc nota-rei ${tx.items.length > 16 ? 'padat sangat-padat' : tx.items.length > 8 ? 'padat' : ''} ${tx.invalid ? 'void' : ''}`}>
+        <TidakBerlaku tx={tx} />
         <div className="nota-kop">
           <div>
             <h1>{tx.branch.nama.toUpperCase()}</h1>
@@ -114,6 +153,7 @@ function NotaJual({ tx }: { tx: NotaTx }) {
                   <td>{it.no}</td>
                   <td>
                     {it.jenis} {it.nama} {h.kelas && <b>{h.kelas}</b>}
+                    <span className="nota-kadar-singkat"> · {persen(kadarAcuan(p))}</span>
                     <small className="muted">
                       {' '}
                       · kadar {persen(kadarAcuan(p))} · berat kotor {gram(p.berat)}
@@ -197,9 +237,12 @@ function NotaJual({ tx }: { tx: NotaTx }) {
               bertanggung jawab atas transaksi atau pembayaran yang dilakukan oleh rekening pribadi.
             </li>
           </ol>
-          <div className="nota-note-ttd">
-            {tx.signatureUrl && <img src={tx.signatureUrl} alt="Tanda tangan penjual" />}
-            <div>{tx.customer.nama}</div>
+          <div className="nota-note-bawah">
+            <MeteraiNota tx={tx} />
+            <div className="nota-note-ttd">
+              {tx.signatureUrl && <img src={tx.signatureUrl} alt="Tanda tangan penjual" />}
+              <div>{tx.customer.nama}</div>
+            </div>
           </div>
         </div>
 
@@ -207,7 +250,22 @@ function NotaJual({ tx }: { tx: NotaTx }) {
           <KotakTtd judul="Dibayar Oleh" ttd={tx.ttdCs?.url} nama={tx.ttdCs?.nama ?? tx.staff.nama} peran="Customer Service" />
           <KotakTtd judul="Disetujui Oleh" ttd={tx.signatureUrl} nama={tx.customer.nama} peran="Penjual" />
           <KotakTtd judul="Diperiksa Oleh" ttd={tx.headStore?.ttdUrl} nama={tx.headStore?.by} peran="Head Store" />
+          <KotakTtd judul="Diketahui Pusat" nama={tx.bank ? tx.paidBy : null} peran="Pusat / Finance" kosong="tanda tangan & cap pusat" />
         </div>
+        {tx.documents.length > 0 && (
+          <div className="nota-dokumen">
+            Dokumen bertanda tangan elektronik:{' '}
+            {tx.documents.map((d, i) => (
+              <span key={d.no}>
+                {i > 0 && ' · '}
+                <a href={d.url} target="_blank" rel="noreferrer">
+                  {d.no}
+                </a>
+              </span>
+            ))}{' '}
+            — buka untuk memeriksa keasliannya.
+          </div>
+        )}
 
         <div className="nota-kaki">
           <Qr value={location.href} size={70} />
@@ -232,7 +290,8 @@ function NotaBeli({ tx }: { tx: Transaction }) {
   return (
     <>
       <PrintBar />
-      <div className="doc">
+      <div className={`doc nota-rei-beli ${tx.invalid ? 'void' : ''}`}>
+        <TidakBerlaku tx={tx} />
         <div className="head">
           <div style={{ background: 'var(--maroon)', color: '#fff', padding: '10px 14px', borderRadius: 10 }}>
             <Brand />

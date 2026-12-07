@@ -342,7 +342,7 @@ export interface Transaction {
   no: string;
   step: StepKey;
   status: TxStatus;
-  branch: { id: string; nama: string; alamat: string; googleReviewUrl?: string | null };
+  branch: { id: string; nama: string; alamat: string; googleReviewUrl?: string | null; mapsUrl?: string | null };
   counter: { id: string; nama: string };
   /** foto: the CS's profile photo (shown to the customer), null when not set. */
   staff: { id: string; nama: string; foto?: string | null };
@@ -392,6 +392,8 @@ export interface Transaction {
   paidBy?: string | null;
   /** Jual: Head Store check after the customer signed (null = not validated yet). */
   headStore?: { validatedAt: string; by: string | null; catatan: string | null; ttdUrl?: string | null } | null;
+  /** A paid transaction declared void afterwards (Head Store / admin): nota and letters no longer valid. */
+  invalid?: { at: string; alasan: string; oleh: string | null } | null;
   /** Jual: the CS signed the nota after the customer ("Dibayar oleh"), before the Head Store. */
   ttdCs?: { url: string; nama: string | null; at: string } | null;
 }

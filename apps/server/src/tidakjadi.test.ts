@@ -236,4 +236,16 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   const tn = await one('SELECT status, cs_ttd_nama, cs_ttd_path IS NOT NULL AS cs, hs_ttd_path IS NOT NULL AS hs FROM transactions WHERE id = $1', [nt]);
   assert.deepEqual({ ...tn }, { status: 'menunggu_pembayaran', cs_ttd_nama: `CS-${suffix}`.toUpperCase(), cs: true, hs: true });
   assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: TTD })).status, 400, 'setelah validasi tidak bisa lagi');
+
+  // ---- invalidasi: hanya transaksi yang sudah dibayar, dengan alasan ----
+  assert.match((await call(hs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah input berat emas' })).body.error, /belum selesai/);
+  await q(`UPDATE transactions SET status = 'lunas', paid_at = now() WHERE id = $1`, [nt]);
+  assert.equal((await call(cs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah input berat emas' })).status, 403, 'CS tidak boleh');
+  assert.equal((await call(hs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah' })).status, 400, 'alasan terlalu pendek');
+  assert.equal((await call(hs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah input berat emas' })).status, 200);
+  assert.equal((await call(hs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah input berat emas' })).status, 400, 'sekali saja');
+  const inv = (await call(hs, 'GET', `/api/headstore/tx/${nt}`)).body;
+  assert.deepEqual([inv.status, inv.invalid.alasan, inv.invalid.oleh], ['lunas', 'salah input berat emas', `HS-${suffix}`.toUpperCase()]);
+  const vis = (await call(key, 'GET', `/api/crm/v1/visits/${nt}`)).body;
+  assert.equal((vis.data ?? vis).invalidation?.reason, 'salah input berat emas');
 });

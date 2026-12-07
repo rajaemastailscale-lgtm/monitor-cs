@@ -15,6 +15,8 @@ interface Doc {
   contentHash: string;
   verified: boolean;
   meterai?: DocRef['meterai'];
+  /** The transaction was voided after payment (at set) or cancelled. */
+  tidakBerlaku?: { at: string | null; alasan: string } | null;
   content: {
     title: string;
     no: string;
@@ -317,6 +319,12 @@ export default function Dokumen() {
             : 'Isi atau tanda tangan berbeda dari saat ditandatangani. Hubungi Raja Emas.'}
           <div style={{ fontFamily: 'monospace', marginTop: 4, overflowWrap: 'anywhere' }}>Kode verifikasi: {d.contentHash}</div>
         </div>
+        {d.tidakBerlaku && (
+          <div className="nota-void" style={{ marginTop: 10 }}>
+            <b>⛔ Surat ini TIDAK BERLAKU</b>
+            {d.tidakBerlaku.at ? ` sejak ${waktu(d.tidakBerlaku.at)}` : ''} — {d.tidakBerlaku.alasan}. Keaslian tanda tangan di atas tetap tercatat.
+          </div>
+        )}
       </div>
       <div className="noprint" style={{ textAlign: 'center', marginBottom: 30 }}>
         <button className="btn" onClick={() => print()}>

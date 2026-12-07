@@ -330,6 +330,27 @@ function Detail({ id, onDone, onError }: { id: string; onDone: (msg: string) => 
               <span className="muted">
                 {tx.status === 'lunas' ? `Dana sudah dibayarkan${tx.paidBy ? ` oleh ${tx.paidBy}` : ''}.` : tunai ? 'Menunggu CS menyerahkan uang tunai.' : 'Menunggu Finance mentransfer.'}
               </span>
+              {tx.invalid ? (
+                <span className="hs-tolak" style={{ display: 'block', marginTop: 10 }}>
+                  <b>⛔ Diinvalidasi{tx.invalid.oleh ? ` oleh ${tx.invalid.oleh}` : ''}</b> · {fmtDate(tx.invalid.at)}
+                  <br />
+                  Alasan: <b>{tx.invalid.alasan}</b>. Nota dan surat transaksi ini tertulis TIDAK BERLAKU.
+                </span>
+              ) : (
+                tx.status === 'lunas' && (
+                  <button
+                    className="btn danger sm"
+                    style={{ display: 'block', marginTop: 10 }}
+                    disabled={busy}
+                    onClick={() => {
+                      const alasan = prompt('Alasan invalidasi transaksi yang sudah dibayar ini? (minimal 10 huruf)\nNota dan suratnya akan tertulis TIDAK BERLAKU. Tidak bisa dibatalkan.');
+                      if (alasan) void act('invalidasi', { alasan }, `${tx.no} diinvalidasi`);
+                    }}
+                  >
+                    Invalidasi transaksi
+                  </button>
+                )
+              )}
             </p>
           ) : (
             <div className="hs-tolak">

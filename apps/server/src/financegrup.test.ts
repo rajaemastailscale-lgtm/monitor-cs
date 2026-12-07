@@ -1,0 +1,114 @@
+// Finance groups (only their branches' payouts) and tablet promos. Needs TEST_DATABASE_URL (see cek.test.ts).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+
+const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+const PIN = '123456';
+process.env.DATABASE_URL = TEST_DATABASE_URL ?? '';
+process.env.APP_SECRET = 'test-secret';
+process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
+for (const k of ['WA_DIAL_URL', 'WA_DIAL_PASSWORD', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY', 'ANTRIAN_WEBHOOK_URL']) process.env[k] = '';
+
+// 1×1 PNG
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {
+  const { applySchema, one, pool } = await import('./db.ts');
+  const { hashPin } = await import('./auth.ts');
+  const { routes } = await import('./routes.ts');
+  const Fastify = (await import('fastify')).default;
+  const websocket = (await import('@fastify/websocket')).default;
+  await applySchema();
+  const app = Fastify({ logger: false });
+  t.after(async () => {
+    await app.close();
+    await pool.end();
+  });
+  await app.register(websocket);
+  await app.register(routes);
+  await app.ready();
+
+  const x = randomUUID().slice(0, 8);
+  const cabang = async (n: string) => {
+    const b = await one(`INSERT INTO branches (kode, nama, harga_murni) VALUES ($1, $2, 2000000) RETURNING id`, [`FG${n}-${x}`, `Cabang ${n} ${x}`]);
+    const c = await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'Counter 1', $2, $3) RETURNING id, display_token`, [b.id, randomUUID(), randomUUID()]);
+    const s = await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1, 'CS', $2, 'x', 'cs') RETURNING id`, [b.id, `cs${n}-${x}`]);
+    const tx = await one(
+      `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, jenis, step, status, total, pembayaran, hs_validated_at)
+       VALUES ($1,$2,$3,$4,'{"nama":"UJI"}',2000000,'jual','pembayaran','menunggu_pembayaran',1000000,'{"metode":"transfer"}', now()) RETURNING id`,
+      [`FG/${n}/${x}`, b.id, c.id, s.id],
+    );
+    return { id: b.id as string, token: c.display_token as string, tx: tx.id as string };
+  };
+  const a = await cabang('A');
+  const b = await cabang('B');
+  const akun = async (u: string, role: string) => {
+    await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [a.id, u.toUpperCase(), u, hashPin(PIN), role]);
+    const r = await app.inject({ method: 'POST', url: '/api/login', payload: { username: u, pin: PIN } });
+    return r.json().token as string;
+  };
+  const pusat = await akun(`pusat-${x}`, 'superadmin');
+  const finA = await akun(`fina-${x}`, 'finance');
+  const finPusat = await akun(`finp-${x}`, 'finance');
+  const call = async (tok: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) => {
+    const r = await app.inject({ method, url, headers: { authorization: `Bearer ${tok}` }, ...(payload ? { payload } : {}) });
+    return { status: r.statusCode, body: r.json() };
+  };
+  const lihat = async (tok: string) => ((await call(tok, 'GET', '/api/finance/tx?status=menunggu_pembayaran')).body.rows as { id: string }[]).map((r) => r.id);
+
+  // Only admin pusat manages groups.
+  assert.equal((await call(finA, 'POST', '/api/admin/finance-grup', { nama: 'X', cabang: [] })).status, 403);
+  const g = await call(pusat, 'POST', '/api/admin/finance-grup', { nama: `Grup A ${x}`, cabang: [a.id] });
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+  assert.equal((await call(pusat, 'POST', '/api/admin/finance-grup', { nama: `grup a ${x}`, cabang: [] })).status, 400, 'nama kembar');
+  const daftar = await call(pusat, 'GET', '/api/admin/finance-grup');
+  const fa = daftar.body.finance.find((f: any) => f.username === `fina-${x}`);
+  assert.equal((await call(pusat, 'POST', `/api/admin/staff/${fa.id}/finance-grup`, { grup: g.body.id })).status, 200);
+
+  // Group finance: only branch A; finance pusat (no group): both.
+  const tA = await lihat(finA);
+  assert.ok(tA.includes(a.tx) && !tA.includes(b.tx));
+  const tP = await lihat(finPusat);
+  assert.ok(tP.includes(a.tx) && tP.includes(b.tx));
+  assert.deepEqual(((await call(finA, 'GET', '/api/finance/branches')).body as any[]).map((r) => r.id), [a.id]);
+  assert.equal((await call(finA, 'GET', '/api/finance/tx')).body.grup.nama, `Grup A ${x}`);
+  // …nor pay or undo a payout of another branch.
+  assert.equal((await call(finA, 'POST', `/api/finance/tx/${b.tx}/paid`, {})).status, 404);
+  assert.equal((await call(finA, 'POST', `/api/finance/tx/${b.tx}/batal-bayar`, { alasan: 'salah bukti' })).status, 404);
+
+  // New payable transfers since the last look are returned for the notification.
+  const now = (await call(finA, 'GET', '/api/finance/tx')).body.now;
+  assert.deepEqual((await call(finA, 'GET', `/api/finance/tx?sejak=${encodeURIComponent(now)}`)).body.baru, []);
+  const c = await cabang('C');
+  await call(pusat, 'PUT', `/api/admin/finance-grup/${g.body.id}`, { nama: `Grup A ${x}`, cabang: [a.id, c.id] });
+  const baru = (await call(finA, 'GET', `/api/finance/tx?sejak=${encodeURIComponent(now)}`)).body.baru;
+  assert.deepEqual(baru.map((r: any) => r.id), [c.tx]);
+
+  // A branch moves to the group that picks it last.
+  const g2 = await call(pusat, 'POST', '/api/admin/finance-grup', { nama: `Grup C ${x}`, cabang: [c.id] });
+  assert.equal(g2.body.pindah[0].grup, `Grup A ${x}`);
+  assert.ok(!(await lihat(finA)).includes(c.tx));
+  // Deleting the group makes its finance accounts finance pusat again.
+  assert.equal((await call(pusat, 'DELETE', `/api/admin/finance-grup/${g.body.id}`)).status, 200);
+  assert.ok((await lihat(finA)).includes(b.tx));
+
+  // ---- promos ----
+  assert.equal((await call(pusat, 'POST', '/api/admin/promo', { judul: 'Tanpa gambar' })).status, 400);
+  const p1 = await call(pusat, 'POST', '/api/admin/promo', { judul: `Promo semua ${x}`, gambar: PNG, tautan: 'https://rajaemas.id/promo', durasi: 5 });
+  assert.equal(p1.status, 200, JSON.stringify(p1.body));
+  await call(pusat, 'POST', '/api/admin/promo', { judul: `Promo B ${x}`, gambar: PNG, cabang: [b.id] });
+  await call(pusat, 'POST', '/api/admin/promo', { judul: `Promo lewat ${x}`, gambar: PNG, mulai: '2020-01-01', selesai: '2020-01-31' });
+  assert.equal((await call(pusat, 'POST', '/api/admin/promo', { judul: 'Tanggal', gambar: PNG, mulai: '2026-02-01', selesai: '2026-01-01' })).status, 400);
+  const judul = async (token: string) =>
+    ((await app.inject({ url: `/api/display/${token}/promo` })).json() as { judul: string }[]).map((p) => p.judul).filter((j) => j.includes(x));
+  assert.deepEqual(await judul(a.token), [`Promo semua ${x}`]);
+  assert.deepEqual((await judul(b.token)).sort(), [`Promo B ${x}`, `Promo semua ${x}`]);
+  await call(pusat, 'PUT', `/api/admin/promo/${p1.body.id}`, { ...p1.body, aktif: false });
+  assert.deepEqual(await judul(a.token), []);
+  assert.equal((await app.inject({ url: `/api/display/${randomUUID()}/promo` })).statusCode, 404);
+  // cleanup the promos so other runs on the same database start empty
+  for (const p of (await call(pusat, 'GET', '/api/admin/promo')).body.promo.filter((p: any) => p.judul.includes(x)))
+    await call(pusat, 'DELETE', `/api/admin/promo/${p.id}`);
+});

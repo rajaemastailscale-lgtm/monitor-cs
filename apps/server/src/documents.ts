@@ -219,7 +219,8 @@ export async function createDocument(
 /** Public view of a document + whether its content and signature still match the hash made at signing. */
 export async function loadDocument(id: string) {
   const d = await one(
-    'SELECT d.*, m.status AS m_status, m.selesai_at AS m_selesai FROM documents d LEFT JOIN meterai m ON m.doc_id = d.id WHERE d.id = $1',
+    `SELECT d.*, m.status AS m_status, m.selesai_at AS m_selesai, t.invalid_at, t.invalid_alasan, t.status AS t_status
+       FROM documents d LEFT JOIN meterai m ON m.doc_id = d.id JOIN transactions t ON t.id = d.tx_id WHERE d.id = $1`,
     [id],
   );
   if (!d) return null;
@@ -242,5 +243,11 @@ export async function loadDocument(id: string) {
     contentHash: d.content_hash,
     verified,
     meterai: meteraiRef(id, d.m_status, d.m_selesai),
+    /** The transaction was voided after payment, or cancelled: the letter no longer counts. */
+    tidakBerlaku: d.invalid_at
+      ? { at: d.invalid_at.toISOString(), alasan: d.invalid_alasan ?? '' }
+      : d.t_status === 'batal'
+        ? { at: null, alasan: 'Transaksi dibatalkan' }
+        : null,
   };
 }

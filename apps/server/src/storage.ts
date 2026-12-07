@@ -41,6 +41,7 @@ const KOMPRES: Record<string, { sisi: number; mutu: number }> = {
   'xrf-device': { sisi: 1280, mutu: 80 },
   ktp: { sisi: 2000, mutu: 88 },
   bukti: { sisi: 2400, mutu: 88 },
+  promo: { sisi: 1920, mutu: 85 },
 };
 
 /** Smaller JPEG of a photo; the original when that is not smaller or the picture cannot be read. */

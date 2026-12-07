@@ -594,3 +594,40 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_path text;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_at timestamptz;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS cs_ttd_nama text;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS hs_ttd_path text;
+
+-- v35: invalidasi transaksi yang sudah dibayar (salah input, emas bermasalah, dll.). Status pembayaran tidak
+-- diubah (uangnya memang sudah keluar); nota, surat, dan API menandainya TIDAK BERLAKU dengan alasan dan pelakunya.
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS invalid_at timestamptz;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS invalid_alasan text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS invalid_nama text;
+
+-- v36: grup Finance, ditentukan bebas oleh admin pusat. Akun finance dengan grup hanya melihat dan membayar
+-- transaksi cabang-cabang grupnya; akun finance tanpa grup = finance pusat (semua cabang). Satu cabang ikut
+-- paling banyak satu grup, supaya satu transaksi tidak muncul di dua tim finance.
+CREATE TABLE IF NOT EXISTS finance_grup (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nama text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS finance_grup_cabang (
+  branch_id uuid PRIMARY KEY REFERENCES branches(id) ON DELETE CASCADE,
+  grup_id uuid NOT NULL REFERENCES finance_grup(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS finance_grup_cabang_grup_idx ON finance_grup_cabang (grup_id);
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS finance_grup_id uuid REFERENCES finance_grup(id) ON DELETE SET NULL;
+
+-- v37: promo di tablet pelanggan setelah transaksi selesai, lalu halaman akhir dengan QR Google Maps cabang.
+-- Diatur admin pusat; berlaku untuk semua cabang (cabang_ids kosong) atau cabang tertentu, dalam rentang tanggal.
+CREATE TABLE IF NOT EXISTS promo (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  judul text NOT NULL,
+  teks text,
+  gambar_path text,
+  tautan text,                    -- tampil sebagai QR di layar promo
+  mulai date,
+  selesai date,
+  durasi int NOT NULL DEFAULT 8,  -- detik per promo
+  aktif boolean NOT NULL DEFAULT true,
+  cabang_ids uuid[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now()
+);

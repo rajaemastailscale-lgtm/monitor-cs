@@ -37,7 +37,7 @@ import { loadTxMany } from './txview.ts';
 import { randomToken } from './auth.ts';
 import { env } from './env.ts';
 
-export const API_VERSION = '1.7.0';
+export const API_VERSION = '1.8.0';
 
 class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -282,6 +282,8 @@ function visitOut(tx: Transaction, row: VisitRow, meta: Meta) {
     outcome: hasil,
     deal: DEAL[hasil],
     cancel_reason: teksPembatalan(tx.batal),
+    // Paid, then declared void by the Head Store / admin: the deal stays in the books, its nota is no longer valid.
+    invalidation: tx.invalid ? { reason: tx.invalid.alasan, by_name: tx.invalid.oleh, at: tx.invalid.at } : null,
     // Not a deal: why (fixed code + label, optional note), who recorded it and at which step.
     cancellation: tx.batal
       ? {

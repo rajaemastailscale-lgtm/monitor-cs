@@ -99,7 +99,7 @@ const ROLE_NAMA: Record<string, string> = {
   cs: 'Petugas CS',
   checker: 'Checker emas',
   headstore: 'Head Store',
-  finance: 'Finance pusat',
+  finance: 'Finance',
 };
 
 interface MeteraiStatusInfo {
@@ -297,6 +297,370 @@ function ReiCard({ toast }: { toast: (m: string) => void }) {
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+interface FinGrupData {
+  grup: { id: string; nama: string; cabang: string[] }[];
+  cabang: { id: string; kode: string; nama: string; kota: string | null }[];
+  finance: { id: string; nama: string; username: string; active: boolean; grup: string | null }[];
+}
+
+/** Admin pusat: Finance groups — a free set of branches; a finance account in a group sees and pays only those. */
+function FinanceGrupCard({ toast }: { toast: (m: string) => void }) {
+  const [d, setD] = useState<FinGrupData | null>(null);
+  const [edit, setEdit] = useState<{ id: string | null; nama: string; cabang: Set<string> } | null>(null);
+  const [cari, setCari] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api<FinGrupData>('/api/admin/finance-grup').then(setD, (e) => toast(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!d) return null;
+  const grupCabang = new Map<string, string>();
+  for (const g of d.grup) for (const c of g.cabang) grupCabang.set(c, g.nama);
+  const k = cari.trim().toLowerCase();
+  const daftar = d.cabang.filter((c) => !k || `${c.kode} ${c.nama} ${c.kota ?? ''}`.toLowerCase().includes(k));
+  const run = async (f: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await f();
+      toast(ok);
+      await load();
+      return true;
+    } catch (e: any) {
+      toast(e.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const simpan = async () => {
+    if (!edit) return;
+    const body = { nama: edit.nama, cabang: [...edit.cabang] };
+    const ok = await run(
+      () => api(edit.id ? `/api/admin/finance-grup/${edit.id}` : '/api/admin/finance-grup', { method: edit.id ? 'PUT' : 'POST', body }),
+      `Grup ${edit.nama.trim()} disimpan`,
+    );
+    if (ok) setEdit(null);
+  };
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <header>
+        Grup Finance <small>akun finance dalam grup hanya melihat dan membayar transaksi cabang grupnya</small>
+      </header>
+      <div className="body">
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Akun finance tanpa grup adalah finance pusat (semua cabang). Satu cabang hanya bisa ikut satu grup; memilihnya di grup lain memindahkannya.
+          {d.cabang.length - grupCabang.size > 0 && ` ${d.cabang.length - grupCabang.size} cabang belum masuk grup mana pun — hanya finance pusat yang melihatnya.`}
+        </p>
+        {!!d.grup.length && (
+          <table className="items" style={{ marginBottom: 12 }}>
+            <tbody>
+              {d.grup.map((g) => {
+                const anggota = d.finance.filter((f) => f.grup === g.id);
+                return (
+                  <tr key={g.id}>
+                    <td>
+                      <b>{g.nama}</b>
+                    </td>
+                    <td className="muted">{g.cabang.length} cabang</td>
+                    <td className="muted">{anggota.length ? anggota.map((f) => f.nama).join(', ') : 'belum ada akun finance'}</td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button className="btn ghost sm" disabled={busy} onClick={() => setEdit({ id: g.id, nama: g.nama, cabang: new Set(g.cabang) })}>
+                        Ubah
+                      </button>
+                      <button
+                        className="btn ghost sm"
+                        style={{ marginLeft: 6 }}
+                        disabled={busy}
+                        onClick={() => {
+                          if (!confirm(`Hapus grup ${g.nama}? Akun finance di grup ini menjadi finance pusat (semua cabang).`)) return;
+                          run(() => api(`/api/admin/finance-grup/${g.id}`, { method: 'DELETE' }), `Grup ${g.nama} dihapus`);
+                        }}
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+        {edit ? (
+          <div className="fin-grup-edit">
+            <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <input className="in" style={{ maxWidth: 260 }} placeholder="Nama grup, mis. Jawa Barat" value={edit.nama} autoFocus onChange={(e) => setEdit({ ...edit, nama: e.target.value })} />
+              <input className="in" style={{ maxWidth: 260 }} placeholder="Cari kode, nama, atau kota cabang" value={cari} onChange={(e) => setCari(e.target.value)} />
+              <span className="muted" style={{ fontSize: 14 }}>{edit.cabang.size} cabang dipilih</span>
+            </div>
+            <div className="fin-grup-cabang">
+              {daftar.map((c) => {
+                const lain = grupCabang.get(c.id);
+                const pilih = edit.cabang.has(c.id);
+                return (
+                  <label key={c.id} className={pilih ? 'on' : ''}>
+                    <input
+                      type="checkbox"
+                      checked={pilih}
+                      onChange={(e) => {
+                        const n = new Set(edit.cabang);
+                        if (e.target.checked) n.add(c.id);
+                        else n.delete(c.id);
+                        setEdit({ ...edit, cabang: n });
+                      }}
+                    />
+                    <span>
+                      {c.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}
+                      <small className="muted">
+                        {' '}
+                        {c.kota ?? c.kode}
+                        {lain && lain !== edit.nama && !pilih && ` · grup ${lain}`}
+                        {lain && pilih && !d.grup.find((g) => g.id === edit.id)?.cabang.includes(c.id) && ` · pindah dari ${lain}`}
+                      </small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" disabled={busy || edit.nama.trim().length < 2} onClick={simpan}>
+                Simpan grup
+              </button>
+              <button className="btn ghost sm" onClick={() => setEdit(null)}>
+                Batal
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="btn ghost sm" onClick={() => setEdit({ id: null, nama: '', cabang: new Set() })}>
+            + Grup baru
+          </button>
+        )}
+        <h4 style={{ margin: '18px 0 6px' }}>Akun finance</h4>
+        {d.finance.length ? (
+          <table className="items">
+            <tbody>
+              {d.finance.map((f) => (
+                <tr key={f.id} style={f.active ? undefined : { opacity: 0.55 }}>
+                  <td>
+                    <b>{f.nama}</b> <span className="muted">{f.username}</span>
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    <select
+                      className="in"
+                      style={{ maxWidth: 260 }}
+                      value={f.grup ?? ''}
+                      disabled={busy}
+                      onChange={(e) =>
+                        run(
+                          () => api(`/api/admin/staff/${f.id}/finance-grup`, { body: { grup: e.target.value || null } }),
+                          `${f.nama}: ${e.target.value ? `grup ${d.grup.find((g) => g.id === e.target.value)?.nama}` : 'finance pusat'}`,
+                        )
+                      }
+                    >
+                      <option value="">Finance pusat (semua cabang)</option>
+                      {d.grup.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          Grup {g.nama} ({g.cabang.length} cabang)
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>
+            Belum ada akun finance. Buat di “Tambah petugas” dengan peran Finance.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface PromoRow {
+  id: string;
+  judul: string;
+  teks: string | null;
+  gambarUrl: string | null;
+  tautan: string | null;
+  mulai: string | null;
+  selesai: string | null;
+  durasi: number;
+  aktif: boolean;
+  cabang: string[];
+}
+type PromoForm = Omit<PromoRow, 'id' | 'gambarUrl' | 'teks' | 'tautan' | 'mulai' | 'selesai'> & {
+  id: string | null;
+  teks: string;
+  tautan: string;
+  mulai: string;
+  selesai: string;
+  gambarUrl: string | null;
+  gambar?: string;
+};
+
+/** Admin pusat: promos the customer tablet shows after a finished transaction, before the thank-you + Google Maps page. */
+function PromoCard({ toast }: { toast: (m: string) => void }) {
+  const [d, setD] = useState<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] } | null>(null);
+  const [f, setF] = useState<PromoForm | null>(null);
+  const [cari, setCari] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => api<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] }>('/api/admin/promo').then(setD, (e) => toast(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!d) return null;
+  const hariIni = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' });
+  const berlaku = (p: PromoRow) => p.aktif && (!p.mulai || p.mulai <= hariIni) && (!p.selesai || p.selesai >= hariIni);
+  const namaCabang = (id: string) => d.cabang.find((c) => c.id === id)?.nama.replace(/^RAJA EMAS\s*-\s*/i, '') ?? '?';
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(ok);
+      await load();
+      return true;
+    } catch (e: any) {
+      toast(e.message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pilihGambar = (file: File | undefined) => {
+    if (!file || !f) return;
+    const r = new FileReader();
+    r.onload = () => setF({ ...f, gambar: String(r.result), gambarUrl: String(r.result) });
+    r.readAsDataURL(file);
+  };
+  const simpan = async () => {
+    if (!f) return;
+    const { id, gambarUrl, gambar, ...rest } = f;
+    const body = { ...rest, ...(gambar ? { gambar } : {}) };
+    if (await run(() => api(id ? `/api/admin/promo/${id}` : '/api/admin/promo', { method: id ? 'PUT' : 'POST', body }), `Promo “${f.judul.trim()}” disimpan`)) setF(null);
+  };
+  const k = cari.trim().toLowerCase();
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <header>
+        Promo di tablet pelanggan <small>tampil setelah transaksi selesai, lalu halaman terima kasih dengan QR Google Maps cabang</small>
+      </header>
+      <div className="body">
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Tablet menampilkan hingga 5 promo yang berlaku hari ini (terbaru lebih dulu), masing-masing selama durasinya; pelanggan bisa menekan “Lanjut”.
+          QR Google Maps memakai tautan ulasan cabang bila diisi, selain itu peta cabang dari REI.
+        </p>
+        {!!d.promo.length && (
+          <div className="promo-admin">
+            {d.promo.map((p) => (
+              <div key={p.id} className={`promo-admin-item ${berlaku(p) ? '' : 'mati'}`}>
+                {p.gambarUrl && <img src={p.gambarUrl} alt="" />}
+                <div>
+                  <b>{p.judul}</b>{' '}
+                  <span className={`pill ${berlaku(p) ? 'ok' : 'wait'}`}>{!p.aktif ? 'nonaktif' : berlaku(p) ? 'tampil' : 'di luar tanggal'}</span>
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    {p.mulai || p.selesai ? `${p.mulai ?? '…'} s.d. ${p.selesai ?? '…'}` : 'tanpa batas tanggal'} · {p.durasi} detik ·{' '}
+                    {p.cabang.length ? `${p.cabang.length} cabang (${p.cabang.slice(0, 3).map(namaCabang).join(', ')}${p.cabang.length > 3 ? ', …' : ''})` : 'semua cabang'}
+                  </div>
+                </div>
+                <div style={{ whiteSpace: 'nowrap' }}>
+                  <button
+                    className="btn ghost sm"
+                    disabled={busy}
+                    onClick={() =>
+                      setF({ ...p, teks: p.teks ?? '', tautan: p.tautan ?? '', mulai: p.mulai ?? '', selesai: p.selesai ?? '' })
+                    }
+                  >
+                    Ubah
+                  </button>
+                  <button
+                    className="btn ghost sm"
+                    style={{ marginLeft: 6 }}
+                    disabled={busy}
+                    onClick={() => confirm(`Hapus promo “${p.judul}”?`) && run(() => api(`/api/admin/promo/${p.id}`, { method: 'DELETE' }), 'Promo dihapus')}
+                  >
+                    Hapus
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {f ? (
+          <div className="fin-grup-edit" style={{ marginTop: 12 }}>
+            <div className="promo-form">
+              <label className="promo-foto">
+                {f.gambarUrl ? <img src={f.gambarUrl} alt="" /> : <span className="muted">Pilih gambar promo (JPG/PNG)</span>}
+                <input type="file" accept="image/jpeg,image/png" hidden onChange={(e) => pilihGambar(e.target.files?.[0])} />
+              </label>
+              <div style={{ display: 'grid', gap: 8 }}>
+                <input className="in" placeholder="Judul, mis. Bonus cashback 0,5%" value={f.judul} onChange={(e) => setF({ ...f, judul: e.target.value })} />
+                <textarea className="in" rows={3} placeholder="Keterangan singkat (opsional)" value={f.teks} onChange={(e) => setF({ ...f, teks: e.target.value })} />
+                <input className="in" placeholder="Tautan info lengkap, tampil sebagai QR (opsional)" value={f.tautan} onChange={(e) => setF({ ...f, tautan: e.target.value })} />
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label className="muted" style={{ fontSize: 13 }}>
+                    Mulai <input className="in" type="date" value={f.mulai} onChange={(e) => setF({ ...f, mulai: e.target.value })} />
+                  </label>
+                  <label className="muted" style={{ fontSize: 13 }}>
+                    Selesai <input className="in" type="date" value={f.selesai} onChange={(e) => setF({ ...f, selesai: e.target.value })} />
+                  </label>
+                  <label className="muted" style={{ fontSize: 13 }}>
+                    Durasi{' '}
+                    <input className="in" type="number" min={3} max={60} style={{ width: 70 }} value={f.durasi} onChange={(e) => setF({ ...f, durasi: Number(e.target.value) })} /> detik
+                  </label>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+                    <input type="checkbox" checked={f.aktif} onChange={(e) => setF({ ...f, aktif: e.target.checked })} /> Aktif
+                  </label>
+                </div>
+              </div>
+            </div>
+            <details>
+              <summary style={{ cursor: 'pointer' }}>
+                Cabang: <b>{f.cabang.length ? `${f.cabang.length} cabang dipilih` : 'semua cabang'}</b>
+              </summary>
+              <input className="in" style={{ maxWidth: 260, margin: '8px 0' }} placeholder="Cari cabang" value={cari} onChange={(e) => setCari(e.target.value)} />
+              <div className="fin-grup-cabang">
+                {d.cabang
+                  .filter((c) => !k || `${c.kode} ${c.nama} ${c.kota ?? ''}`.toLowerCase().includes(k))
+                  .map((c) => (
+                    <label key={c.id} className={f.cabang.includes(c.id) ? 'on' : ''}>
+                      <input
+                        type="checkbox"
+                        checked={f.cabang.includes(c.id)}
+                        onChange={(e) => setF({ ...f, cabang: e.target.checked ? [...f.cabang, c.id] : f.cabang.filter((x) => x !== c.id) })}
+                      />
+                      <span>
+                        {c.nama.replace(/^RAJA EMAS\s*-\s*/i, '')} <small className="muted">{c.kota ?? c.kode}</small>
+                      </span>
+                    </label>
+                  ))}
+              </div>
+            </details>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" disabled={busy || f.judul.trim().length < 3 || !f.gambarUrl} onClick={simpan}>
+                Simpan promo
+              </button>
+              <button className="btn ghost sm" onClick={() => setF(null)}>
+                Batal
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            className="btn ghost sm"
+            style={{ marginTop: d.promo.length ? 12 : 0 }}
+            onClick={() => setF({ id: null, judul: '', teks: '', tautan: '', mulai: '', selesai: '', durasi: 8, aktif: true, cabang: [], gambarUrl: null })}
+          >
+            + Promo baru
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -518,7 +882,7 @@ export default function Pengaturan() {
                   <option value="admin">Admin cabang</option>
                   <option value="checker">Checker emas</option>
                   <option value="headstore">Head Store</option>
-                  {me.staff.role === 'superadmin' && <option value="finance">Finance pusat</option>}
+                  {me.staff.role === 'superadmin' && <option value="finance">Finance (pusat atau grup)</option>}
                   {me.staff.role === 'superadmin' && <option value="superadmin">Admin pusat (semua cabang)</option>}
                 </select>
               </div>
@@ -898,6 +1262,8 @@ export default function Pengaturan() {
           </div>
         )}
 
+        {me.staff.role === 'superadmin' && <FinanceGrupCard toast={showToast} />}
+        {me.staff.role === 'superadmin' && <PromoCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <ReiCard toast={showToast} />}
 
         <div className="card" style={{ marginTop: 16 }}>

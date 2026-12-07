@@ -172,7 +172,7 @@ export default function Tablet() {
         ) : tx.step === 'pembayaran' ? (
           <Payment tx={tx} post={post} />
         ) : (
-          <Finished tx={tx} />
+          <PromoLaluSelesai tx={tx} token={token} />
         )}
       </div>
       {toast}
@@ -1036,6 +1036,71 @@ function DocViewer({ url, title, onClose }: { url: string; title: string; onClos
   );
 }
 
+interface Promo {
+  id: string;
+  judul: string;
+  teks: string | null;
+  gambarUrl: string;
+  tautan: string | null;
+  durasi: number;
+}
+
+/** After a finished transaction: the active promos (admin pusat, Pengaturan) once, then the thank-you page with Maps. */
+function PromoLaluSelesai({ tx, token }: { tx: Transaction; token: string }) {
+  const kunci = `promo-dilihat-${tx.id}`;
+  const [promo, setPromo] = useState<Promo[] | null>(() => (sessionStorage.getItem(kunci) ? [] : null));
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (promo) return;
+    api<Promo[]>(`/api/display/${encodeURIComponent(token)}/promo`, { auth: false }).then(
+      (p) => setPromo(Array.isArray(p) ? p : []),
+      () => setPromo([]),
+    );
+  }, [token, tx.id]);
+  const p = promo?.[i];
+  const lanjut = () => {
+    if (promo && i + 1 < promo.length) setI(i + 1);
+    else {
+      sessionStorage.setItem(kunci, '1');
+      setPromo([]);
+    }
+  };
+  useEffect(() => {
+    if (!p) return;
+    const t = window.setTimeout(lanjut, p.durasi * 1000);
+    return () => clearTimeout(t);
+  }, [p?.id]);
+  if (promo === null) return null;
+  if (!p) return <Finished tx={tx} />;
+  return (
+    <div className="promo-layar" key={p.id}>
+      <div className="promo-gambar">
+        <img src={p.gambarUrl} alt={p.judul} />
+      </div>
+      <div className="promo-info">
+        <div className="eyebrow">Promo Raja Emas</div>
+        <h2>{p.judul}</h2>
+        {p.teks && <p className="muted">{p.teks}</p>}
+        {p.tautan && (
+          <div className="promo-qr">
+            <Qr value={p.tautan} size={120} />
+            <span className="muted">Pindai untuk info lengkap</span>
+          </div>
+        )}
+        <div className="promo-bar">
+          <span style={{ animationDuration: `${p.durasi}s` }} />
+        </div>
+        <button className="btn ghost" onClick={lanjut}>
+          {promo.length > 1 ? `Lanjut (${i + 1}/${promo.length})` : 'Lanjut'}
+          <span className="ms" aria-hidden>
+            arrow_forward
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Finished({ tx }: { tx: Transaction }) {
   const [open, setOpen] = useState<{ url: string; title: string } | null>(null);
   const docs = [
@@ -1077,15 +1142,22 @@ function Finished({ tx }: { tx: Transaction }) {
             </p>
           </div>
         </div>
-        {tx.branch.googleReviewUrl && (
+        {(tx.branch.googleReviewUrl || tx.branch.mapsUrl) && (
           <div className="card finish-review">
             <div className="body">
               <div className="doc-tile">
-                <Qr value={tx.branch.googleReviewUrl} size={96} />
-                <b>Google Maps</b>
+                <Qr value={(tx.branch.googleReviewUrl || tx.branch.mapsUrl)!} size={96} />
+                <b>
+                  <span className="ms" aria-hidden style={{ fontSize: 18, verticalAlign: -3 }}>
+                    map
+                  </span>{' '}
+                  Google Maps
+                </b>
               </div>
               <h3>Puas dengan pelayanan kami?</h3>
-              <div className="muted">Pindai untuk memberi ulasan di Google Maps.</div>
+              <div className="muted">
+                {tx.branch.googleReviewUrl ? 'Pindai untuk memberi ulasan di Google Maps.' : 'Pindai untuk membuka toko kami di Google Maps, lalu beri ulasan.'}
+              </div>
             </div>
           </div>
         )}

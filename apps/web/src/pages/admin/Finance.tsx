@@ -1,4 +1,4 @@
-// Finance pusat: every branch's sell transactions once the seller signed the agreement and the branch's
+// Finance (pusat = every branch, or one finance_grup's branches): sell transactions once the seller signed the agreement and the branch's
 // Head Store validated them. Finance pays out (uploads the transfer proof — the transaction is then done
 // and the seller gets WhatsApp) and can undo a payout recorded by mistake.
 import { useEffect, useRef, useState } from 'react';
@@ -44,6 +44,9 @@ interface Rekap {
   terakhir: string | null;
 }
 interface Data {
+  grup: { id: string; nama: string } | null;
+  now: string;
+  baru: { id: string; no: string; total: number; branch: string }[];
   ringkasan: Partial<Record<TxStatus, { n: number; total: number }>>;
   rekap: Rekap[];
   rows: Row[];
@@ -53,6 +56,28 @@ const TABS: { key: string; label: string }[] = [
   { key: 'lunas', label: 'Selesai' },
   { key: '', label: 'Semua' },
 ];
+
+/** Short two-tone chime (no audio file needed). Browsers allow it once the page has been clicked. */
+function bunyi() {
+  try {
+    const ctx = new AudioContext();
+    [880, 1320].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.18 + 0.3);
+      o.connect(g).connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.18);
+      o.stop(ctx.currentTime + i * 0.18 + 0.32);
+    });
+    setTimeout(() => ctx.close(), 1000);
+  } catch {
+    /* no audio */
+  }
+}
+const bisaNotif = typeof Notification !== 'undefined';
 
 const fileToDataUrl = (f: File) =>
   new Promise<string>((res, rej) => {
@@ -75,9 +100,26 @@ export default function Finance() {
   const [sel, setSel] = useState<string | null>(null);
   const [toast, showToast] = useToast();
 
+  // Transfers that became payable since the last look come back in data.baru: chime, toast, browser notification.
+  const sejak = useRef<string | null>(null);
+  const [izinNotif, setIzinNotif] = useState(bisaNotif ? Notification.permission : 'denied');
   const load = () =>
-    api<Data>(`/api/finance/tx?status=${status}&branch=${branch}&q=${encodeURIComponent(query)}&demo=${demo ? 1 : 0}&oleh=${oleh}`)
-      .then(setData)
+    api<Data>(
+      `/api/finance/tx?status=${status}&branch=${branch}&q=${encodeURIComponent(query)}&demo=${demo ? 1 : 0}&oleh=${oleh}${sejak.current ? `&sejak=${encodeURIComponent(sejak.current)}` : ''}`,
+    )
+      .then((d) => {
+        sejak.current = d.now;
+        setData(d);
+        if (!d.baru.length) return;
+        const teks =
+          d.baru.length === 1
+            ? `${d.baru[0].no} · ${d.baru[0].branch} · ${rupiah(d.baru[0].total)}`
+            : `${d.baru.length} transaksi · ${rupiah(d.baru.reduce((a, r) => a + r.total, 0))}`;
+        bunyi();
+        showToast(`Perlu dibayar: ${teks}`);
+        if (bisaNotif && Notification.permission === 'granted' && document.visibilityState !== 'visible')
+          new Notification('Transaksi siap dibayar', { body: teks, tag: 'finance-baru' });
+      })
       .catch((e) => showToast(e.message));
 
   useEffect(() => {
@@ -96,11 +138,16 @@ export default function Finance() {
 
   const row = data?.rows.find((r) => r.id === sel) ?? null;
   const rs = data?.ringkasan ?? {};
+  const perlu = rs.menunggu_pembayaran?.n ?? 0;
+  useEffect(() => {
+    document.title = `${perlu ? `(${perlu}) ` : ''}Finance · Raja Emas`;
+  }, [perlu]);
+  const wilayah = data?.grup ? `Finance · ${data.grup.nama}` : 'Finance pusat';
 
   return (
     <>
       <TopBar
-        where={<b>Finance pusat</b>}
+        where={<b>{wilayah}</b>}
         right={
           <>
             <b>{me?.staff.nama}</b> <AdminLinks role={me?.staff.role ?? 'finance'} />
@@ -110,7 +157,22 @@ export default function Finance() {
       <div className="page">
         <div className="page-title">
           <h1>Pembayaran ke penjual</h1>
+          {bisaNotif && izinNotif === 'default' && (
+            <button className="btn ghost sm" onClick={() => Notification.requestPermission().then(setIzinNotif)}>
+              <span className="ms" aria-hidden>notifications</span> Aktifkan notifikasi
+            </button>
+          )}
+          {izinNotif === 'granted' && (
+            <span className="muted" style={{ fontSize: 13 }}>
+              <span className="ms" aria-hidden style={{ fontSize: 16, verticalAlign: -3 }}>notifications_active</span> Notifikasi aktif
+            </span>
+          )}
         </div>
+        {data?.grup && (
+          <p className="muted" style={{ margin: '0 0 12px' }}>
+            Akun ini hanya melihat dan membayar transaksi {branches.length} cabang grup <b>{data.grup.nama}</b>.
+          </p>
+        )}
         <div className="fin-stats">
           {(['menunggu_pembayaran', 'lunas'] as TxStatus[]).map((k) => (
             <button key={k} className={`fin-stat ${status === k ? 'on' : ''}`} onClick={() => setStatus(k)}>
@@ -123,7 +185,7 @@ export default function Finance() {
         {!!data?.rekap.length && (
           <div className="card" style={{ marginTop: 16 }}>
             <header>
-              Pembayaran per petugas finance <small>dibayar & selesai · {branch ? 'cabang terpilih' : 'semua cabang'}</small>
+              Pembayaran per petugas finance <small>dibayar & selesai · {branch ? 'cabang terpilih' : data?.grup ? `semua cabang grup ${data.grup.nama}` : 'semua cabang'}</small>
             </header>
             <div className="fin-rekap">
               {data.rekap.map((r) => (

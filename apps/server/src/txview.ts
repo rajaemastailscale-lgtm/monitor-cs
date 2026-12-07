@@ -35,7 +35,7 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
   // Remote database (Layerbase): run the independent queries in parallel.
   const [txRows, itemRows, xrfRows, logs, docRows, beliRows] = await Promise.all([
     q(
-      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto
+      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, b.maps_url AS b_maps_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto
          FROM transactions t
          JOIN branches b ON b.id = t.branch_id
          JOIN counters c ON c.id = t.counter_id
@@ -121,7 +121,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     no: t.no,
     step: t.step,
     status: t.status,
-    branch: { id: t.branch_id, nama: t.b_nama, alamat: t.b_alamat, googleReviewUrl: t.b_review_url },
+    branch: { id: t.branch_id, nama: t.b_nama, alamat: t.b_alamat, googleReviewUrl: t.b_review_url, mapsUrl: t.b_maps_url },
     counter: { id: t.counter_id, nama: t.c_nama },
     staff: { id: t.staff_id, nama: t.s_nama, foto: fileUrl(t.s_foto) },
     customer: t.customer,
@@ -166,6 +166,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     paidAt: t.paid_at?.toISOString() ?? null,
     paidBy: t.paid_by_nama ?? null,
     headStore: t.hs_validated_at ? { validatedAt: t.hs_validated_at.toISOString(), by: t.hs_validated_nama ?? null, catatan: t.hs_catatan ?? null, ttdUrl: fileUrl(t.hs_ttd_path) } : null,
+    invalid: t.invalid_at ? { at: t.invalid_at.toISOString(), alasan: t.invalid_alasan ?? '', oleh: t.invalid_nama ?? null } : null,
     ttdCs: t.cs_ttd_path ? { url: fileUrl(t.cs_ttd_path)!, nama: t.cs_ttd_nama ?? null, at: t.cs_ttd_at.toISOString() } : null,
   };
 }

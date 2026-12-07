@@ -2020,7 +2020,7 @@ table.items th.num { text-align: right; }
 .nota-note-ttd { text-align: center; margin: 6px 0 0 auto; width: 200px; }
 .nota-note-ttd img { height: 54px; max-width: 190px; object-fit: contain; display: block; margin: 0 auto; }
 .nota-note-ttd div { border-top: 1px solid var(--ink); padding-top: 2px; }
-.nota-ttd { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--ink); border-top: 0; }
+.nota-ttd { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--ink); border-top: 0; }
 .nota-ttd-kotak { text-align: center; padding: 6px 8px; border-left: 1px solid var(--ink); }
 .nota-ttd-kotak:first-child { border-left: 0; }
 .nota-ttd-judul { font-weight: 600; }
@@ -2036,3 +2036,80 @@ table.items th.num { text-align: right; }
   .nota-ttd, .nota-note, .nota-bawah { break-inside: avoid; }
   .nota-item td { padding: 3px 5px; }
 }
+
+.nota-note-bawah { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-top: 6px; }
+.nota-meterai { border: 1.5px dashed var(--muted); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 11px; max-width: 260px; }
+.nota-meterai.ok { border-color: #1e6b3a; color: #1e6b3a; }
+.nota-meterai b { letter-spacing: .12em; }
+.nota-dokumen { font-size: 11px; margin-top: 8px; color: var(--muted); }
+.nota-rei, .nota-rei-beli { position: relative; }
+.nota-void { background: #fbebeb; color: #8a1f1f; border: 1px solid #e0b4b4; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }
+.nota-void-cap { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; font-size: 84px; font-weight: 800; color: rgba(160, 30, 30, .14); transform: rotate(-24deg); letter-spacing: .08em; z-index: 2; }
+.nota-rei.padat { font-size: 11.5px; }
+.nota-rei.padat .nota-item td { padding: 2px 5px; }
+.nota-rei.padat .nota-item small { display: inline; }
+@media print {
+  .nota-rei.padat { font-size: 9.5px; }
+  .nota-rei.padat .nota-note { font-size: 9px; }
+  .nota-rei.padat .nota-ttd-img { height: 52px; }
+}
+/* Printed nota: one A4 page, also with many items */
+@media print {
+  html, body { background: #fff !important; }
+  .nota-rei { font-size: 10.5px; box-shadow: none !important; border-radius: 0 !important; }
+  .nota-rei .nota-kop { padding-bottom: 6px; }
+  .nota-rei .nota-kop h1 { font-size: 16px; }
+  .nota-rei .nota-judul h2 { font-size: 17px; }
+  .nota-rei .nota-atas { margin: 8px 0; }
+  .nota-rei .nota-item th, .nota-rei .nota-item td { padding: 2px 5px; font-size: inherit; }
+  .nota-rei .nota-bawah { margin: 6px 0; }
+  .nota-rei .nota-note { padding: 5px 8px; font-size: 9.5px; }
+  .nota-rei .nota-note li { margin-bottom: 0; }
+  .nota-rei .nota-note-ttd img { height: 40px; }
+  .nota-rei .nota-ttd-img { height: 48px; }
+  .nota-rei .nota-kaki { margin-top: 6px; }
+  .nota-rei .nota-kaki canvas, .nota-rei .nota-kaki img, .nota-rei .nota-kaki svg { width: 54px !important; height: 54px !important; }
+  .nota-rei.padat { font-size: 9px; }
+  .nota-rei.padat .nota-note { font-size: 8.5px; }
+  .nota-rei.padat .nota-ttd-img { height: 42px; }
+}
+/* Very many items (> 16): smaller print, item details on one short line, so the nota stays one page */
+.nota-rei.sangat-padat .nota-item small { display: none; }
+@media print {
+  .nota-rei.sangat-padat { font-size: 8px; }
+  .nota-rei.sangat-padat .nota-item td { padding: 1px 4px; line-height: 1.15; }
+  .nota-rei.sangat-padat .nota-note { font-size: 7.5px; line-height: 1.2; }
+  .nota-rei.sangat-padat .nota-atas dl { gap: 1px 8px; }
+  .nota-rei.sangat-padat .nota-ttd-img { height: 38px; }
+  .nota-rei.sangat-padat .nota-note-ttd img { height: 30px; }
+}
+.nota-kadar-singkat { display: none; }
+.nota-rei.sangat-padat .nota-kadar-singkat { display: inline; }
+
+/* Grup Finance (Pengaturan, admin pusat) */
+.fin-grup-edit { border: 1px solid var(--line, #e5e0ee); border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+.fin-grup-cabang { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; max-height: 320px; overflow: auto; }
+.fin-grup-cabang label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
+.fin-grup-cabang label.on { background: rgba(124, 58, 237, 0.08); }
+.fin-grup-cabang small { font-size: 12px; }
+
+/* Promo di tablet setelah transaksi selesai, sebelum halaman terima kasih + Google Maps */
+.promo-layar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 28px; align-items: center; padding: 24px 0; animation: promo-masuk .4s ease; }
+.promo-gambar { border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 10px 40px rgba(58,27,71,.12); }
+.promo-gambar img { display: block; width: 100%; max-height: 70vh; object-fit: contain; }
+.promo-info h2 { font-size: 30px; margin: 6px 0 10px; }
+.promo-info p { font-size: 17px; line-height: 1.5; }
+.promo-qr { display: flex; gap: 12px; align-items: center; margin: 16px 0; }
+.promo-bar { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 18px 0; }
+.promo-bar span { display: block; height: 100%; background: var(--gold, #c9a227); transform-origin: left; animation: promo-jalan linear forwards; }
+@keyframes promo-jalan { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes promo-masuk { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (max-width: 760px) { .promo-layar { grid-template-columns: 1fr; } }
+.promo-admin { display: grid; gap: 8px; }
+.promo-admin-item { display: grid; grid-template-columns: 96px 1fr auto; gap: 12px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
+.promo-admin-item.mati { opacity: .6; }
+.promo-admin-item img { width: 96px; height: 60px; object-fit: cover; border-radius: 8px; }
+.promo-form { display: grid; grid-template-columns: 220px 1fr; gap: 12px; }
+.promo-foto { display: grid; place-items: center; min-height: 140px; border: 1px dashed var(--line); border-radius: 12px; cursor: pointer; overflow: hidden; text-align: center; padding: 8px; }
+.promo-foto img { width: 100%; max-height: 200px; object-fit: contain; }
+@media (max-width: 700px) { .promo-form { grid-template-columns: 1fr; } }

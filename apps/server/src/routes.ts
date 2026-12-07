@@ -685,6 +685,160 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // ---------- Admin pusat: Finance groups (finance_grup) ----------
+  // A group is a free set of branches; its finance accounts see and pay only those branches' transactions.
+  app.get('/api/admin/finance-grup', async (req) => {
+    await pusatOf(req);
+    const [grup, cabang, finance] = await Promise.all([
+      q(`SELECT g.id, g.nama, COALESCE(array_agg(c.branch_id ORDER BY c.branch_id) FILTER (WHERE c.branch_id IS NOT NULL), '{}') AS cabang
+           FROM finance_grup g LEFT JOIN finance_grup_cabang c ON c.grup_id = g.id GROUP BY g.id ORDER BY g.nama`),
+      q(`SELECT id, kode, nama, kota FROM branches ORDER BY nama`),
+      q(`SELECT id, nama, username, active, finance_grup_id AS grup FROM staff WHERE role = 'finance' ORDER BY nama`),
+    ]);
+    return { grup, cabang, finance };
+  });
+  const simpanGrup = async (id: string | null, body: any, oleh: string) => {
+    const nama = String(body?.nama ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (nama.length < 2) throw bad('Nama grup wajib');
+    const ids: string[] = Array.isArray(body?.cabang) ? [...new Set<string>(body.cabang.map(String))] : [];
+    if (ids.some((x) => !/^[0-9a-f-]{36}$/.test(x))) throw bad('Cabang tidak dikenal');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if ((await client.query('SELECT 1 FROM finance_grup WHERE lower(nama) = lower($1) AND id IS DISTINCT FROM $2', [nama, id])).rowCount)
+        throw bad('Nama grup sudah dipakai');
+      const gid: string = id
+        ? (await client.query('UPDATE finance_grup SET nama = $2 WHERE id = $1 RETURNING id', [id, nama])).rows[0]?.id
+        : (await client.query('INSERT INTO finance_grup (nama) VALUES ($1) RETURNING id', [nama])).rows[0].id;
+      if (!gid) throw new HttpError(404, 'Grup tidak ditemukan');
+      if (ids.length && (await client.query('SELECT count(*)::int AS n FROM branches WHERE id = ANY($1)', [ids])).rows[0].n !== ids.length)
+        throw bad('Cabang tidak dikenal');
+      // A branch belongs to one group at most: picking it here moves it out of its old group.
+      const pindah = (await client.query(
+        `SELECT b.nama AS cabang, g.nama AS grup FROM finance_grup_cabang c JOIN branches b ON b.id = c.branch_id JOIN finance_grup g ON g.id = c.grup_id
+          WHERE c.branch_id = ANY($1) AND c.grup_id <> $2`,
+        [ids, gid],
+      )).rows;
+      await client.query('DELETE FROM finance_grup_cabang WHERE grup_id = $1 OR branch_id = ANY($2)', [gid, ids]);
+      if (ids.length) await client.query('INSERT INTO finance_grup_cabang (branch_id, grup_id) SELECT unnest($1::uuid[]), $2', [ids, gid]);
+      await client.query('COMMIT');
+      await audit(null, oleh, id ? 'finance_grup.ubah' : 'finance_grup.buat', { id: gid, nama, cabang: ids.length, pindah });
+      return { id: gid, pindah };
+    } catch (e) {
+      await client.query('ROLLBACK');
+      throw e;
+    } finally {
+      client.release();
+    }
+  };
+  app.post('/api/admin/finance-grup', async (req) => simpanGrup(null, req.body, (await pusatOf(req)).nama));
+  app.put('/api/admin/finance-grup/:id', async (req) => {
+    const s = await pusatOf(req);
+    const { id } = req.params as { id: string };
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Grup tidak ditemukan');
+    return simpanGrup(id, req.body, s.nama);
+  });
+  app.delete('/api/admin/finance-grup/:id', async (req) => {
+    const s = await pusatOf(req);
+    const { id } = req.params as { id: string };
+    const g = /^[0-9a-f-]{36}$/.test(id) ? await one('DELETE FROM finance_grup WHERE id = $1 RETURNING nama', [id]) : null;
+    if (!g) throw new HttpError(404, 'Grup tidak ditemukan');
+    await audit(null, s.nama, 'finance_grup.hapus', { id, nama: g.nama });
+    return { ok: true };
+  });
+  // Which group a finance account works for; null = finance pusat (all branches).
+  app.post('/api/admin/staff/:id/finance-grup', async (req) => {
+    const s = await pusatOf(req);
+    const { id } = req.params as { id: string };
+    const grup = (req.body as any)?.grup ?? null;
+    if (grup !== null && (typeof grup !== 'string' || !/^[0-9a-f-]{36}$/.test(grup) || !(await one('SELECT 1 FROM finance_grup WHERE id = $1', [grup]))))
+      throw bad('Grup tidak dikenal');
+    const r = /^[0-9a-f-]{36}$/.test(id)
+      ? await one(`UPDATE staff SET finance_grup_id = $2 WHERE id = $1 AND role = 'finance' RETURNING username`, [id, grup])
+      : null;
+    if (!r) throw new HttpError(404, 'Akun finance tidak ditemukan');
+    await audit(null, s.nama, 'staff.finance_grup', { id, username: r.username, grup });
+    return { ok: true };
+  });
+
+  // ---------- Admin pusat: promos shown on the customer tablet after a finished transaction ----------
+  const promoRow = (r: any) => ({
+    id: r.id,
+    judul: r.judul,
+    teks: r.teks,
+    gambarUrl: fileUrl(r.gambar_path),
+    tautan: r.tautan,
+    mulai: r.mulai ? String(r.mulai instanceof Date ? r.mulai.toISOString() : r.mulai).slice(0, 10) : null,
+    selesai: r.selesai ? String(r.selesai instanceof Date ? r.selesai.toISOString() : r.selesai).slice(0, 10) : null,
+    durasi: r.durasi,
+    aktif: r.aktif,
+    cabang: r.cabang_ids as string[],
+  });
+  app.get('/api/admin/promo', async (req) => {
+    await pusatOf(req);
+    const [promo, cabang] = await Promise.all([q('SELECT * FROM promo ORDER BY aktif DESC, created_at DESC'), q('SELECT id, kode, nama, kota FROM branches ORDER BY nama')]);
+    return { promo: promo.map(promoRow), cabang };
+  });
+  const simpanPromo = async (id: string | null, b: any, oleh: string) => {
+    const judul = String(b?.judul ?? '').trim().slice(0, 80);
+    if (judul.length < 3) throw bad('Judul promo wajib');
+    const teks = String(b?.teks ?? '').trim().slice(0, 300) || null;
+    const tautan = String(b?.tautan ?? '').trim() || null;
+    if (tautan && !/^https?:\/\/[^\s]{3,500}$/.test(tautan)) throw bad('Tautan harus diawali http:// atau https://');
+    const tgl = (v: unknown) => {
+      const x = String(v ?? '').trim();
+      if (!x) return null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(x)) throw bad('Tanggal tidak valid');
+      return x;
+    };
+    const mulai = tgl(b?.mulai);
+    const selesai = tgl(b?.selesai);
+    if (mulai && selesai && selesai < mulai) throw bad('Tanggal selesai sebelum tanggal mulai');
+    const durasi = Math.round(Number(b?.durasi ?? 8));
+    if (!(durasi >= 3 && durasi <= 60)) throw bad('Durasi 3–60 detik');
+    const cabang: string[] = Array.isArray(b?.cabang) ? [...new Set<string>(b.cabang.map(String))] : [];
+    if (cabang.some((x) => !/^[0-9a-f-]{36}$/.test(x))) throw bad('Cabang tidak dikenal');
+    let gambar: string | null | undefined; // undefined = unchanged
+    if (b?.gambar === null || b?.gambar === '') gambar = null;
+    else if (typeof b?.gambar === 'string') {
+      const img = decodeUpload(b.gambar, false);
+      if (img.buf.length > 8 * 1024 * 1024) throw bad('Gambar terlalu besar (maks. 8 MB)');
+      gambar = await saveFile('promo', img.buf, img.ext);
+    }
+    if (!gambar && gambar !== null && !id) throw bad('Gambar promo wajib');
+    const vals = [judul, teks, tautan, mulai, selesai, durasi, b?.aktif !== false, cabang];
+    const r = id
+      ? await one(
+          `UPDATE promo SET judul=$2, teks=$3, tautan=$4, mulai=$5, selesai=$6, durasi=$7, aktif=$8, cabang_ids=$9,
+                  gambar_path = CASE WHEN $10 THEN $11 ELSE gambar_path END WHERE id = $1 RETURNING *`,
+          [id, ...vals, gambar !== undefined, gambar ?? null],
+        )
+      : await one(
+          `INSERT INTO promo (judul, teks, tautan, mulai, selesai, durasi, aktif, cabang_ids, gambar_path) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+          [...vals, gambar],
+        );
+    if (!r) throw new HttpError(404, 'Promo tidak ditemukan');
+    if (!r.gambar_path) throw bad('Gambar promo wajib');
+    await audit(null, oleh, id ? 'promo.ubah' : 'promo.buat', { id: r.id, judul, aktif: r.aktif });
+    return promoRow(r);
+  };
+  const promoBody = { bodyLimit: 12 * 1024 * 1024 };
+  app.post('/api/admin/promo', promoBody, async (req) => simpanPromo(null, req.body, (await pusatOf(req)).nama));
+  app.put('/api/admin/promo/:id', promoBody, async (req) => {
+    const s = await pusatOf(req);
+    const { id } = req.params as { id: string };
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw new HttpError(404, 'Promo tidak ditemukan');
+    return simpanPromo(id, req.body, s.nama);
+  });
+  app.delete('/api/admin/promo/:id', async (req) => {
+    const s = await pusatOf(req);
+    const { id } = req.params as { id: string };
+    const r = /^[0-9a-f-]{36}$/.test(id) ? await one('DELETE FROM promo WHERE id = $1 RETURNING judul', [id]) : null;
+    if (!r) throw new HttpError(404, 'Promo tidak ditemukan');
+    await audit(null, s.nama, 'promo.hapus', { id, judul: r.judul });
+    return { ok: true };
+  });
+
   // ---------- Admin: CS data from the RajaEmas CRM (crmsource.ts) ----------
   app.get('/api/admin/crm-staff', async (req) => crmStaffStatus(adminOf(req).branchId));
 
@@ -1309,10 +1463,28 @@ export async function routes(app: FastifyInstance) {
     if (s.role !== 'finance' && s.role !== 'superadmin') throw new HttpError(403, 'Khusus finance');
     return s;
   };
+  /** Branches a finance account may see and pay: its group's (finance_grup), or null = all (finance pusat, admin pusat). */
+  const cakupanFinance = async (s: StaffSession) => {
+    if (s.role !== 'finance') return { grup: null, cabang: null as string[] | null };
+    const g = await one(
+      `SELECT g.id, g.nama, COALESCE(array_agg(c.branch_id) FILTER (WHERE c.branch_id IS NOT NULL), '{}') AS cabang
+         FROM staff s JOIN finance_grup g ON g.id = s.finance_grup_id LEFT JOIN finance_grup_cabang c ON c.grup_id = g.id
+        WHERE s.id = $1 GROUP BY g.id`,
+      [s.sid],
+    );
+    return g ? { grup: { id: g.id as string, nama: g.nama as string }, cabang: g.cabang as string[] } : { grup: null, cabang: null };
+  };
+  const txFinance = async (s: StaffSession, id: string) => {
+    const { cabang } = await cakupanFinance(s);
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT * FROM transactions WHERE id = $1', [id]) : null;
+    if (!t || t.jenis === 'beli' || (cabang && !cabang.includes(t.branch_id))) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    return t;
+  };
 
   app.get('/api/finance/tx', async (req) => {
-    financeOf(req);
-    const f = req.query as { status?: string; branch?: string; q?: string; demo?: string; oleh?: string };
+    const fs = financeOf(req);
+    const { grup, cabang } = await cakupanFinance(fs);
+    const f = req.query as { status?: string; branch?: string; q?: string; demo?: string; oleh?: string; sejak?: string };
     const status = ['menunggu_pembayaran', 'dibayar', 'lunas'].includes(f.status ?? '') ? [f.status!] : ['menunggu_pembayaran', 'dibayar', 'lunas'];
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo, t.paid_by, t.paid_by_nama,
@@ -1325,9 +1497,9 @@ export async function routes(app: FastifyInstance) {
           AND NOT ($6 AND t.status = 'menunggu_pembayaran' AND t.pembayaran->>'metode' = 'tunai')
           AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($4 OR NOT t.demo)
           AND ($3::text IS NULL OR t.no ILIKE '%' || $3 || '%' OR t.customer->>'nama' ILIKE '%' || $3 || '%')
-          AND ($5::uuid IS NULL OR t.paid_by = $5)
+          AND ($5::uuid IS NULL OR t.paid_by = $5) AND ($7::uuid[] IS NULL OR t.branch_id = ANY($7))
         ORDER BY (t.status = 'menunggu_pembayaran') DESC, COALESCE(t.paid_at, t.created_at) DESC LIMIT 300`,
-      [status, f.branch || null, f.q?.trim() || null, f.demo === '1', /^[0-9a-f-]{36}$/.test(f.oleh ?? '') ? f.oleh : null, f.status === 'menunggu_pembayaran'],
+      [status, f.branch || null, f.q?.trim() || null, f.demo === '1', /^[0-9a-f-]{36}$/.test(f.oleh ?? '') ? f.oleh : null, f.status === 'menunggu_pembayaran', cabang],
     );
     // Who paid out what: every finance account (also those with nothing yet) + anyone else who recorded a payout.
     const rekap = await q(
@@ -1337,19 +1509,34 @@ export async function routes(app: FastifyInstance) {
               max(t.paid_at) AS terakhir
          FROM staff s
          LEFT JOIN transactions t ON t.paid_by = s.id AND t.jenis <> 'beli' AND t.status IN ('dibayar','lunas') AND ($1 OR NOT t.demo)
-              AND ($2::uuid IS NULL OR t.branch_id = $2)
-        WHERE s.role = 'finance' OR t.id IS NOT NULL
+              AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($3::uuid[] IS NULL OR t.branch_id = ANY($3))
+        WHERE (s.role = 'finance' AND ($4::uuid IS NULL OR s.finance_grup_id = $4)) OR t.id IS NOT NULL
         GROUP BY s.id ORDER BY (s.role = 'finance') DESC, s.nama`,
-      [f.demo === '1', f.branch || null],
+      [f.demo === '1', f.branch || null, cabang, grup?.id ?? null],
     );
     const sum = await q(
       `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
         WHERE jenis <> 'beli' AND status IN ('menunggu_pembayaran','dibayar','lunas') AND ($1 OR NOT demo)
           AND NOT (status = 'menunggu_pembayaran' AND pembayaran->>'metode' = 'tunai')
-          AND ($2::uuid IS NULL OR branch_id = $2) GROUP BY status`,
-      [f.demo === '1', f.branch || null],
+          AND ($2::uuid IS NULL OR branch_id = $2) AND ($3::uuid[] IS NULL OR branch_id = ANY($3)) GROUP BY status`,
+      [f.demo === '1', f.branch || null, cabang],
     );
+    // Transfers that became payable since the page last looked (?sejak=ISO): the page notifies Finance of them.
+    const sejak = f.sejak && !Number.isNaN(Date.parse(f.sejak)) ? new Date(f.sejak) : null;
+    const baru = sejak
+      ? await q(
+          `SELECT t.id, t.no, t.total, b.nama AS branch FROM transactions t JOIN branches b ON b.id = t.branch_id
+            WHERE t.jenis <> 'beli' AND t.status = 'menunggu_pembayaran' AND t.pembayaran->>'metode' IS DISTINCT FROM 'tunai'
+              AND ($1 OR NOT t.demo) AND ($2::uuid[] IS NULL OR t.branch_id = ANY($2))
+              AND COALESCE(t.hs_validated_at, t.created_at) > $3
+            ORDER BY COALESCE(t.hs_validated_at, t.created_at) LIMIT 20`,
+          [f.demo === '1', cabang, sejak],
+        )
+      : [];
     return {
+      grup,
+      now: new Date().toISOString(),
+      baru: baru.map((r) => ({ ...r, total: Number(r.total) })),
       ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
       rekap: rekap.map((r) => ({ ...r, total: Number(r.total) })),
       rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: notaUrlOf(r.id, r.status) })),
@@ -1357,14 +1544,13 @@ export async function routes(app: FastifyInstance) {
   });
 
   app.get('/api/finance/branches', async (req) => {
-    financeOf(req);
-    return q(`SELECT id, nama FROM branches ORDER BY nama`);
+    const { cabang } = await cakupanFinance(financeOf(req));
+    return q(`SELECT id, nama FROM branches WHERE $1::uuid[] IS NULL OR id = ANY($1) ORDER BY nama`, [cabang]);
   });
 
   app.post('/api/finance/tx/:id/paid', { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
     const s = financeOf(req);
-    const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
-    if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
+    const t = await txFinance(s, (req.params as { id: string }).id);
     if (t.status !== 'menunggu_pembayaran') throw bad('Transaksi tidak sedang menunggu pembayaran');
     await payout(t, s, (req.body as any)?.bukti);
     return { ok: true };
@@ -1374,8 +1560,7 @@ export async function routes(app: FastifyInstance) {
   // more, so a paid (lunas) payout can be undone; the old flow's signed receipts (received_at) cannot.
   app.post('/api/finance/tx/:id/batal-bayar', async (req) => {
     const s = financeOf(req);
-    const t = await one('SELECT * FROM transactions WHERE id = $1', [(req.params as { id: string }).id]);
-    if (!t || t.jenis === 'beli') throw new HttpError(404, 'Transaksi tidak ditemukan');
+    const t = await txFinance(s, (req.params as { id: string }).id);
     if (!['dibayar', 'lunas'].includes(t.status) || !t.paid_at || t.received_at) throw bad('Hanya pembayaran yang belum ditandatangani penjual yang bisa dibatalkan');
     const alasan = String((req.body as any)?.alasan ?? '').trim().slice(0, 200);
     if (alasan.length < 5) throw bad('Tulis alasan pembatalan pembayaran');
@@ -1462,6 +1647,29 @@ export async function routes(app: FastifyInstance) {
     await publishTx(t.counter_id);
     // transfer: the customer may leave — tell them the money is on its way (the tablet promises it)
     if (t.pembayaran?.metode !== 'tunai') void autoWhatsApp(t.id, 'dana_diproses');
+    return { ok: true };
+  });
+
+  // Void a transaction that was already paid out (or paid in, for beli). Money already moved, so the status stays;
+  // nota, letters and the CRM API say it is no longer valid. Head Store of the branch or admin, with a reason.
+  app.post('/api/headstore/tx/:id/invalidasi', async (req) => {
+    const s = headStoreOf(req);
+    const t = /^[0-9a-f-]{36}$/.test((req.params as { id: string }).id)
+      ? await one('SELECT * FROM transactions WHERE id = $1 AND branch_id = $2', [(req.params as { id: string }).id, s.branchId])
+      : null;
+    if (!t) throw new HttpError(404, 'Transaksi tidak ditemukan');
+    if (t.invalid_at) throw bad('Transaksi sudah diinvalidasi');
+    if (!['dibayar', 'lunas'].includes(t.status))
+      throw bad(t.status === 'batal' ? 'Transaksi sudah batal' : 'Transaksi belum selesai — batalkan lewat Tidak jadi / Tolak, bukan invalidasi');
+    const alasan = String((req.body as any)?.alasan ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (alasan.length < 10) throw bad('Tulis alasan invalidasi (minimal 10 huruf)');
+    const r = await q(
+      `UPDATE transactions SET invalid_at = now(), invalid_alasan = $2, invalid_nama = $3 WHERE id = $1 AND invalid_at IS NULL RETURNING id`,
+      [t.id, alasan, s.nama],
+    );
+    if (!r.length) throw bad('Transaksi sudah diinvalidasi');
+    await audit(t.id, `${s.nama} (${s.role === 'headstore' ? 'Head Store' : 'admin'})`, 'tx.invalidasi', { alasan, status: t.status, total: Number(t.total ?? 0) });
+    await publishTx(t.counter_id);
     return { ok: true };
   });
 
@@ -2541,6 +2749,26 @@ export async function routes(app: FastifyInstance) {
     const c = await one('SELECT c.nama, b.nama AS branch_nama FROM counters c JOIN branches b ON b.id = c.branch_id WHERE c.display_token = $1', [token]);
     if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
     return { counter: c.nama, branch: c.branch_nama, cs: null, csFoto: null };
+  });
+
+  // Promos for this tablet's branch, today (Jakarta date): shown after a finished transaction, before the Maps page.
+  app.get('/api/display/:token/promo', async (req) => {
+    const { token } = req.params as { token: string };
+    const c = await one(
+      `SELECT c.branch_id FROM counters c WHERE c.display_token = $1
+        UNION ALL SELECT c.branch_id FROM tablets t JOIN counters c ON c.id = t.counter_id WHERE t.token = $1 LIMIT 1`,
+      [token],
+    );
+    if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
+    const rows = await q(
+      `SELECT * FROM promo
+        WHERE aktif AND gambar_path IS NOT NULL AND (cardinality(cabang_ids) = 0 OR $1 = ANY(cabang_ids))
+          AND (mulai IS NULL OR mulai <= (now() AT TIME ZONE 'Asia/Jakarta')::date)
+          AND (selesai IS NULL OR selesai >= (now() AT TIME ZONE 'Asia/Jakarta')::date)
+        ORDER BY created_at DESC LIMIT 5`,
+      [c.branch_id],
+    );
+    return rows.map(({ id, judul, teks, gambar_path, tautan, durasi }) => ({ id, judul, teks, gambarUrl: fileUrl(gambar_path), tautan, durasi }));
   });
 
   // ---------- Customer tablet ----------
