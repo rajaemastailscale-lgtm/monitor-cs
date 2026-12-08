@@ -215,7 +215,7 @@ export default function Console() {
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} demo={!!me.staff.demo} />
+          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} airRoi={counter?.airRoi ?? null} demo={!!me.staff.demo} />
         ) : (
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
@@ -1077,6 +1077,7 @@ function ActiveTx({
   run,
   scaleOcr,
   scaleRoi,
+  airRoi,
   demo,
 }: {
   demo?: boolean;
@@ -1086,6 +1087,7 @@ function ActiveTx({
   run: (fn: () => Promise<unknown>, ok?: string) => void;
   scaleOcr: boolean;
   scaleRoi: ScaleRoi | null;
+  airRoi: ScaleRoi | null;
 }) {
   const phase: Phase = tx.step === 'validasi' ? 'validasi' : 'awal';
   const [sel, setSel] = useState<string | null>(null);
@@ -1344,7 +1346,8 @@ function ActiveTx({
               </small>
             </header>
             <div className="body">
-              <AirScalePanel item={item} phase={phase} run={run} cek={cek} live={live} />
+              <AirScalePanel item={item} phase={phase} run={run} cek={cek} live={live} counterId={counterId} ai={scaleOcr} roi={airRoi} />
+              {scaleOcr && !!live.frames.air && <ScaleRoiEditor counterId={counterId} frame={live.frames.air} initial={airRoi} kind="air" />}
             </div>
           </div>
         </CheckSlider>

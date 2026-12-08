@@ -1,35 +1,108 @@
-// Timbangan air in the CS console: CS reads the water scale's own display and types its kadar (Au %) and karat.
-// No AI and no camera reading. Each recorded result can be chosen as the kadar for the price (AcuanPicker).
-import { useEffect, useState } from 'react';
-import { kadar, kadarAcuan, karat, karatAcuan, labelAcuan, perluPilihKadar, persen, type AirReading, type Item, type Phase } from '@rajaemas/shared';
+// Timbangan air in the CS console. CS presses Mulai (the customer tablet then shows only an animation); from then on
+// the AI reads the water scale's display from its camera (edge camera "air") whenever it changes, and fills in the
+// kadar (Au %) and karat. CS checks them against the picture and saves; typing overrides the AI. The picture and
+// the numbers stay in this console: the customer sees the result only through the kadar chosen for the price.
+// Each recorded result can be chosen as the kadar for the price (AcuanPicker).
+import { useEffect, useRef, useState } from 'react';
+import { kadar, kadarAcuan, karat, karatAcuan, labelAcuan, perluPilihKadar, persen, type AirReading, type Item, type Phase, type ScaleRoi } from '@rajaemas/shared';
 import { api, fmtTime, type CounterLive } from '../../api';
-import { RunClock } from '../../components/ui';
+import { LiveImg, RunClock, SedangDiperiksa } from '../../components/ui';
+import { tandaiDicatat, useBacaOtomatis } from './airAuto';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
+type Baca = { id: string | null; kadar: number | null; karat: number | null; kadarDariKarat?: boolean; berat: number | null; note: string | null; foto: string };
 const num = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 const teks = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
 /** Karat of a water-scale result: as typed by CS, else from its kadar. */
 export const karatAir = (a: Pick<AirReading, 'kadar' | 'karat'>) => a.karat ?? karat(a.kadar);
 
-export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; phase: Phase; run: Run; cek?: boolean; live: Pick<CounterLive, 'airRun'> }) {
+export function AirScalePanel({
+  item,
+  phase,
+  run,
+  cek,
+  live,
+  counterId,
+  ai,
+  roi,
+}: {
+  item: Item;
+  phase: Phase;
+  run: Run;
+  cek?: boolean;
+  live: CounterLive;
+  counterId: string;
+  /** AI is configured on the server */
+  ai?: boolean;
+  /** display area in the camera picture */
+  roi?: ScaleRoi | null;
+}) {
   const airs = item[phase].airs ?? [];
   const chosen = item[phase].acuan;
   const [kadarIn, setKadarIn] = useState('');
   const [karatIn, setKaratIn] = useState('');
   const [simpan, setSimpan] = useState(false);
-  // what is typed for one item is never saved on another one
-  useEffect(() => {
+  // what the AI read: its picture is the proof of the numbers (until CS types over them)
+  const [baca, setBaca] = useState<{ itemKey: string; r: Baca } | null>(null);
+  const [diketik, setDiketik] = useState(false);
+  const itemKey = `${item.id}:${phase}`;
+  const keyRef = useRef(itemKey);
+  keyRef.current = itemKey;
+  const gen = useRef(0); // changes when the form is taken over: a reading still on its way is then dropped
+  const kosongkan = () => {
+    gen.current++;
     setKadarIn('');
     setKaratIn('');
-  }, [item.id, phase]);
+    setBaca(null);
+    setDiketik(false);
+  };
+  // what is typed or read for one item is never saved on another one
+  useEffect(kosongkan, [itemKey]);
+  const ketik = (k: string, kt: string) => {
+    gen.current++;
+    setKadarIn(k);
+    setKaratIn(kt);
+    setDiketik(k.trim() !== '' || kt.trim() !== '');
+  };
+
   const k = num(kadarIn);
   const kt = num(karatIn);
   const kadarOk = k != null && Number.isFinite(k) && k > 0 && k <= 100;
   const karatOk = kt != null && Number.isFinite(kt) && kt > 0 && kt <= 24;
-  // karat on the display that does not belong to the kadar typed: probably a typo
+  // karat on the display that does not belong to the kadar: probably a typo or a misread digit
   const beda = kadarOk && karatOk && Math.floor(kt! + 1e-9) !== karat(k!);
   const jalan = live.airRun;
   const running = !!jalan && jalan.itemId === item.id && jalan.phase === phase;
+  const kamera = !!live.frames.air;
+  const dariAi = !diketik && !!baca?.r.id && baca.itemKey === itemKey && baca.r.kadar === k;
+
+  const bacaAi = async () => {
+    const g = gen.current;
+    let r: Baca;
+    try {
+      r = await api<Baca>(`/api/counters/${counterId}/air-baca`, { body: {} });
+    } catch (e) {
+      r = { id: null, kadar: null, karat: null, berat: null, note: (e as Error).message, foto: '' };
+    }
+    if (keyRef.current !== itemKey || gen.current !== g) return true;
+    setBaca({ itemKey, r });
+    if (r.kadar == null) return false; // weight only, or unreadable: read again when the display changes
+    setKadarIn(teks(r.kadar));
+    setKaratIn(r.karat != null ? teks(r.karat) : String(karat(r.kadar)));
+    return true;
+  };
+  const kartu = useRef<HTMLDivElement>(null);
+  const otomatis = useBacaOtomatis({
+    aktif: !!ai && kamera && running && !diketik,
+    counterId,
+    feed: live.feed,
+    roi: roi ?? null,
+    itemKey,
+    terisi: kadarOk && baca?.itemKey === itemKey,
+    kartu,
+    baca: bacaAi,
+  });
+
   const setUji = (on: boolean) =>
     run(() => api(`/api/items/${item.id}/air-run`, { body: { phase, on } }), on ? `Uji timbangan air item ${item.no} dimulai — tablet pelanggan menampilkan "Sedang Diuji"` : 'Uji timbangan air dibatalkan');
   const kirim = () => {
@@ -37,18 +110,52 @@ export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; pha
     run(async () => {
       setSimpan(true);
       try {
-        await api(`/api/items/${item.id}/air`, { body: { phase, from: 'manual', kadar: k, karat: kt } });
-        setKadarIn('');
-        setKaratIn('');
+        gen.current++;
+        try {
+          await api(`/api/items/${item.id}/air`, {
+            body: { phase, from: dariAi ? 'kamera' : 'manual', bacaId: dariAi ? baca!.r.id : undefined, kadar: k, karat: kt },
+          });
+        } catch (e) {
+          // the proof picture expired: empty the form, the display is read again
+          if ((e as { status?: number }).status === 410) kosongkan();
+          throw e;
+        }
+        if (dariAi) tandaiDicatat(counterId);
+        kosongkan();
       } finally {
         setSimpan(false);
       }
     }, `Timbangan air #${airs.length + 1} item ${item.no} disimpan. Pilih di "Kadar untuk ${cek ? 'hasil cek' : 'harga'}"`);
   };
 
+  const status = !ai
+    ? 'AI belum diatur di server: isi kadar dan karat sesuai layar alat.'
+    : !kamera
+      ? 'Kamera timbangan air tidak mengirim gambar: isi kadar dan karat sesuai layar alat.'
+      : !running
+        ? 'Tekan Mulai, lalu ukur di alat. AI membaca layar setiap angkanya berubah.'
+        : diketik
+          ? 'Baca otomatis berhenti karena angka diisi manual.'
+          : otomatis.membaca
+            ? '● AI membaca layar…'
+            : otomatis.itemLain
+              ? 'Angka di layar ini sudah dibaca untuk item lain. Ukur item ini di alat.'
+              : 'AI membaca otomatis setiap angka di layar berubah.';
+  const r = baca?.itemKey === itemKey ? baca.r : null;
+
   return (
-    <div className="air-panel">
-      <div className={`xrf-run ${running ? 'on' : ''}`} style={{ marginTop: 0, marginBottom: 10 }}>
+    <div className="air-panel" ref={kartu}>
+      {kamera && (
+        <div className="panel air-display has-overlay">
+          <LiveImg feed={live.feed} cam="air" alt="Kamera timbangan air" />
+          {running && (
+            <div className="overlay">
+              <SedangDiperiksa />
+            </div>
+          )}
+        </div>
+      )}
+      <div className={`xrf-run ${running ? 'on' : ''}`} style={{ marginTop: kamera ? 10 : 0, marginBottom: 10 }}>
         {running ? (
           <>
             <span className="xrf-run-state">
@@ -65,14 +172,51 @@ export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; pha
           </button>
         )}
       </div>
-      <p className="muted" style={{ margin: '0 0 10px', fontSize: 13 }}>
-        {running ? 'Ukur di timbangan air, lalu isi kadar dan karat sesuai layar alat. Uji selesai saat hasil disimpan.' : 'Tekan Mulai agar tablet pelanggan menampilkan proses uji, lalu isi kadar dan karat sesuai layar alat.'}
-      </p>
+      <div className="air-cam-take" style={{ marginTop: 0 }}>
+        <span className="muted" role="status" style={{ fontSize: 13 }}>
+          {status}
+        </span>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {ai && kamera && running && !otomatis.membaca && (
+            <button type="button" className="btn ghost sm" onClick={() => void bacaAi()}>
+              Baca layar sekarang
+            </button>
+          )}
+          {diketik && ai && kamera && (
+            <button type="button" className="btn ghost sm" onClick={kosongkan}>
+              Kosongkan & baca otomatis lagi
+            </button>
+          )}
+          {!diketik && otomatis.itemLain && (
+            <button type="button" className="btn ghost sm" onClick={otomatis.bacaUntukItemIni}>
+              Layar ini milik item {item.no}
+            </button>
+          )}
+        </div>
+        {r && (
+          <>
+            {r.foto && <img src={r.foto} alt="Gambar yang dibaca AI" style={{ width: '100%', borderRadius: 8 }} />}
+            <span style={{ fontSize: 13 }}>
+              {r.kadar != null ? (
+                <>
+                  AI membaca: <b>{persen(r.kadar)}</b>
+                  {r.karat != null && <> · <b>{teks(r.karat)}K</b></>}
+                  {r.kadarDariKarat && ' (% tidak terbaca, dihitung dari karat)'}. Cocokkan dengan gambar sebelum menyimpan.
+                </>
+              ) : r.berat != null ? (
+                `Layar menunjukkan berat ${teks(r.berat)} g: menunggu hasil kadar di layar alat.`
+              ) : (
+                r.note ?? 'Layar timbangan air tidak terbaca'
+              )}
+            </span>
+          </>
+        )}
+      </div>
       <div className="air-manual">
         <div className="row" style={{ gap: 8 }}>
           <label className="grow">
             <span className="f">Kadar Au (%)</span>
-            <input className="in" inputMode="decimal" placeholder="mis. 75,2" value={kadarIn} onChange={(e) => setKadarIn(e.target.value)} />
+            <input className="in" inputMode="decimal" placeholder="mis. 75,2" value={kadarIn} onChange={(e) => ketik(e.target.value, karatIn)} />
           </label>
           <label className="grow">
             <span className="f">Karat (K)</span>
@@ -81,7 +225,7 @@ export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; pha
               inputMode="decimal"
               placeholder={kadarOk ? `${karat(k!)}` : 'mis. 18'}
               value={karatIn}
-              onChange={(e) => setKaratIn(e.target.value)}
+              onChange={(e) => ketik(kadarIn, e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && kadarOk && karatOk && !simpan && kirim()}
             />
           </label>
@@ -91,7 +235,7 @@ export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; pha
         {beda && <span className="bad" style={{ fontSize: 13 }}>Kadar {persen(k)} biasanya {karat(k)}K. Cek lagi layar alat.</span>}
       </div>
       <button className="btn gold air-ambil" disabled={simpan || !kadarOk || !karatOk || airs.length >= 10} onClick={kirim}>
-        <span className="ms" aria-hidden>lock</span> {simpan ? 'Menyimpan…' : 'Simpan hasil'}
+        <span className="ms" aria-hidden>lock</span> {simpan ? 'Menyimpan…' : dariAi ? 'Simpan hasil bacaan AI' : 'Simpan hasil'}
       </button>
       {airs.map((a, i) => (
         <div key={a.id} className={`air-saved ${chosen?.sumber === 'air' && chosen.id === a.id ? 'on' : ''}`}>
@@ -99,7 +243,7 @@ export function AirScalePanel({ item, phase, run, cek, live }: { item: Item; pha
           {a.kadar != null && <span className="karat">{teks(karatAir(a)!)}K</span>}
           {chosen?.sumber === 'air' && chosen.id === a.id && <span className="pill live">dipakai untuk {cek ? 'hasil' : 'harga'}</span>}
           <div className="muted" style={{ fontSize: 12, width: '100%' }}>
-            {a.sumber === 'manual' ? 'diisi CS' : a.sumber === 'kamera' ? 'dibaca kamera' : 'RS232'} · {fmtTime(a.at)}
+            {a.sumber === 'manual' ? 'diisi CS' : a.sumber === 'kamera' ? 'dibaca AI dari kamera' : 'RS232'} · {fmtTime(a.at)}
           </div>
           <button className="btn ghost sm" onClick={() => confirm(`Batalkan hasil timbangan air #${i + 1}?`) && run(() => api(`/api/items/${item.id}/air`, { body: { phase, hapus: a.id } }), 'Hasil timbangan air dibatalkan')}>
             Batalkan
@@ -133,7 +277,7 @@ export function AcuanPicker({ item, phase, run, locked, cek }: { item: Item; pha
     ...(p.airs ?? []).map((x, i) => ({
       key: x.id,
       label: `Timbangan air #${i + 1}`,
-      sub: x.sumber === 'manual' ? 'diisi CS' : x.sumber === 'kamera' ? 'kamera' : 'RS232',
+      sub: x.sumber === 'manual' ? 'diisi CS' : x.sumber === 'kamera' ? 'dibaca AI' : 'RS232',
       value: x.kadar,
       karat: karatAir(x),
       on: a?.sumber === 'air' && a.id === x.id,

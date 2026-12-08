@@ -152,8 +152,9 @@ export function Timeline({ entries, limit = 8 }: { entries: TimelineEntry[]; lim
 }
 
 /**
- * Customer view of the water-scale test: an animation while it is being measured, then only the photo
- * captured with the result (no weights, density or list of measurements).
+ * Customer view of the water-scale test: an animation while it is being measured, then only "Selesai". The camera
+ * picture and the numbers read from the display stay in the CS console; the customer sees the kadar chosen for the
+ * price in the results.
  * feed: set while the water-scale camera (edge camera "air") sends pictures.
  */
 export function AirReveal({ item, phase, live, feed, running, since }: { item: Item | null; phase: Phase; live: AirLive | null; feed?: FrameFeed; cek?: boolean; /** CS started the water-scale test of this item */ running?: boolean; since?: string }) {
@@ -178,11 +179,7 @@ export function AirReveal({ item, phase, live, feed, running, since }: { item: I
   return (
     <div className="xrf-reveal air-reveal">
       <div className="panel air-display has-overlay">
-        {!measuring && shown?.foto ? (
-          <img src={shown.foto} alt="Hasil timbangan air" />
-        ) : (
-          <div className="empty">{measuring ? 'Emas sedang ditimbang di dalam air' : shown ? 'Pengukuran selesai' : 'Menunggu pengukuran timbangan air.'}</div>
-        )}
+        <div className="empty">{measuring ? 'Emas sedang ditimbang di dalam air' : shown ? 'Pengukuran selesai' : 'Menunggu pengukuran timbangan air.'}</div>
         <div className="overlay">
           {measuring ? (
             <SedangDiperiksa />
