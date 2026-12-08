@@ -111,9 +111,11 @@ export default function HeadStore() {
             ))}
           </div>
           <input className="in" style={{ width: 260 }} placeholder="Cari no. transaksi / nama penjual" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
-            <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} /> tampilkan demo
-          </label>
+          {tab !== 'perlu' && (
+            <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14 }}>
+              <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} /> tampilkan demo
+            </label>
+          )}
         </div>
 
         <div className="hs-grid">

@@ -665,7 +665,7 @@ export async function routes(app: FastifyInstance) {
 
   app.post('/api/admin/staff', async (req) => {
     const s = adminOf(req);
-    const b = req.body as { nama: string; username: string; pin: string; role: string };
+    const b = req.body as { nama: string; username: string; pin: string; role: string; financeGrup?: string | null; financeCabang?: string[] };
     const username = String(b.username ?? '').trim().toLowerCase();
     if (!b.nama?.trim() || !/^[a-z0-9._-]{3,30}$/.test(username)) throw bad('Nama & username (3–30 huruf/angka) wajib');
     if (!/^\d{6}$/.test(String(b.pin ?? ''))) throw bad('PIN harus 6 digit');
@@ -675,14 +675,27 @@ export async function routes(app: FastifyInstance) {
     const role = ['admin', 'headstore', ...(s.role === 'superadmin' ? ['checker', 'finance', 'superadmin'] : [])].includes(b.role) ? b.role : 'cs';
     const exists = await one('SELECT 1 FROM staff WHERE username = $1', [username]);
     if (exists) throw bad('Username sudah dipakai');
-    await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [
+    // Finance: which branches it holds — an existing group, or branches picked here (a group of its own, named after
+    // the account). Neither = finance pusat (branches outside any group).
+    let grup: string | null = null;
+    if (role === 'finance') {
+      const cabang = Array.isArray(b.financeCabang) ? b.financeCabang.map(String) : [];
+      if (cabang.length) {
+        grup = (await simpanGrup(null, { nama: `Finance ${b.nama.trim().toUpperCase()}`, cabang }, s.nama)).id;
+      } else if (b.financeGrup) {
+        if (!/^[0-9a-f-]{36}$/.test(String(b.financeGrup)) || !(await one('SELECT 1 FROM finance_grup WHERE id = $1', [b.financeGrup]))) throw bad('Grup tidak dikenal');
+        grup = String(b.financeGrup);
+      }
+    }
+    await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role, finance_grup_id) VALUES ($1,$2,$3,$4,$5,$6)', [
       s.branchId,
       b.nama.trim().toUpperCase(),
       username,
       hashPin(b.pin),
       role,
+      grup,
     ]);
-    await audit(null, s.nama, 'staff.create', { username, role });
+    await audit(null, s.nama, 'staff.create', { username, role, ...(role === 'finance' ? { financeGrup: grup } : {}) });
     return { ok: true };
   });
 
@@ -1767,6 +1780,8 @@ export async function routes(app: FastifyInstance) {
     const s = headStoreOf(req);
     const f = req.query as { tab?: string; q?: string; demo?: string };
     const tab = ['perlu', 'divalidasi', 'ditolak'].includes(f.tab ?? '') ? f.tab! : 'perlu';
+    // Waiting requests always show, demo ones too (labelled DEMO): a demo account at this branch is waiting for them.
+    const demo = tab === 'perlu' || f.demo === '1';
     const where =
       tab === 'perlu'
         ? "t.status = 'menunggu_validasi'"
@@ -1782,12 +1797,12 @@ export async function routes(app: FastifyInstance) {
         WHERE t.branch_id = $1 AND t.jenis <> 'beli' AND ${where} AND ($3 OR NOT t.demo)
           AND ($2::text IS NULL OR t.no ILIKE '%' || $2 || '%' OR t.customer->>'nama' ILIKE '%' || $2 || '%')
         ORDER BY ${tab === 'perlu' ? 't.created_at ASC' : 'COALESCE(t.hs_validated_at, t.completed_at, t.created_at) DESC'} LIMIT 200`,
-      [s.branchId, f.q?.trim() || null, f.demo === '1'],
+      [s.branchId, f.q?.trim() || null, demo],
     );
     const perlu = await one(
       `SELECT count(*)::int AS n, COALESCE(sum(total), 0)::bigint AS total FROM transactions
-        WHERE branch_id = $1 AND jenis <> 'beli' AND status = 'menunggu_validasi' AND ($2 OR NOT demo)`,
-      [s.branchId, f.demo === '1'],
+        WHERE branch_id = $1 AND jenis <> 'beli' AND status = 'menunggu_validasi'`,
+      [s.branchId],
     );
     return { tab, perlu: { n: perlu.n, total: Number(perlu.total) }, rows: rows.map((r) => ({ ...r, total: Number(r.total) })) };
   });

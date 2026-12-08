@@ -307,6 +307,81 @@ interface FinGrupData {
   finance: { id: string; nama: string; username: string; active: boolean; grup: string | null }[];
 }
 
+/** New finance account: which branches it holds — finance pusat, an existing group, or branches picked here. */
+function FinanceCakupan({
+  grup,
+  cabang,
+  onChange,
+}: {
+  grup: string;
+  cabang: string[];
+  onChange: (v: { grup: string; cabang: string[] }) => void;
+}) {
+  const [d, setD] = useState<FinGrupData | null>(null);
+  const [cari, setCari] = useState('');
+  useEffect(() => {
+    api<FinGrupData>('/api/admin/finance-grup').then(setD, () => setD({ grup: [], cabang: [], finance: [] }));
+  }, []);
+  if (!d) return <div className="muted" style={{ fontSize: 13, marginTop: 10 }}>Memuat cabang…</div>;
+  const grupCabang = new Map<string, string>();
+  for (const g of d.grup) for (const c of g.cabang) grupCabang.set(c, g.nama);
+  const k = cari.trim().toLowerCase();
+  const daftar = d.cabang.filter((c) => !k || `${c.kode} ${c.nama} ${c.kota ?? ''}`.toLowerCase().includes(k));
+  const pilih = new Set(cabang);
+  return (
+    <div className="fin-grup-edit" style={{ marginTop: 10 }}>
+      <label className="f" style={{ margin: 0 }}>Cabang yang dipegang akun finance ini</label>
+      <select className="in" style={{ maxWidth: 420 }} value={grup} onChange={(e) => onChange({ grup: e.target.value, cabang: [] })}>
+        <option value="">Finance pusat (semua cabang di luar grup)</option>
+        <option value="pilih">Pilih cabang tertentu…</option>
+        {d.grup.map((g) => (
+          <option key={g.id} value={g.id}>
+            Grup {g.nama} ({g.cabang.length} cabang)
+          </option>
+        ))}
+      </select>
+      {grup === 'pilih' && (
+        <>
+          <div className="row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <input className="in" style={{ maxWidth: 260 }} placeholder="Cari kode, nama, atau kota cabang" value={cari} onChange={(e) => setCari(e.target.value)} />
+            <span className="muted" style={{ fontSize: 14 }}>{pilih.size} cabang dipilih</span>
+          </div>
+          <div className="fin-grup-cabang">
+            {daftar.map((c) => {
+              const lain = grupCabang.get(c.id);
+              return (
+                <label key={c.id} className={pilih.has(c.id) ? 'on' : ''}>
+                  <input
+                    type="checkbox"
+                    checked={pilih.has(c.id)}
+                    onChange={(e) => {
+                      const n = new Set(pilih);
+                      if (e.target.checked) n.add(c.id);
+                      else n.delete(c.id);
+                      onChange({ grup, cabang: [...n] });
+                    }}
+                  />
+                  <span>
+                    {c.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}
+                    <small className="muted">
+                      {' '}
+                      {c.kota ?? c.kode}
+                      {lain && ` · ${pilih.has(c.id) ? 'pindah dari' : 'grup'} ${lain}`}
+                    </small>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="muted" style={{ fontSize: 13 }}>
+            Cabang yang dipilih hanya terlihat oleh akun ini (dibuat grup “Finance &lt;nama&gt;”, bisa diubah di kartu Grup Finance).
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Admin pusat: Finance groups — a free set of branches; a finance account in a group sees and pays only those. */
 function FinanceGrupCard({ toast }: { toast: (m: string) => void }) {
   const [d, setD] = useState<FinGrupData | null>(null);
@@ -818,6 +893,8 @@ export default function Pengaturan() {
   const [counterNama, setCounterNama] = useState('');
   const [counterJumlah, setCounterJumlah] = useState(1);
   const [st, setSt] = useState({ nama: '', username: '', pin: '', role: 'cs' });
+  const [finCakupan, setFinCakupan] = useState<{ grup: string; cabang: string[] }>({ grup: '', cabang: [] });
+  const [finVer, setFinVer] = useState(0); // remounts the Grup Finance card after a finance account is added
   const [showToken, setShowToken] = useState<string | null>(null);
   const [edgeServer, setEdgeServer] = useState(location.origin);
   const [edgeCams, setEdgeCams] = useState<EdgeCams>({ baki: '', timbangan: '', xrf: '', air: '' });
@@ -1028,13 +1105,23 @@ export default function Pengaturan() {
                   {me.staff.role === 'superadmin' && <option value="superadmin">Admin pusat (semua cabang)</option>}
                 </select>
               </div>
+              {st.role === 'finance' && me.staff.role === 'superadmin' && <FinanceCakupan grup={finCakupan.grup} cabang={finCakupan.cabang} onChange={setFinCakupan} />}
               <button
                 className="btn"
                 style={{ marginTop: 10 }}
                 onClick={() =>
                   run(async () => {
-                    await api('/api/admin/staff', { body: st });
+                    if (st.role === 'finance' && finCakupan.grup === 'pilih' && !finCakupan.cabang.length) throw new Error('Pilih minimal satu cabang untuk akun finance ini');
+                    const fin =
+                      st.role === 'finance'
+                        ? finCakupan.grup === 'pilih'
+                          ? { financeCabang: finCakupan.cabang }
+                          : { financeGrup: finCakupan.grup || null }
+                        : {};
+                    await api('/api/admin/staff', { body: { ...st, ...fin } });
                     setSt({ nama: '', username: '', pin: '', role: 'cs' });
+                    setFinCakupan({ grup: '', cabang: [] });
+                    if (st.role === 'finance') setFinVer((v) => v + 1);
                   }, 'Petugas ditambahkan')
                 }
               >
@@ -1404,7 +1491,7 @@ export default function Pengaturan() {
           </div>
         )}
 
-        {me.staff.role === 'superadmin' && <FinanceGrupCard toast={showToast} />}
+        {me.staff.role === 'superadmin' && <FinanceGrupCard key={finVer} toast={showToast} />}
         {me.staff.role === 'superadmin' && <PromoCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <UlasanGoogleCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <ReiCard toast={showToast} />}
