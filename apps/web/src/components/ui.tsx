@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { LOGO_URL } from '../config';
+import { LOGO_MARK_URL } from '../config';
 import type { FrameFeed } from '../api';
 import {
   XRF_POINTS,
@@ -31,7 +31,8 @@ import {
 export function Brand() {
   return (
     <div className="brand">
-      <img src={LOGO_URL} alt="Raja Emas Indonesia" />
+      <img className="brand-mark" src={LOGO_MARK_URL} alt="" />
+      <span className="brand-teks">RAJA EMAS INDONESIA</span>
     </div>
   );
 }

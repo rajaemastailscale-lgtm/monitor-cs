@@ -55,18 +55,21 @@ test('foto tablet per tahap', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE
   await q('UPDATE counters SET active_tx_id = $1 WHERE id = $2', [tx, counter]);
 
   const kirim = (body: object, tok = token) => app.inject({ method: 'POST', url: `/api/display/${tok}/foto`, payload: body });
-  assert.equal((await kirim({ txId: tx, tahap: 'welcome', foto: PNG })).json().ok, true);
+  const pertama = await kirim({ txId: tx, tahap: "welcome", foto: PNG });
+  assert.equal(pertama.json().ok, true, pertama.body);
   assert.equal((await kirim({ txId: tx, tahap: 'welcome', foto: PNG })).json().ok, true, 'tahap yang sama diabaikan');
-  assert.equal((await kirim({ txId: tx, tahap: 'cek', foto: PNG })).json().ok, true);
+  assert.equal((await kirim({ txId: tx, tahap: 'cek', foto: PNG })).json().ok, true, 'foto kedua diabaikan: satu per transaksi');
   assert.equal((await kirim({ txId: randomUUID(), tahap: 'persetujuan', foto: PNG })).json().ok, false, 'bukan transaksi di counter ini');
   assert.equal((await kirim({ txId: tx, tahap: 'Cek; drop', foto: PNG })).statusCode, 400);
   assert.equal((await kirim({ txId: tx, tahap: 'cek', foto: PNG }, randomUUID())).statusCode, 404);
-  assert.equal((await one('SELECT count(*)::int AS n FROM tablet_foto WHERE tx_id = $1', [tx])).n, 2);
+  assert.equal((await one('SELECT count(*)::int AS n FROM tablet_foto WHERE tx_id = $1', [tx])).n, 1);
+  const { loadTx } = await import('./txview.ts');
+  assert.equal((await loadTx(tx))!.fotoTablet, 1, 'konsol CS tahu foto sudah ada');
 
   const lihat = (tok: string, url: string) => app.inject({ url, headers: { authorization: `Bearer ${tok}` } });
   const daftar = await lihat(adminA, `/api/tx/${tx}/foto-tablet`);
   assert.equal(daftar.statusCode, 200);
-  assert.deepEqual(daftar.json().map((f: any) => f.tahap), ['welcome', 'cek']);
+  assert.deepEqual(daftar.json().map((f: any) => f.tahap), ['welcome']);
   assert.equal((await lihat(csA, `/api/tx/${tx}/foto-tablet`)).statusCode, 403, 'CS tidak bisa');
   assert.equal((await lihat(adminB, `/api/tx/${tx}/foto-tablet`)).statusCode, 404, 'admin cabang lain');
   assert.equal((await lihat(pusat, `/api/tx/${tx}/foto-tablet`)).statusCode, 200, 'admin pusat');
@@ -77,5 +80,5 @@ test('foto tablet per tahap', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE
   const path = (await one('SELECT path FROM tablet_foto WHERE tx_id = $1 LIMIT 1', [tx])).path;
   assert.equal((await app.inject({ url: `/files/${path}` })).statusCode, 404, 'tidak terbuka publik');
   const riwayat = (await lihat(adminA, '/api/transactions')).json() as any[];
-  assert.equal(riwayat.find((r) => r.id === tx).foto_tablet, 2);
+  assert.equal(riwayat.find((r) => r.id === tx).foto_tablet, 1);
 });

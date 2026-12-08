@@ -3086,6 +3086,24 @@ export async function routes(app: FastifyInstance) {
     return { counter: c.nama, branch: c.branch_nama, cs: null, csFoto: null };
   });
 
+  // Tablet: "Keluar / ganti akun CS" (ganti shift). Pasangan tablet dilepas; tablet kembali ke layar masuk.
+  // Ditolak selama counter masih melayani transaksi, agar pelanggan tidak tertinggal di tengah proses.
+  app.post('/api/display/:token/logout', async (req) => {
+    const { token } = req.params as { token: string };
+    const t = await one(
+      `SELECT t.staff_id, st.nama AS cs, c.id AS counter_id, c.nama AS counter, c.active_tx_id, b.nama AS branch
+         FROM tablets t JOIN counters c ON c.id = t.counter_id JOIN branches b ON b.id = c.branch_id JOIN staff st ON st.id = t.staff_id
+        WHERE t.token = $1`,
+      [token],
+    );
+    if (!t) throw new HttpError(404, 'Tablet tidak dikenal');
+    if (t.active_tx_id) throw new HttpError(409, 'Counter ini masih melayani transaksi — selesaikan dulu sebelum keluar');
+    await q('DELETE FROM tablets WHERE token = $1', [token]);
+    await audit(null, t.cs, 'tablet.logout', { counterId: t.counter_id, counter: t.counter, branch: t.branch });
+    reconnectEdges(t.staff_id, 'tablet keluar');
+    return { ok: true };
+  });
+
   // Promos for this tablet's branch, today (Jakarta date): ?tempat=selesai (default) after a finished transaction,
   // before the Maps page; ?tempat=tunggu full screen while the Head Store validates.
   app.get('/api/display/:token/promo', async (req) => {
@@ -3109,8 +3127,9 @@ export async function routes(app: FastifyInstance) {
   });
 
   // ---------- Customer tablet ----------
-  // Front-camera photo from the customer tablet, one per step of the transaction now on its counter. Nothing is
-  // shown to the customer; a step already photographed is ignored.
+  // Front-camera photo from the customer tablet: one per transaction now on its counter (QA: one photo, not one per
+  // step). Nothing is shown to the customer; once a transaction has its photo, further ones are ignored. The tablet
+  // keeps trying until this answers ok; the CS console warns while a transaction still has none (fotoTablet).
   app.post('/api/display/:token/foto', { bodyLimit: 4 * 1024 * 1024 }, async (req) => {
     const { token } = req.params as { token: string };
     const c = await counterForDisplay(token);
@@ -3118,7 +3137,7 @@ export async function routes(app: FastifyInstance) {
     const b = (req.body ?? {}) as { txId?: string; tahap?: string; foto?: string };
     if (!c.active_tx_id || b.txId !== c.active_tx_id) return { ok: false };
     if (!b.tahap || !/^[a-z_:]{2,60}$/.test(b.tahap) || !b.foto) throw bad('Foto tidak lengkap');
-    const ada = await one('SELECT 1 FROM tablet_foto WHERE tx_id = $1 AND tahap = $2', [c.active_tx_id, b.tahap]);
+    const ada = await one('SELECT 1 FROM tablet_foto WHERE tx_id = $1', [c.active_tx_id]);
     if (ada) return { ok: true };
     const img = decodeUpload(b.foto, false);
     const k = await kompres('tablet', img.buf, img.ext);
@@ -3127,6 +3146,8 @@ export async function routes(app: FastifyInstance) {
       `INSERT INTO tablet_foto (tx_id, branch_id, counter_id, tahap, path, bytes) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (tx_id, tahap) DO NOTHING`,
       [c.active_tx_id, c.branch_id, c.id, b.tahap, path, k.buf.length],
     );
+    // the CS console's "no photo yet" warning goes away; the photo is stored even if this update fails
+    await publishTx(c.id).catch((e) => req.log.warn(e, 'publishTx setelah foto tablet'));
     return { ok: true };
   });
 

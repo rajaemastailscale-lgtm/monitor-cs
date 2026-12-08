@@ -53,7 +53,7 @@ export default function TabletMasuk() {
   const [branch, setBranch] = useState<{ id: string; nama: string } | null>(null);
   const [counters, setCounters] = useState<CounterOpt[]>([]);
   const [current, setCurrent] = useState<{ counter: string; branch: string; cs: string | null } | null>(null);
-  const [err, setErr] = useState(params.get('alasan') === 'tidak-dikenal' ? 'Tablet ini sudah tidak terpasang (dipindah, akun nonaktif, atau counter dihapus). Masuk untuk memasang ulang.' : '');
+  const [err, setErr] = useState(params.get('alasan') === 'tidak-dikenal' ? 'Tablet ini sudah tidak terpasang (dipindah, akun nonaktif, atau counter dihapus). Masuk untuk memasang ulang.' : params.get('alasan') === 'keluar' ? 'Akun CS sudah keluar dari tablet ini. Masuk dengan akun petugas berikutnya atau pindai QR "Pasang tablet".' : '');
   const [busy, setBusy] = useState(false);
   const saved = localStorage.getItem(TABLET_KEY);
 

@@ -215,7 +215,10 @@ export default function Console() {
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
-          <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} airRoi={counter?.airRoi ?? null} demo={!!me.staff.demo} />
+          <>
+            <FotoPelangganBelum tx={tx} />
+            <ActiveTx tx={tx} live={live} counterId={counterId!} run={run} scaleOcr={me.scaleOcr} scaleRoi={counter?.scaleRoi ?? null} airRoi={counter?.airRoi ?? null} demo={!!me.staff.demo} />
+          </>
         ) : (
           <DoneTx tx={tx} counterId={counterId!} run={run} waGateway={me.waGateway} role={me.staff.role} />
         )}
@@ -1088,6 +1091,39 @@ async function openKtp(txId: string) {
   const res = await fetch(`/api/tx/${txId}/ktp`, { headers: { authorization: `Bearer ${getToken()}` } });
   if (!res.ok) return alert('Foto identitas tidak bisa dibuka');
   window.open(URL.createObjectURL(await res.blob()), '_blank');
+}
+
+/** Seconds after the transaction opened before a missing customer photo is reported. */
+const FOTO_TABLET_TENGGANG = 45;
+
+/**
+ * Every transaction needs one front-camera photo of the customer from the tablet. The tablet keeps trying by itself;
+ * when it still has none after a while, CS is told so the tablet gets fixed while the customer is still there.
+ */
+function FotoPelangganBelum({ tx }: { tx: Transaction }) {
+  const lewat = () => Date.now() - new Date(tx.createdAt).getTime() > FOTO_TABLET_TENGGANG * 1000;
+  const [telat, setTelat] = useState(lewat);
+  useEffect(() => {
+    if (telat) return;
+    const t = setTimeout(() => setTelat(true), Math.max(0, new Date(tx.createdAt).getTime() + FOTO_TABLET_TENGGANG * 1000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [tx.id, telat]);
+  useEffect(() => setTelat(lewat()), [tx.id]);
+  if (!telat || (tx.fotoTablet ?? 0) > 0) return null;
+  return (
+    <div className="foto-belum" role="alert">
+      <span className="ms" aria-hidden>
+        no_photography
+      </span>
+      <div>
+        <b>Foto pelanggan dari tablet belum terambil</b>
+        <div>
+          Pastikan tablet pelanggan menyala dan menampilkan transaksi ini, dan izin kamera untuk aplikasi atau browser tablet sudah diberikan. Tablet
+          terus mencoba sendiri; peringatan ini hilang begitu foto masuk.
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function ActiveTx({

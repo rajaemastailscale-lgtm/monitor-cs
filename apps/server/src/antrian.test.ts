@@ -118,6 +118,7 @@ test('mesin antrian: webhook, urutan, coba lagi, dan API tarik', { skip: TEST_DA
     const r = await app.inject({ method: 'POST', url: '/api/login', payload: { username, pin: PIN } });
     const p = await app.inject({ method: 'POST', url: '/api/tablet/pair', headers: { authorization: `Bearer ${r.json().token}` }, payload: { counterId: counter.id } });
     assert.equal(p.statusCode, 200, p.body);
+    return p.json().displayToken as string;
   };
   await jaga(`cs-${suffix}`);
   assert.deepEqual(await petugas(), { id: staff.id, crm_cs_id: null, name: 'CS UJI' });
@@ -128,10 +129,18 @@ test('mesin antrian: webhook, urutan, coba lagi, dan API tarik', { skip: TEST_DA
   await q('UPDATE staff SET active = true WHERE id = $1', [cs2.id]);
   await jaga(`demo-${suffix}`);
   assert.equal(await petugas(), null, `akun demo ${demo.id}`);
-  await jaga(`cs2-${suffix}`);
+  const tabletCs2 = await jaga(`cs2-${suffix}`);
   await mulai('aktif');
   assert.equal((await petugas()).name, 'CS UJI', 'yang sedang melayani lebih dulu');
+  // ganti shift dari tablet: ditolak selama counter masih melayani
+  const keluar = () => app.inject({ method: 'POST', url: `/api/display/${tabletCs2}/logout` });
+  assert.equal((await keluar()).statusCode, 409);
   await q('UPDATE counters SET active_tx_id = NULL WHERE id = $1', [counter.id]);
+  assert.equal((await keluar()).statusCode, 200);
+  assert.equal(await petugas(), null, 'tablet sudah keluar');
+  assert.equal((await app.inject({ method: 'GET', url: `/api/display/${tabletCs2}/info` })).statusCode, 404);
+  assert.equal((await keluar()).statusCode, 404);
+  await jaga(`cs2-${suffix}`);
 
   // ---- demo account: the real queue does not move ----
   await mulai('batal', true);

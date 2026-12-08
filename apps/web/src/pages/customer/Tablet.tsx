@@ -32,7 +32,7 @@ import {
   phaseStarted, teksSni } from '@rajaemas/shared';
 import TidakJadi from '../../components/TidakJadi';
 import { api, useCounterLive } from '../../api';
-import { LOGO_URL } from '../../config';
+import { LOGO_MARK_URL } from '../../config';
 import { TABLET_KEY } from './Home';
 import { FotoCs } from '../../components/FotoProfil';
 import { SignaturePad } from '../../components/SignaturePad';
@@ -73,6 +73,21 @@ export default function Tablet() {
     hold.current = window.setTimeout(() => nav('/tablet'), 3000);
   };
   const holdEnd = () => clearTimeout(hold.current);
+  // Ganti shift: CS keluar dari tablet ini, lalu akun lain masuk / memindai QR.
+  const [keluar, setKeluar] = useState<'tanya' | 'proses' | null>(null);
+  const [keluarErr, setKeluarErr] = useState('');
+  const logout = async () => {
+    setKeluar('proses');
+    setKeluarErr('');
+    const r = await fetch(`/api/display/${encodeURIComponent(token)}/logout`, { method: 'POST' }).catch(() => null);
+    if (r && (r.ok || r.status === 404)) {
+      localStorage.removeItem(TABLET_KEY);
+      nav('/tablet?alasan=keluar', { replace: true });
+      return;
+    }
+    setKeluar('tanya');
+    setKeluarErr(r ? ((await r.json().catch(() => null))?.error ?? 'Gagal keluar') : 'Tidak terhubung ke server');
+  };
   const live = useCounterLive(`/ws/display?token=${encodeURIComponent(token)}`);
   const tx = live.tx;
   useFotoTahap(token, tx);
@@ -85,41 +100,80 @@ export default function Tablet() {
 
   if (!tx)
     return (
-      <div className="display">
-        <div className="idle">
-          <div style={{ padding: 24 }}>
-            <img
-              className="logo"
-              src={LOGO_URL}
-              alt="Raja Emas Indonesia"
-              draggable={false}
-              onPointerDown={holdStart}
-              onPointerUp={holdEnd}
-              onPointerLeave={holdEnd}
-              onPointerCancel={holdEnd}
-              onContextMenu={(e) => e.preventDefault()}
-              style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
-            />
-            <h1 style={{ fontSize: 36 }}>Selamat datang di Raja Emas</h1>
-            <p style={{ color: 'var(--gold-2)' }}>
-              {live.ready ? 'Petugas akan memulai pemeriksaan emas Anda.' : 'Menghubungkan…'}
-            </p>
-            {where?.cs && (
-              <div className="idle-cs">
-                <FotoCs foto={where.csFoto} nama={where.cs} size={96} />
-                <span>
-                  Anda dilayani oleh <b>{where.cs}</b>
-                </span>
-              </div>
+      <div className="display standby">
+        <header className="sb-header">
+          <img
+            className="sb-logo"
+            src={LOGO_MARK_URL}
+            alt="Raja Emas Indonesia"
+            draggable={false}
+            onPointerDown={holdStart}
+            onPointerUp={holdEnd}
+            onPointerLeave={holdEnd}
+            onPointerCancel={holdEnd}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
+          />
+          <span className="sb-brand">RAJA EMAS INDONESIA</span>
+        </header>
+        <main className="sb-main">
+          <section className="sb-teks">
+            <h1>Selamat datang di Raja Emas Indonesia</h1>
+            <p>{live.ready ? 'Petugas kami akan segera melayani Anda' : 'Menghubungkan…'}</p>
+            {where && (
+              <span className="sb-lokasi">
+                <span className="ms" aria-hidden>location_on</span>
+                {where.branch}
+              </span>
             )}
-          </div>
-          {where && (
-            <div className="tablet-where">
-              {where.branch} · {where.counter}
-              {where.cs ? ` · ${where.cs}` : ''}
+            <div className="sb-layanan">
+              <small>LAYANAN KAMI</small>
+              <div>
+                <span><span className="ms" aria-hidden>paid</span>Jual emas</span>
+                <span><span className="ms" aria-hidden>search_check</span>Cek emas</span>
+                <span><span className="ms" aria-hidden>shopping_bag</span>Beli emas</span>
+              </div>
             </div>
+          </section>
+          <section className="sb-kartu">
+            <FotoCs foto={where?.csFoto} nama={where?.cs ?? '—'} size={112} />
+            {where?.cs ? (
+              <>
+                <small>Anda dilayani oleh</small>
+                <b>{where.cs}</b>
+              </>
+            ) : (
+              <small>Petugas sedang bersiap</small>
+            )}
+            {where && <span className="sb-loket">{where.counter}</span>}
+          </section>
+        </main>
+          {where && (
+            <button type="button" className="tablet-keluar" onClick={() => setKeluar('tanya')}>
+              <span className="ms" aria-hidden>logout</span> Keluar / ganti akun
+            </button>
           )}
-        </div>
+        {keluar && (
+          <div className="tablet-keluar-dialog" role="dialog" aria-modal="true" onClick={() => keluar === 'tanya' && setKeluar(null)}>
+            <div className="card" onClick={(e) => e.stopPropagation()}>
+              <span className="ms tkd-ikon" aria-hidden>logout</span>
+              <h2>Keluar dari tablet ini?</h2>
+              <p>
+                Tablet dilepas dari {where?.cs ? <>akun <b>{where.cs}</b></> : 'counter'} ({where?.counter}). Setelah itu petugas berikutnya masuk dengan akunnya
+                atau memindai QR "Pasang tablet" dari aplikasi CS.
+              </p>
+              {keluarErr && <p className="tkd-err">{keluarErr}</p>}
+              <div className="tkd-aksi">
+                <button type="button" className="btn ghost" disabled={keluar === 'proses'} onClick={() => setKeluar(null)}>
+                  Batal
+                </button>
+                <button type="button" className="btn" disabled={keluar === 'proses'} onClick={logout}>
+                  {keluar === 'proses' ? 'Keluar…' : 'Ya, keluar'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
 
@@ -129,18 +183,13 @@ export default function Tablet() {
         compact
         step={tx.step}
         jenis={tx.jenis}
-        where={
-          <>
-            <span>{tx.branch.nama}</span>
-            <small>{tx.counter.nama}</small>
-          </>
-        }
         right={
           <span className="tablet-cs">
-            <FotoCs foto={tx.staff.foto} nama={tx.staff.nama} size={40} />
-            <span>
-              <span style={{ opacity: 0.7, fontSize: 11, display: 'block' }}>Dilayani</span>
-              <b>{tx.staff.nama}</b>
+            <span className="tc-lokasi">{tx.branch.nama}</span>
+            <i className="tc-garis" aria-hidden />
+            <span className="tc-loket">{tx.counter.nama}</span>
+            <span className="tc-oleh">
+              Dilayani oleh <b>{tx.staff.nama}</b>
             </span>
           </span>
         }

@@ -363,6 +363,8 @@ export interface Transaction {
   notaUrl: string | null;
   /** Cek Emas: public result page (weight & kadar of every item, no price), once the check is finished. */
   hasilUrl: string | null;
+  /** Front-camera photos the customer tablet took of this transaction (documentation; one is expected). */
+  fotoTablet?: number;
   hasKtp: boolean;                      // KTP photo itself is staff-only (GET /api/tx/:id/ktp)
   rating: number | null;
   ratingComment: string | null;

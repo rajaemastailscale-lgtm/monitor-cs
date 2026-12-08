@@ -35,7 +35,8 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
   // Remote database (Layerbase): run the independent queries in parallel.
   const [txRows, itemRows, xrfRows, logs, docRows, beliRows] = await Promise.all([
     q(
-      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, b.maps_url AS b_maps_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto
+      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, b.maps_url AS b_maps_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto,
+              (SELECT count(*)::int FROM tablet_foto f WHERE f.tx_id = t.id) AS n_foto_tablet
          FROM transactions t
          JOIN branches b ON b.id = t.branch_id
          JOIN counters c ON c.id = t.counter_id
@@ -133,6 +134,7 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     signatureUrl: fileUrl(t.signature_path),
     notaUrl: notaUrlOf(t.id, t.status),
     hasilUrl: hasilUrlOf(t.id, t.status),
+    fotoTablet: t.n_foto_tablet ?? 0,
     hasKtp: !!t.ktp_path,
     idv: t.idv,
     rating: t.rating,
