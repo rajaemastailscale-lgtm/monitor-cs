@@ -929,6 +929,15 @@ function HeadStoreWait({ tx, post }: { tx: Transaction; post: (p: string, b: unk
                 </div>
               )}
             </div>
+            <div className="promo-poin">
+              <span className="ms" aria-hidden>
+                redeem
+              </span>
+              <div>
+                <b>Install Aplikasi Raja Emas Indonesia di Play Store dan App Store</b>
+                <div>Dapatkan point dan reward menarik!</div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
