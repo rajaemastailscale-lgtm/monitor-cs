@@ -58,9 +58,12 @@ export function FotoProfil({ foto, nama, onChange, onError }: { foto: string | n
 
 /** Round photo of the officer for the customer screens (initial when there is no photo). */
 export function FotoCs({ foto, nama, size = 40 }: { foto: string | null | undefined; nama: string; size?: number }) {
+  // Foto yang gagal dimuat (file hilang di storage) jatuh ke inisial nama, bukan lingkaran kosong.
+  const [gagal, setGagal] = useState<string | null>(null);
+  const tampil = foto && gagal !== foto;
   return (
     <span className="foto-cs" style={{ width: size, height: size, fontSize: size * 0.42 }}>
-      {foto ? <img src={foto} alt={`Foto ${nama}`} /> : nama.trim().charAt(0).toUpperCase()}
+      {tampil ? <img src={foto} alt={`Foto ${nama}`} onError={() => setGagal(foto)} /> : nama.trim().charAt(0).toUpperCase()}
     </span>
   );
 }
