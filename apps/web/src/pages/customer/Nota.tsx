@@ -387,9 +387,13 @@ function NotaBeli({ tx }: { tx: Transaction }) {
           </div>
           <div style={{ textAlign: 'center' }}>
             <div>Diterbitkan oleh,</div>
-            <div style={{ height: 70 }} />
+            {tx.ttdCs ? (
+              <img src={tx.ttdCs.url} style={{ height: 70, maxWidth: 170, objectFit: 'contain' }} alt="Tanda tangan CS" />
+            ) : (
+              <div style={{ height: 70 }} />
+            )}
             <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 150 }}>
-              <b>{tx.staff.nama}</b>
+              <b>{tx.ttdCs?.nama ?? tx.staff.nama}</b>
             </div>
           </div>
         </div>

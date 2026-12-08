@@ -458,14 +458,18 @@ export async function routes(app: FastifyInstance) {
   app.post('/api/tx/:id/ttd-cs', async (req) => {
     const s = staffOf(req);
     const t = await txForStaff(s, (req.params as { id: string }).id);
-    if (t.jenis === 'beli' || t.jenis === 'cek') throw bad('Tanda tangan CS hanya untuk nota pembelian emas');
-    if (t.status !== 'menunggu_validasi') throw bad('Nota ditandatangani CS setelah pelanggan menandatangani dan sebelum validasi Head Store');
+    if (t.jenis === 'cek') throw bad('Cek emas tidak memakai tanda tangan CS');
+    // Jual: after the customer signed, before the Head Store ("Dibayar oleh"). Beli: once the payment is recorded,
+    // when the gold is handed over ("Diterbitkan oleh"), also after the buyer signed the handover.
+    const boleh = t.jenis === 'beli' ? ['dibayar', 'lunas'] : ['menunggu_validasi'];
+    if (!boleh.includes(t.status))
+      throw bad(t.jenis === 'beli' ? 'Nota ditandatangani CS setelah pembayaran dicatat' : 'Nota ditandatangani CS setelah pelanggan menandatangani dan sebelum validasi Head Store');
     if (t.cs_ttd_path) throw bad('Nota sudah ditandatangani CS');
     const img = decodeUpload(String((req.body as any)?.ttd ?? ''), false);
     const path = await saveFile('ttd', img.buf, 'png');
     const r = await q(
-      `UPDATE transactions SET cs_ttd_path = $2, cs_ttd_at = now(), cs_ttd_nama = $3 WHERE id = $1 AND status = 'menunggu_validasi' AND cs_ttd_path IS NULL RETURNING id`,
-      [t.id, path, s.nama],
+      `UPDATE transactions SET cs_ttd_path = $2, cs_ttd_at = now(), cs_ttd_nama = $3 WHERE id = $1 AND status = ANY($4::text[]) AND cs_ttd_path IS NULL RETURNING id`,
+      [t.id, path, s.nama, boleh],
     );
     if (!r.length) throw bad('Nota sudah ditandatangani atau tahapnya berubah');
     await audit(t.id, s.nama, 'cs.ttd', { path });

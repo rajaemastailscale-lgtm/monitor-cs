@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BRAND_LAIN, LM_RAJA_EMAS, METODE_BAYAR_LABEL, STATUS_LABEL, gramasi, kurangSerial, rupiah, terbilang, totalTx, type BeliItem, type MetodeBayar, type ProdukLm, type Transaction } from '@rajaemas/shared';
 import { api } from '../../api';
 import TidakJadi from '../../components/TidakJadi';
+import { TtdCs } from '../../components/TtdCs';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
 
@@ -367,6 +368,7 @@ export function BeliDone({ tx, run, close }: { tx: Transaction; run: Run; close:
             </>
           )}
 
+          {(tx.status === 'dibayar' || tx.status === 'lunas') && <TtdCs tx={tx} run={run} />}
           {tx.status === 'dibayar' && (
             <p style={{ marginTop: 0 }}>
               ✓ Pembayaran {tx.pembayaran ? METODE_BAYAR_LABEL[tx.pembayaran.metode].toLowerCase() : ''} tercatat

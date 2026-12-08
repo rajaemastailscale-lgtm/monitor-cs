@@ -236,6 +236,15 @@ test('Beli brand lain + alasan tidak jadi sampai ke API CRM', { skip: TEST_DATAB
   const tn = await one('SELECT status, cs_ttd_nama, cs_ttd_path IS NOT NULL AS cs, hs_ttd_path IS NOT NULL AS hs FROM transactions WHERE id = $1', [nt]);
   assert.deepEqual({ ...tn }, { status: 'menunggu_pembayaran', cs_ttd_nama: `CS-${suffix}`.toUpperCase(), cs: true, hs: true });
   assert.equal((await call(cs, 'POST', `/api/tx/${nt}/ttd-cs`, { ttd: TTD })).status, 400, 'setelah validasi tidak bisa lagi');
+  // beli: CS signs the nota once the payment is recorded ("Diterbitkan oleh")
+  const nb = await mulai('beli', 'pembayaran', 'menunggu_pembayaran');
+  assert.match((await call(cs, 'POST', `/api/tx/${nb}/ttd-cs`, { ttd: TTD })).body.error, /setelah pembayaran dicatat/);
+  await q(`UPDATE transactions SET status = 'dibayar' WHERE id = $1`, [nb]);
+  assert.equal((await call(cs, 'POST', `/api/tx/${nb}/ttd-cs`, { ttd: TTD })).status, 200);
+  assert.equal((await call(cs, 'POST', `/api/tx/${nb}/ttd-cs`, { ttd: TTD })).status, 400, 'sekali saja');
+  assert.equal((await one('SELECT cs_ttd_path IS NOT NULL AS ada FROM transactions WHERE id = $1', [nb])).ada, true);
+  const nc = await mulai('cek', 'cek', 'lunas');
+  assert.equal((await call(cs, 'POST', `/api/tx/${nc}/ttd-cs`, { ttd: TTD })).status, 400, 'cek emas tanpa ttd CS');
 
   // ---- invalidasi: hanya transaksi yang sudah dibayar, dengan alasan ----
   assert.match((await call(hs, 'POST', `/api/headstore/tx/${nt}/invalidasi`, { alasan: 'salah input berat emas' })).body.error, /belum selesai/);

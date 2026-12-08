@@ -25,10 +25,37 @@ export interface KtpData {
 
 const EMPTY: KtpData = { nik: null, nama: null, tglLahir: null, alamat: null, agama: null, kota: null, source: null };
 
-const cleanNik = (v: unknown) => {
-  const d = String(v ?? '').replace(/\D/g, '');
-  return d.length === 16 ? d : null;
-};
+/** Letters an OCR often reads instead of the digit on a KTP (O for 0, B for 8, …). */
+const MIRIP: Record<string, string> = { O: '0', D: '0', Q: '0', U: '0', I: '1', L: '1', '|': '1', '!': '1', Z: '2', S: '5', G: '6', T: '7', B: '8' };
+/**
+ * NIK from what an OCR or AI returned: "3171 0723 0369 0008", "NIK : 317107230369OOO8", "3171-07…" → 16 digits.
+ * Lookalike letters become digits; null when there are not exactly 16 digits.
+ */
+export function cleanNik(v: unknown): string | null {
+  const s = String(v ?? '')
+    .toUpperCase()
+    .replace(/^\s*N\s*I\s*K\s*[:.]?/, '');
+  const d = s.replace(/[A-Z|!]/g, (c) => MIRIP[c] ?? c).replace(/\D/g, '');
+  if (d.length === 16) return d;
+  // a longer read (text around it): the first 16-digit run that looks like a NIK
+  const runs = s.replace(/[\s.\-]/g, '').match(/\d{16}/g) ?? [];
+  return runs.find((r) => nikWajar(r)) ?? null;
+}
+/** NIK layout: province code 11–94, then kab/kec, then date of birth DDMMYY (DD + 40 for women). */
+export function nikWajar(nik: string): boolean {
+  if (!/^\d{16}$/.test(nik)) return false;
+  const prov = +nik.slice(0, 2);
+  const hari = +nik.slice(6, 8);
+  const bulan = +nik.slice(8, 10);
+  return prov >= 11 && prov <= 94 && ((hari >= 1 && hari <= 31) || (hari >= 41 && hari <= 71)) && bulan >= 1 && bulan <= 12;
+}
+/** The date of birth in the NIK agrees with the one read from the card ("DD-MM-YYYY"). Unknown date = agrees. */
+export function nikCocokTgl(nik: string, tglLahir: string | null): boolean {
+  if (!tglLahir) return true;
+  const [dd, mm, yyyy] = tglLahir.split('-');
+  const hari = +nik.slice(6, 8);
+  return (hari === +dd || hari === +dd + 40) && nik.slice(8, 10) === mm && nik.slice(10, 12) === yyyy?.slice(2);
+}
 const cleanName = (v: unknown) => (v ? String(v).trim().toUpperCase() || null : null);
 const val = (v: unknown) => {
   const t = String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -163,6 +190,77 @@ async function readWithAi(image: Buffer, mime: string): Promise<KtpData | null> 
   }
 }
 
+const PROMPT_NIK = `Foto ini KTP Indonesia. Baca HANYA NIK: 16 digit angka di baris paling atas yang diawali tulisan "NIK".
+Baca angka satu per satu dengan teliti (bedakan 0/8, 1/7, 3/8, 5/6). Hitung: harus tepat 16 digit.
+Balas HANYA JSON: {"nik":"3201010101010001"}. Jika tidak terbaca, {"nik":null}.`;
+
+/**
+ * Second try for the NIK only: the photo enlarged, sharpened and in grey (small digits on a light-blue, patterned card),
+ * and the AI asked for nothing else.
+ */
+async function readNikWithAi(image: Buffer): Promise<string | null> {
+  if (!ai) return null;
+  try {
+    const sharp = (await import('sharp')).default;
+    const meta = await sharp(image).metadata();
+    const lebar = Math.min(2400, Math.max(meta.width ?? 0, 1600));
+    const jelas = await sharp(image).autoOrient().resize({ width: lebar, withoutEnlargement: false }).grayscale().normalize().sharpen().jpeg({ quality: 92 }).toBuffer();
+    const res = await ai.beta.messages.create({
+      model: env.aiModelKtp,
+      max_tokens: 2000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium' },
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jelas.toString('base64') } },
+            { type: 'text', text: PROMPT_NIK },
+          ],
+        },
+      ],
+    });
+    if (res.stop_reason === 'refusal') return null;
+    const text = res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    return cleanNik((JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as { nik?: unknown }).nik);
+  } catch (err) {
+    console.warn('[ktp] gagal membaca ulang NIK dengan AI', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/**
+ * Combines the OCR and AI reads: each field from whichever read it, the NIK preferring one that has a NIK's layout
+ * and agrees with the date of birth on the card.
+ */
+export function gabungKtp(reads: (KtpData | null)[], nikLain: (string | null)[] = []): KtpData {
+  const ada = reads.filter((r): r is KtpData => !!r);
+  const ambil = <K extends keyof KtpData>(k: K) => ada.map((r) => r[k]).find((v) => v != null) ?? null;
+  const tglLahir = ambil('tglLahir') as string | null;
+  const kandidat = [...ada.map((r) => ({ nik: r.nik, source: r.source })), ...nikLain.map((nik) => ({ nik, source: 'ai' as const }))].filter(
+    (c): c is { nik: string; source: KtpData['source'] } => !!c.nik,
+  );
+  const pilih =
+    kandidat.find((c) => nikWajar(c.nik) && nikCocokTgl(c.nik, tglLahir)) ?? kandidat.find((c) => nikWajar(c.nik)) ?? kandidat[0] ?? null;
+  const note =
+    pilih && tglLahir && !nikCocokTgl(pilih.nik, tglLahir)
+      ? 'NIK tidak cocok dengan tanggal lahir di KTP — cek ulang angkanya'
+      : pilih && !nikWajar(pilih.nik)
+        ? 'NIK terbaca tetapi formatnya tidak wajar — cek ulang angkanya'
+        : undefined;
+  return {
+    nik: pilih?.nik ?? null,
+    nama: ambil('nama') as string | null,
+    tglLahir,
+    alamat: ambil('alamat') as string | null,
+    agama: ambil('agama') as string | null,
+    kota: ambil('kota') as string | null,
+    source: pilih?.source ?? (ada[0]?.source ?? null),
+    ...(note ? { note } : {}),
+  };
+}
+
 // ---------- SIM & passport (identity without Dukcapil) ----------
 
 export interface IdDocData {
@@ -289,14 +387,29 @@ export async function readIdDoc(jenis: 'sim' | 'paspor', image: Buffer, mime: st
   return { nomor: null, nama: null, tglLahir: null, kewarganegaraan: null, berlakuHingga: null, alamat: null, source: null, note };
 }
 
+/**
+ * KTP photo → NIK, name, date of birth, address. api.co.id OCR first; when it has no NIK that fits the card,
+ * the AI reads the card too, and when still no NIK, the AI reads the NIK alone from an enlarged, sharpened copy.
+ * Fields are combined from every read. A suggestion: CS checks the values against the card.
+ */
 export async function readKtp(image: Buffer, mime: string): Promise<KtpData> {
   let note: string | undefined;
+  let ocr: KtpData | null = null;
   if (env.idvApiKey) {
     const r = await ocrApiCoId(image, mime);
-    if (!('error' in r) && r.nik) return r;
-    note = 'error' in r ? `OCR KTP: ${r.error}` : 'OCR KTP tidak menemukan NIK';
+    if ('error' in r) note = `OCR KTP: ${r.error}`;
+    else {
+      ocr = r;
+      if (r.nik && nikWajar(r.nik) && nikCocokTgl(r.nik, r.tglLahir)) return r;
+      if (!r.nik) note = 'OCR KTP tidak menemukan NIK';
+    }
   }
   const viaAi = await readWithAi(image, mime);
-  if (viaAi && (viaAi.nik || viaAi.nama)) return { ...viaAi, note };
-  return { ...EMPTY, note };
+  let hasil = gabungKtp([ocr, viaAi]);
+  if (!hasil.nik || !nikWajar(hasil.nik) || !nikCocokTgl(hasil.nik, hasil.tglLahir)) {
+    const ulang = await readNikWithAi(image);
+    if (ulang) hasil = gabungKtp([ocr, viaAi], [ulang]);
+  }
+  if (!hasil.nik && !hasil.nama) return { ...EMPTY, note };
+  return { ...hasil, note: hasil.note ?? (hasil.nik ? undefined : note ?? 'NIK tidak terbaca — ketik dari kartu') };
 }

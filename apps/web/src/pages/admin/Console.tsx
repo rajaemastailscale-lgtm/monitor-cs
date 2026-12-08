@@ -45,10 +45,10 @@ import {
 import { api, fmtTime, getToken, setToken, useCounterLive, type AntrianCall, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, CheckSlider, RunClock, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
-import { DeviceVideo, captureJpeg, useVideoDevices } from '../../components/deviceCam';
+import { DeviceVideo, captureJpegTunggu, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
+import { TtdCs } from '../../components/TtdCs';
 import { FotoProfil } from '../../components/FotoProfil';
-import { SignaturePad } from '../../components/SignaturePad';
 import TidakJadi from '../../components/TidakJadi';
 import { AcuanPicker, AirScalePanel } from './AirScale';
 
@@ -607,7 +607,8 @@ function NewTx({
   }, [counterId]);
 
   useEffect(() => {
-    if (source === 'device' && !deviceId && devices[0]) setDeviceId(devices[0].deviceId);
+    // none chosen yet, or the remembered camera is not on this device (any more): the first one
+    if (source === 'device' && devices[0] && !devices.some((d) => d.deviceId === deviceId)) setDeviceId(devices[0].deviceId);
   }, [devices, source]);
 
   async function readKtp(body: { fromCamera?: boolean; image?: string; mentah?: boolean }) {
@@ -774,10 +775,12 @@ function NewTx({
                     className="btn sm"
                     style={{ marginTop: 10 }}
                     disabled={busy || devices.length === 0}
-                    onClick={() => {
+                    onClick={async () => {
                       // full camera resolution: the server keeps this original (foto mentah) next to the compressed copy
-                      const img = captureJpeg(videoRef.current, Infinity, 0.85);
+                      setNote('Mengambil gambar…');
+                      const img = await captureJpegTunggu(() => videoRef.current, Infinity, 0.85);
                       if (img) readKtp({ image: img, mentah: true });
+                      else setNote('Kamera belum menampilkan gambar. Tunggu sampai gambar kamera muncul di atas, pilih kamera lain, atau unggah file.');
                     }}
                   >
                     📷 {ktp ? 'Foto ulang' : `Ambil foto ${docLabel}`}
@@ -1286,7 +1289,7 @@ function GoldPhoto({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (source === 'device' && !deviceId && devices[0]) setDeviceId(devices[0].deviceId);
+    if (source === 'device' && devices[0] && !devices.some((d) => d.deviceId === deviceId)) setDeviceId(devices[0].deviceId);
   }, [devices, source]);
   const choose = (k: KtpSource) => {
     setSource(k);
@@ -1348,9 +1351,10 @@ function GoldPhoto({
           <button
             className="btn sm"
             disabled={devices.length === 0}
-            onClick={() => {
-              const img = captureJpeg(videoRef.current, Infinity, 0.85);
+            onClick={async () => {
+              const img = await captureJpegTunggu(() => videoRef.current, Infinity, 0.85);
               if (img) save(img, true);
+              else alert('Kamera belum menampilkan gambar. Tunggu sampai gambar kamera muncul, pilih kamera lain, atau unggah file.');
             }}
           >
             📷 Ambil foto
@@ -1750,33 +1754,6 @@ function DeviceXrfPanel({ readings, itemNo, onAttach }: { readings: UnassignedXr
 }
 
 /** mm:ss since `since` (ISO), ticking every second. */
-/** CS signs the nota ("Dibayar oleh") after the customer and before the Head Store, who cannot validate until then. */
-function TtdCs({ tx, run }: { tx: Transaction; run: (fn: () => Promise<unknown>, ok?: string) => void }) {
-  const [ttd, setTtd] = useState<string | null>(null);
-  if (tx.ttdCs)
-    return (
-      <div className="ttd-cs-done">
-        <img src={tx.ttdCs.url} alt="Tanda tangan CS" />
-        <span>
-          ✓ Nota ditandatangani CS <b>{tx.ttdCs.nama}</b> · {fmtTime(tx.ttdCs.at)}. Menunggu tanda tangan Head Store.
-        </span>
-      </div>
-    );
-  return (
-    <div className="ttd-cs">
-      <div className="ttd-urutan">
-        <span className="ok">✓ Pelanggan</span>
-        <span className="now">CS — Anda</span>
-        <span className="wait">Head Store</span>
-      </div>
-      <label className="f">Tanda tangan CS di nota (Dibayar oleh)</label>
-      <SignaturePad onChange={setTtd} />
-      <button className="btn gold" disabled={!ttd} style={{ marginTop: 8 }} onClick={() => run(() => api(`/api/tx/${tx.id}/ttd-cs`, { body: { ttd } }), 'Nota ditandatangani — diteruskan ke Head Store')}>
-        Tanda tangani nota
-      </button>
-    </div>
-  );
-}
 
 function XrfUpload({
   item,
