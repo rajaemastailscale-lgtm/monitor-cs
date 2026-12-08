@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Brand } from '../../components/ui';
+import { LogoLengkap } from '../../components/ui';
 import { QrScanner } from '../../components/QrScanner';
 import { TABLET_KEY } from './Home';
 
@@ -160,7 +160,7 @@ export default function TabletMasuk() {
     <div className="idle tablet-masuk login-putih">
       <div className="card tm-card">
         <header className="tm-head">
-          <Brand />
+          <LogoLengkap />
         </header>
         <div className="body">
           {step === 'scan' && (

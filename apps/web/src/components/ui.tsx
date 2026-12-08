@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
-import { LOGO_MARK_URL } from '../config';
+import { LOGO_MARK_URL, LOGO_URL } from '../config';
 import type { FrameFeed } from '../api';
 import {
   XRF_POINTS,
@@ -27,6 +27,11 @@ import {
   type TxJenis,
   phaseStarted,
 } from '@rajaemas/shared';
+
+/** Full logo (emblem + wordmark as one image) for the login pages, on a dark header. */
+export function LogoLengkap() {
+  return <img className="logo-lengkap" src={LOGO_URL} alt="Raja Emas Indonesia" />;
+}
 
 export function Brand() {
   return (

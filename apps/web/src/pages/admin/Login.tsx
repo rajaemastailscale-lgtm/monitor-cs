@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, setToken } from '../../api';
-import { Brand } from '../../components/ui';
+import { LogoLengkap } from '../../components/ui';
 
 export default function Login() {
   const nav = useNavigate();
@@ -33,7 +33,7 @@ export default function Login() {
     <div className="idle login-putih" style={{ minHeight: '100vh' }}>
       <form className="card" onSubmit={submit} style={{ width: 360, color: 'var(--ink)' }}>
         <header style={{ background: 'var(--maroon)', color: '#fff', justifyContent: 'center', padding: 18 }}>
-          <Brand />
+          <LogoLengkap />
         </header>
         <div className="body">
           <h2>Masuk petugas</h2>

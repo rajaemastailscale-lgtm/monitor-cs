@@ -2924,3 +2924,4 @@ html body .btn:disabled { background: var(--neutral-200); color: var(--fg-text-2
 .tb-ulasan { align-items: flex-start; }
 html body .display .btn:not(.ghost):not(.gold):not(.danger):not(:disabled) { background: var(--fg-title); color: #fff; }
 html body .display .btn:not(.ghost):not(.gold):not(.danger):not(:disabled):hover { background: #271358; }
+.logo-lengkap { display: block; height: 44px; width: auto; max-width: 100%; object-fit: contain; }
