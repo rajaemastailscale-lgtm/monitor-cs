@@ -36,6 +36,26 @@ export function Brand() {
   );
 }
 
+/** Staff pages (console, history, Head Store, finance, …), not their login page. */
+const STAFF_PAGE = /^\/(admin(?!\/login)|headstore|finance|checker|edge)(\/|$)/;
+
+/**
+ * The staff layout (docked header, menu inside it) hangs on html/body.has-appnav. Set before the first paint —
+ * also while the signed-in data is still loading — so the old floating bar never flashes.
+ */
+export function useStaffPage() {
+  useLayoutEffect(() => {
+    if (!STAFF_PAGE.test(window.location.pathname)) return;
+    document.documentElement.classList.add('has-appnav');
+    document.body.classList.add('has-appnav');
+    return () => {
+      // the next staff page sets it again before it paints
+      document.documentElement.classList.remove('has-appnav');
+      document.body.classList.remove('has-appnav');
+    };
+  }, []);
+}
+
 export function TopBar({
   step,
   jenis,
@@ -52,6 +72,7 @@ export function TopBar({
 }) {
   const STEPS = stepsFor(jenis);
   const idx = step ? STEPS.findIndex((s) => s.key === step) : -1;
+  useStaffPage();
   // The app bar wraps to more lines on small screens; the navigation rail starts below it.
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

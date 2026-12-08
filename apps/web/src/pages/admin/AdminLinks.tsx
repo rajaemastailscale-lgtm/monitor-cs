@@ -31,7 +31,7 @@ export default function AdminLinks({ role }: { role?: string }) {
   // Page layout for screens with this menu hangs on html/body.has-appnav. A class, not
   // body:has(.appnav): the WebView on Huawei tablets (no Google services) and older Android does not
   // support :has(), and every rule using it would be dropped there.
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.add('has-appnav');
     document.body.classList.add('has-appnav');
     return () => {

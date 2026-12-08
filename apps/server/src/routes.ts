@@ -1172,12 +1172,16 @@ export async function routes(app: FastifyInstance) {
     };
   });
 
+  // The ID photo of a transaction: staff of its branch (console, Head Store, history), finance within its scope,
+  // superadmin — the same people who may open the raw photos. Every opening is audited.
   app.get('/api/tx/:id/ktp', async (req, reply) => {
     const s = staffOf(req);
     const { id } = req.params as { id: string };
-    const t = await txForStaff(s, id);
+    const t = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT id, branch_id, ktp_path FROM transactions WHERE id = $1', [id]) : null;
+    if (!t || !(await fotoMentahBoleh(s, t.branch_id))) throw new HttpError(404, 'Transaksi tidak ditemukan');
     if (!t.ktp_path) throw new HttpError(404, 'Foto identitas tidak ada');
     const buf = await readStored(t.ktp_path);
+    await audit(t.id, s.nama, 'ktp.buka', { role: s.role });
     return reply.type(t.ktp_path.endsWith('.png') ? 'image/png' : 'image/jpeg').header('cache-control', 'private, no-store').send(buf);
   });
 
@@ -1370,6 +1374,7 @@ export async function routes(app: FastifyInstance) {
               t.invalid_at, t.invalid_alasan, b.nama AS branch, t.hs_validated_nama, t.paid_by_nama, t.paid_at,
               (SELECT count(*)::int FROM foto_mentah f WHERE f.tx_id = t.id) AS foto_mentah,
               (SELECT count(*)::int FROM tablet_foto f WHERE f.tx_id = t.id) AS foto_tablet,
+              (t.ktp_path IS NOT NULL) AS ada_ktp,
               COALESCE((SELECT json_agg(json_build_object('id', d.id, 'kind', d.kind, 'no', d.no) ORDER BY d.signed_at)
                           FROM documents d WHERE d.tx_id = t.id), '[]') AS docs,
               COALESCE((SELECT json_agg(json_build_object('id', i.id, 'no', i.no, 'nama', i.nama) ORDER BY i.no)

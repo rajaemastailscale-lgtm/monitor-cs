@@ -18,6 +18,8 @@ interface Doc {
   meterai?: DocRef['meterai'];
   /** The transaction was voided after payment (at set) or cancelled. */
   tidakBerlaku?: { at: string | null; alasan: string } | null;
+  /** CS signature from the nota, shown as the witness (ownership letter only). */
+  saksi?: { url: string; nama: string | null; at: string | null } | null;
   content: {
     title: string;
     no: string;
@@ -114,7 +116,17 @@ export default function Dokumen() {
         </div>
       )}
       {bermeterai ? (
-        <PdfHalaman url={d.meterai!.pdfUrl!} gagal={() => setPdfGagal(true)} />
+        <>
+          <PdfHalaman url={d.meterai!.pdfUrl!} gagal={() => setPdfGagal(true)} />
+          {d.saksi && (
+            <div className="doc-saksi">
+              <div>Disaksikan petugas</div>
+              <img src={d.saksi.url} alt="Tanda tangan petugas" />
+              <b>{d.saksi.nama ?? c.petugas}</b>
+              {d.saksi.at && <small>ditandatangani di nota {waktu(d.saksi.at)}</small>}
+            </div>
+          )}
+        </>
       ) : (
       <div className="doc">
         <div className="head">
@@ -312,10 +324,11 @@ export default function Dokumen() {
           </div>
           <div style={{ textAlign: 'center' }}>
             <div>Disaksikan petugas,</div>
-            <div style={{ height: 80 }} />
+            {d.saksi ? <img src={d.saksi.url} style={{ height: 80 }} alt="Tanda tangan petugas" /> : <div style={{ height: 80 }} />}
             <div style={{ borderTop: '1px solid var(--ink)', paddingTop: 4, minWidth: 200 }}>
-              <b>{c.petugas}</b>
+              <b>{d.saksi?.nama ?? c.petugas}</b>
             </div>
+            {d.saksi?.at && <div className="muted" style={{ fontSize: 11 }}>ditandatangani di nota {waktu(d.saksi.at)}</div>}
           </div>
         </div>
 
@@ -332,7 +345,7 @@ export default function Dokumen() {
           <b>{d.verified ? '✓ Dokumen asli' : '✗ Dokumen tidak cocok dengan catatan'}</b> — ditandatangani secara elektronik di tablet gerai pada{' '}
           {waktu(d.signedAt)}.{' '}
           {d.verified
-            ? 'Isi dan tanda tangan sama persis dengan saat ditandatangani.'
+            ? `Isi dan tanda tangan pelanggan sama persis dengan saat ditandatangani.${d.saksi ? ' Tanda tangan petugas diambil dari nota yang ditandatangani CS.' : ''}`
             : 'Isi atau tanda tangan berbeda dari saat ditandatangani. Hubungi Raja Emas.'}
           <div style={{ fontFamily: 'monospace', marginTop: 4, overflowWrap: 'anywhere' }}>Kode verifikasi: {d.contentHash}</div>
         </div>

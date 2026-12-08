@@ -28,6 +28,8 @@ interface Row {
   branch: string;
   foto_mentah: number;
   foto_tablet: number;
+  /** the ID photo (KTP / SIM / paspor) taken at the start is kept */
+  ada_ktp: boolean;
   google_review: GoogleReview;
   documents: { kind: string; no: string; url: string }[];
   xrf: { no: number; nama: string; url: string }[];
@@ -78,6 +80,29 @@ function FotoAsli({ txId, n }: { txId: string; n: number }) {
       ))}
       {err && <span className="muted" style={{ fontSize: 12 }}>{err}</span>}
     </div>
+  );
+}
+
+/** The ID photo kept with the transaction: private, so opened with the login (fetch → blob). */
+function LihatKtp({ txId }: { txId: string }) {
+  const [err, setErr] = useState('');
+  const buka = async () => {
+    const w = window.open('', '_blank');
+    try {
+      const r = await fetch(`/api/tx/${txId}/ktp`, { headers: { authorization: `Bearer ${getToken()}` } });
+      if (!r.ok) throw new Error('Foto identitas tidak bisa dibuka');
+      const url = URL.createObjectURL(await r.blob());
+      if (w) w.location.href = url;
+      else window.location.href = url;
+    } catch (e: any) {
+      w?.close();
+      setErr(e.message);
+    }
+  };
+  return (
+    <button className="btn ghost sm" onClick={buka} title={err || 'Foto KTP / SIM / paspor pelanggan'}>
+      Foto identitas{err && ' · gagal'}
+    </button>
   );
 }
 
@@ -276,8 +301,7 @@ export default function Riwayat() {
                       <span className={r.google_review === 'belum' ? 'muted' : undefined}>{GOOGLE_REVIEW_LABEL[r.google_review] ?? r.google_review}</span>
                     ) : hasNota(r.status) || r.hasilUrl ? (
                       <select
-                        className="in"
-                        style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
+                        className="in in-kecil"
                         value={r.google_review}
                         onChange={(e) => setReview(r.id, e.target.value as GoogleReview)}
                       >
@@ -308,6 +332,7 @@ export default function Riwayat() {
                           {r.xrf.length > 1 ? `Uji XRF ${x.no}` : 'Uji XRF'}
                         </a>
                       ))}
+                      {r.ada_ktp && <LihatKtp txId={r.id} />}
                       {r.foto_mentah > 0 && <FotoAsli txId={r.id} n={r.foto_mentah} />}
                       {(role === 'admin' || role === 'superadmin') && r.foto_tablet > 0 && <FotoTablet txId={r.id} n={r.foto_tablet} jenis={r.jenis} />}
                       {r.documents.map((d) => (

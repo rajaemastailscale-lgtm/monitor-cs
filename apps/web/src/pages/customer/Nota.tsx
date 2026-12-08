@@ -252,13 +252,6 @@ function NotaJual({ tx }: { tx: NotaTx }) {
           <KotakTtd judul="Dibayar Oleh" ttd={tx.ttdCs?.url} nama={tx.ttdCs?.nama ?? tx.staff.nama} peran="Customer Service" />
           <KotakTtd judul="Disetujui Oleh" ttd={tx.signatureUrl} nama={tx.customer.nama} peran="Penjual" />
           <KotakTtd judul="Diperiksa Oleh" ttd={tx.headStore?.ttdUrl} nama={tx.headStore?.by} peran="Head Store" />
-          <KotakTtd
-            judul="Diketahui Pusat"
-            ttd={tx.ttdPusat?.url}
-            nama={tx.ttdPusat?.nama ?? (tx.bank ? tx.paidBy : null)}
-            peran="Pusat / Finance"
-            kosong="tanda tangan & cap pusat"
-          />
         </div>
         {tx.documents.length > 0 && (
           <div className="nota-dokumen">

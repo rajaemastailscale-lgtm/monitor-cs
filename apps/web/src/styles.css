@@ -1994,7 +1994,7 @@ table.items th.num { text-align: right; }
 .nota-note-ttd { text-align: center; margin: 6px 0 0 auto; width: 200px; }
 .nota-note-ttd img { height: 54px; max-width: 190px; object-fit: contain; display: block; margin: 0 auto; }
 .nota-note-ttd div { border-top: 1px solid var(--ink); padding-top: 2px; }
-.nota-ttd { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--ink); border-top: 0; }
+.nota-ttd { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--ink); border-top: 0; }
 .nota-ttd-kotak { text-align: center; padding: 6px 8px; border-left: 1px solid var(--ink); }
 .nota-ttd-kotak:first-child { border-left: 0; }
 .nota-ttd-judul { font-weight: 600; }
@@ -2391,3 +2391,10 @@ html body.has-appnav .toast { bottom: calc(var(--s5) + env(safe-area-inset-botto
 @keyframes up-denyut { 0% { box-shadow: 0 0 0 0 currentColor; } 100% { box-shadow: 0 0 0 8px transparent; } }
 @media (max-width: 480px) { .up-tahap { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .uji-progress * { animation: none !important; } }
+/* small dropdown in a table cell (e.g. Ulasan Google in Riwayat): room on the right for the arrow */
+select.in.in-kecil { width: auto; min-width: 0; padding: 6px 34px 6px 12px; font-size: 13px; line-height: 20px; background-position: right 10px center; background-size: 18px; }
+/* Witness signature (CS, from the nota) under a stamped ownership letter */
+.doc-saksi { max-width: 800px; margin: 12px auto 20px; padding: 12px 16px; border: 1px solid var(--c-border, #ddd); border-radius: 12px; background: #fff; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
+.doc-saksi img { height: 72px; }
+.doc-saksi b { border-top: 1px solid currentColor; padding-top: 4px; min-width: 200px; }
+.doc-saksi small { color: var(--c-text-muted, #777); font-size: 11px; }
