@@ -171,9 +171,10 @@ test('mutasi & pelacakan per barang', { skip: TEST_DATABASE_URL ? false : 'TEST_
   const pilihan = (await call(ckG0, 'GET', '/api/admin/branches')).body.branches as any[];
   assert.equal(pilihan[0].id, gudang, 'checker bisa bertugas di Gudang');
   const ckG = (await call(ckG0, 'POST', '/api/admin/branch', { branchId: gudang })).body.token as string;
-  assert.equal((await call(ckG, 'GET', '/api/mutasi?arah=masuk')).body[0].id, mg.body.id);
+  assert.ok(((await call(ckG, 'GET', '/api/mutasi?arah=masuk')).body as any[]).some((r) => r.id === mg.body.id));
   assert.equal((await call(ckG, 'POST', `/api/mutasi/${mg.body.id}/terima`, { items: [{ id: i3, diterima: true }] })).body.status, 'diterima');
-  assert.deepEqual(((await call(ckG, 'GET', '/api/mutasi/stok')).body as any[]).map((r) => r.id), [i3], 'stok di Gudang');
+  // Gudang is one place for every run on this database: only this run's item counts
+  assert.ok(((await call(ckG, 'GET', '/api/mutasi/stok')).body as any[]).some((r) => r.id === i3), 'stok di Gudang');
   assert.ok(!((await call(pusat, 'GET', '/api/admin/promo')).body.cabang as any[]).some((c) => c.id === gudang), 'Gudang bukan cabang toko');
 
   // ---- Pusat signs the nota after the Head Store ----

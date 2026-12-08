@@ -169,7 +169,7 @@ export default function Tablet() {
         ) : tx.step === 'tinjau' ? (
           <Review tx={tx} post={post} token={token} />
         ) : tx.step === 'headstore' || tx.status === 'menunggu_validasi' ? (
-          <HeadStoreWait tx={tx} post={post} />
+          <LayarTunggu tx={tx} post={post} token={token} />
         ) : tx.step === 'pembayaran' ? (
           <Payment tx={tx} post={post} />
         ) : (
@@ -912,6 +912,81 @@ function CekSelesai({ tx, post }: { tx: Transaction; post: (p: string, b: unknow
 }
 
 /** Step 6 (jual): signed — the Head Store checks the transaction before the money is paid. */
+/** Seconds the details (total, rating) show first, and again after the customer taps the graphic. */
+const TUNGGU_DETAIL_AWAL = 15;
+const TUNGGU_DETAIL_SENTUH = 30;
+
+/**
+ * Waiting for the Head Store: the details first (total, rating), then the graphics uploaded by admin pusat
+ * (Pengaturan → Materi grafis layar tunggu) full screen, one after another. A tap shows the details again for a while.
+ * Without graphics: the details only.
+ */
+function LayarTunggu({ tx, post, token }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void; token: string }) {
+  const [materi, setMateri] = useState<Promo[]>([]);
+  const [i, setI] = useState(0);
+  const [detailSampai, setDetailSampai] = useState(() => Date.now() + TUNGGU_DETAIL_AWAL * 1000);
+  const [, setDetik] = useState(0);
+  useEffect(() => {
+    api<Promo[]>(`/api/display/${encodeURIComponent(token)}/promo?tempat=tunggu`, { auth: false }).then(
+      (p) => {
+        const list = Array.isArray(p) ? p : [];
+        for (const m of list) new Image().src = m.gambarUrl; // no blank screen between graphics
+        setMateri(list);
+      },
+      () => setMateri([]),
+    );
+  }, [token, tx.id]);
+  const detail = !materi.length || Date.now() < detailSampai;
+  useEffect(() => {
+    if (!detail) return;
+    const t = window.setTimeout(() => setDetik((n) => n + 1), Math.max(200, detailSampai - Date.now()));
+    return () => clearTimeout(t);
+  }, [detail, detailSampai]);
+  const m = materi.length ? materi[i % materi.length] : null;
+  useEffect(() => {
+    if (detail || !m) return;
+    const t = window.setTimeout(() => setI((n) => n + 1), m.durasi * 1000);
+    return () => clearTimeout(t);
+  }, [detail, i, m?.id]);
+  if (detail || !m)
+    return (
+      <>
+        <HeadStoreWait tx={tx} post={post} />
+        {!!materi.length && (
+          <button className="btn ghost tunggu-ke-grafis" onClick={() => setDetailSampai(0)}>
+            Tampilkan info Raja Emas
+          </button>
+        )}
+      </>
+    );
+  return (
+    <div className="layar-tunggu" onClick={() => setDetailSampai(Date.now() + TUNGGU_DETAIL_SENTUH * 1000)} role="button" aria-label="Lihat detail transaksi">
+      <img key={m.id} src={m.gambarUrl} alt={m.judul} />
+      {m.tautan && (
+        <div className="layar-tunggu-qr">
+          <Qr value={m.tautan} size={110} />
+        </div>
+      )}
+      <div className="layar-tunggu-bar">
+        <span className="ms" aria-hidden>
+          hourglass_top
+        </span>
+        <div>
+          <b>Transaksi Anda sedang divalidasi Head Store</b>
+          <div>{rupiah(totalTx(tx, 'final'))} · sentuh layar untuk melihat detail</div>
+        </div>
+        {materi.length > 1 && (
+          <div className="layar-tunggu-titik">
+            {materi.map((x, n) => (
+              <i key={x.id} className={n === i % materi.length ? 'on' : ''} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function HeadStoreWait({ tx, post }: { tx: Transaction; post: (p: string, b: unknown) => Promise<unknown> | void }) {
   return (
     <div className="row status-row">

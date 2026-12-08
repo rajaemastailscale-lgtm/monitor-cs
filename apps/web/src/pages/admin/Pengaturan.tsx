@@ -722,13 +722,18 @@ function UlasanGoogleCard({ toast }: { toast: (m: string) => void }) {
   );
 }
 
-/** Admin pusat: promos the customer tablet shows after a finished transaction, before the thank-you + Google Maps page. */
-function PromoCard({ toast }: { toast: (m: string) => void }) {
+/**
+ * Admin pusat: graphics on the customer tablet. tempat 'selesai' = promos after a finished transaction, before the
+ * thank-you + Google Maps page; 'tunggu' = full screen, one after another, while the Head Store validates.
+ */
+function PromoCard({ toast, tempat = 'selesai' }: { toast: (m: string) => void; tempat?: 'selesai' | 'tunggu' }) {
+  const tunggu = tempat === 'tunggu';
+  const nama = tunggu ? 'Materi' : 'Promo';
   const [d, setD] = useState<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] } | null>(null);
   const [f, setF] = useState<PromoForm | null>(null);
   const [cari, setCari] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = () => api<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] }>('/api/admin/promo').then(setD, (e) => toast(e.message));
+  const load = () => api<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] }>(`/api/admin/promo?tempat=${tempat}`).then(setD, (e) => toast(e.message));
   useEffect(() => {
     load();
   }, []);
@@ -759,19 +764,37 @@ function PromoCard({ toast }: { toast: (m: string) => void }) {
   const simpan = async () => {
     if (!f) return;
     const { id, gambarUrl, gambar, ...rest } = f;
-    const body = { ...rest, ...(gambar ? { gambar } : {}) };
-    if (await run(() => api(id ? `/api/admin/promo/${id}` : '/api/admin/promo', { method: id ? 'PUT' : 'POST', body }), `Promo “${f.judul.trim()}” disimpan`)) setF(null);
+    const body = { ...rest, tempat, ...(gambar ? { gambar } : {}) };
+    if (await run(() => api(id ? `/api/admin/promo/${id}` : '/api/admin/promo', { method: id ? 'PUT' : 'POST', body }), `${nama} “${f.judul.trim()}” disimpan`)) setF(null);
   };
   const k = cari.trim().toLowerCase();
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <header>
-        Promo di tablet pelanggan <small>tampil setelah transaksi selesai, lalu halaman terima kasih dengan QR Google Maps cabang</small>
+        {tunggu ? (
+          <>
+            Materi grafis layar tunggu <small>satu layar penuh di tablet pelanggan selama transaksi menunggu validasi Head Store</small>
+          </>
+        ) : (
+          <>
+            Promo di tablet pelanggan <small>tampil setelah transaksi selesai, lalu halaman terima kasih dengan QR Google Maps cabang</small>
+          </>
+        )}
       </header>
       <div className="body">
         <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-          Tablet menampilkan hingga 5 promo yang berlaku hari ini (terbaru lebih dulu), masing-masing selama durasinya; pelanggan bisa menekan “Lanjut”.
-          QR Google Maps memakai tautan ulasan cabang bila diisi, selain itu peta cabang dari REI.
+          {tunggu ? (
+            <>
+              Selama menunggu validasi, tablet menampilkan detail transaksi 15 detik, lalu materi yang berlaku hari ini (hingga 20, terbaru lebih dulu)
+              bergantian satu layar penuh, masing-masing selama durasinya. Pelanggan menyentuh layar untuk melihat detail lagi. Ukuran terbaik:
+              gambar mendatar <b>1920 × 1200 px</b> (rasio 16:10, layar tablet); rasio lain diberi latar ungu tua. Tautan diisi → QR kecil di pojok kanan atas.
+            </>
+          ) : (
+            <>
+              Tablet menampilkan hingga 5 promo yang berlaku hari ini (terbaru lebih dulu), masing-masing selama durasinya; pelanggan bisa menekan “Lanjut”.
+              QR Google Maps memakai tautan ulasan cabang bila diisi, selain itu peta cabang dari REI.
+            </>
+          )}
         </p>
         {!!d.promo.length && (
           <div className="promo-admin">
@@ -800,7 +823,7 @@ function PromoCard({ toast }: { toast: (m: string) => void }) {
                     className="btn ghost sm"
                     style={{ marginLeft: 6 }}
                     disabled={busy}
-                    onClick={() => confirm(`Hapus promo “${p.judul}”?`) && run(() => api(`/api/admin/promo/${p.id}`, { method: 'DELETE' }), 'Promo dihapus')}
+                    onClick={() => confirm(`Hapus ${nama.toLowerCase()} “${p.judul}”?`) && run(() => api(`/api/admin/promo/${p.id}`, { method: 'DELETE' }), `${nama} dihapus`)}
                   >
                     Hapus
                   </button>
@@ -813,12 +836,17 @@ function PromoCard({ toast }: { toast: (m: string) => void }) {
           <div className="fin-grup-edit" style={{ marginTop: 12 }}>
             <div className="promo-form">
               <label className="promo-foto">
-                {f.gambarUrl ? <img src={f.gambarUrl} alt="" /> : <span className="muted">Pilih gambar promo (JPG/PNG)</span>}
+                {f.gambarUrl ? <img src={f.gambarUrl} alt="" /> : <span className="muted">{tunggu ? 'Unggah materi grafis (JPG/PNG, 1920 × 1200 px)' : 'Pilih gambar promo (JPG/PNG)'}</span>}
                 <input type="file" accept="image/jpeg,image/png" hidden onChange={(e) => pilihGambar(e.target.files?.[0])} />
               </label>
               <div style={{ display: 'grid', gap: 8 }}>
-                <input className="in" placeholder="Judul, mis. Bonus cashback 0,5%" value={f.judul} onChange={(e) => setF({ ...f, judul: e.target.value })} />
-                <textarea className="in" rows={3} placeholder="Keterangan singkat (opsional)" value={f.teks} onChange={(e) => setF({ ...f, teks: e.target.value })} />
+                <input
+                  className="in"
+                  placeholder={tunggu ? 'Nama materi, mis. Emas batangan LM Desember' : 'Judul, mis. Bonus cashback 0,5%'}
+                  value={f.judul}
+                  onChange={(e) => setF({ ...f, judul: e.target.value })}
+                />
+                {!tunggu && <textarea className="in" rows={3} placeholder="Keterangan singkat (opsional)" value={f.teks} onChange={(e) => setF({ ...f, teks: e.target.value })} />}
                 <input className="in" placeholder="Tautan info lengkap, tampil sebagai QR (opsional)" value={f.tautan} onChange={(e) => setF({ ...f, tautan: e.target.value })} />
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <label className="muted" style={{ fontSize: 13 }}>
@@ -861,7 +889,7 @@ function PromoCard({ toast }: { toast: (m: string) => void }) {
             </details>
             <div className="row" style={{ gap: 8 }}>
               <button className="btn sm" disabled={busy || f.judul.trim().length < 3 || !f.gambarUrl} onClick={simpan}>
-                Simpan promo
+                Simpan {nama.toLowerCase()}
               </button>
               <button className="btn ghost sm" onClick={() => setF(null)}>
                 Batal
@@ -872,9 +900,9 @@ function PromoCard({ toast }: { toast: (m: string) => void }) {
           <button
             className="btn ghost sm"
             style={{ marginTop: d.promo.length ? 12 : 0 }}
-            onClick={() => setF({ id: null, judul: '', teks: '', tautan: '', mulai: '', selesai: '', durasi: 8, aktif: true, cabang: [], gambarUrl: null })}
+            onClick={() => setF({ id: null, judul: '', teks: '', tautan: '', mulai: '', selesai: '', durasi: tunggu ? 10 : 8, aktif: true, cabang: [], gambarUrl: null })}
           >
-            + Promo baru
+            {tunggu ? '+ Unggah materi grafis' : '+ Promo baru'}
           </button>
         )}
       </div>
@@ -1493,6 +1521,7 @@ export default function Pengaturan() {
 
         {me.staff.role === 'superadmin' && <FinanceGrupCard key={finVer} toast={showToast} />}
         {me.staff.role === 'superadmin' && <PromoCard toast={showToast} />}
+        {me.staff.role === 'superadmin' && <PromoCard toast={showToast} tempat="tunggu" />}
         {me.staff.role === 'superadmin' && <UlasanGoogleCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <ReiCard toast={showToast} />}
 

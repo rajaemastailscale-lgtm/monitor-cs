@@ -151,7 +151,19 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   await call(pusat, 'PUT', `/api/admin/promo/${p1.body.id}`, { ...p1.body, aktif: false });
   assert.deepEqual(await judul(a.token), []);
   assert.equal((await app.inject({ url: `/api/display/${randomUUID()}/promo` })).statusCode, 404);
+  // ---- graphics on the Head Store wait screen: their own list, never among the after-transaction promos ----
+  const mt = await call(pusat, 'POST', '/api/admin/promo', { judul: `Materi tunggu ${x}`, gambar: PNG, tempat: 'tunggu', durasi: 10 });
+  assert.equal(mt.status, 200, JSON.stringify(mt.body));
+  assert.equal(mt.body.tempat, 'tunggu');
+  assert.equal((await call(pusat, 'POST', '/api/admin/promo', { judul: `Salah ${x}`, gambar: PNG, tempat: 'kasir' })).status, 400);
+  const judulTunggu = async (token: string) =>
+    ((await app.inject({ url: `/api/display/${token}/promo?tempat=tunggu` })).json() as { judul: string }[]).map((p) => p.judul).filter((j) => j.includes(x));
+  assert.deepEqual(await judulTunggu(a.token), [`Materi tunggu ${x}`]);
+  assert.ok(!(await judul(b.token)).includes(`Materi tunggu ${x}`), 'bukan promo setelah transaksi');
+  const daftarTunggu = (await call(pusat, 'GET', '/api/admin/promo?tempat=tunggu')).body.promo.map((p: any) => p.judul);
+  assert.ok(daftarTunggu.includes(`Materi tunggu ${x}`) && !daftarTunggu.includes(`Promo B ${x}`));
   // cleanup the promos so other runs on the same database start empty
-  for (const p of (await call(pusat, 'GET', '/api/admin/promo')).body.promo.filter((p: any) => p.judul.includes(x)))
-    await call(pusat, 'DELETE', `/api/admin/promo/${p.id}`);
+  for (const tempat of ['selesai', 'tunggu'])
+    for (const p of (await call(pusat, 'GET', `/api/admin/promo?tempat=${tempat}`)).body.promo.filter((p: any) => p.judul.includes(x)))
+      await call(pusat, 'DELETE', `/api/admin/promo/${p.id}`);
 });

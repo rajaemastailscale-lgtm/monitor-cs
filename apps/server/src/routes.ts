@@ -828,15 +828,21 @@ export async function routes(app: FastifyInstance) {
     durasi: r.durasi,
     aktif: r.aktif,
     cabang: r.cabang_ids as string[],
+    tempat: r.tempat,
   });
+  // tempat: 'selesai' = after a finished transaction; 'tunggu' = full screen while the Head Store validates.
+  const TEMPAT_PROMO = ['selesai', 'tunggu'];
   app.get('/api/admin/promo', async (req) => {
     await pusatOf(req);
-    const [promo, cabang] = await Promise.all([q('SELECT * FROM promo ORDER BY aktif DESC, created_at DESC'), q('SELECT id, kode, nama, kota FROM branches WHERE NOT gudang ORDER BY nama')]);
+    const tempat = TEMPAT_PROMO.includes(String((req.query as any)?.tempat)) ? String((req.query as any).tempat) : 'selesai';
+    const [promo, cabang] = await Promise.all([q('SELECT * FROM promo WHERE tempat = $1 ORDER BY aktif DESC, created_at DESC', [tempat]), q('SELECT id, kode, nama, kota FROM branches WHERE NOT gudang ORDER BY nama')]);
     return { promo: promo.map(promoRow), cabang };
   });
   const simpanPromo = async (id: string | null, b: any, oleh: string) => {
     const judul = String(b?.judul ?? '').trim().slice(0, 80);
     if (judul.length < 3) throw bad('Judul promo wajib');
+    const tempat = TEMPAT_PROMO.includes(String(b?.tempat ?? 'selesai')) ? String(b?.tempat ?? 'selesai') : null;
+    if (!tempat) throw bad('Tempat tampil tidak dikenal');
     const teks = String(b?.teks ?? '').trim().slice(0, 300) || null;
     const tautan = String(b?.tautan ?? '').trim() || null;
     if (tautan && !/^https?:\/\/[^\s]{3,500}$/.test(tautan)) throw bad('Tautan harus diawali http:// atau https://');
@@ -861,20 +867,20 @@ export async function routes(app: FastifyInstance) {
       gambar = await saveFile('promo', img.buf, img.ext);
     }
     if (!gambar && gambar !== null && !id) throw bad('Gambar promo wajib');
-    const vals = [judul, teks, tautan, mulai, selesai, durasi, b?.aktif !== false, cabang];
+    const vals = [judul, teks, tautan, mulai, selesai, durasi, b?.aktif !== false, cabang, tempat];
     const r = id
       ? await one(
-          `UPDATE promo SET judul=$2, teks=$3, tautan=$4, mulai=$5, selesai=$6, durasi=$7, aktif=$8, cabang_ids=$9,
-                  gambar_path = CASE WHEN $10 THEN $11 ELSE gambar_path END WHERE id = $1 RETURNING *`,
+          `UPDATE promo SET judul=$2, teks=$3, tautan=$4, mulai=$5, selesai=$6, durasi=$7, aktif=$8, cabang_ids=$9, tempat=$10,
+                  gambar_path = CASE WHEN $11 THEN $12 ELSE gambar_path END WHERE id = $1 RETURNING *`,
           [id, ...vals, gambar !== undefined, gambar ?? null],
         )
       : await one(
-          `INSERT INTO promo (judul, teks, tautan, mulai, selesai, durasi, aktif, cabang_ids, gambar_path) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+          `INSERT INTO promo (judul, teks, tautan, mulai, selesai, durasi, aktif, cabang_ids, tempat, gambar_path) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
           [...vals, gambar],
         );
     if (!r) throw new HttpError(404, 'Promo tidak ditemukan');
     if (!r.gambar_path) throw bad('Gambar promo wajib');
-    await audit(null, oleh, id ? 'promo.ubah' : 'promo.buat', { id: r.id, judul, aktif: r.aktif });
+    await audit(null, oleh, id ? 'promo.ubah' : 'promo.buat', { id: r.id, judul, aktif: r.aktif, tempat });
     return promoRow(r);
   };
   const promoBody = { bodyLimit: 12 * 1024 * 1024 };
@@ -3080,9 +3086,11 @@ export async function routes(app: FastifyInstance) {
     return { counter: c.nama, branch: c.branch_nama, cs: null, csFoto: null };
   });
 
-  // Promos for this tablet's branch, today (Jakarta date): shown after a finished transaction, before the Maps page.
+  // Promos for this tablet's branch, today (Jakarta date): ?tempat=selesai (default) after a finished transaction,
+  // before the Maps page; ?tempat=tunggu full screen while the Head Store validates.
   app.get('/api/display/:token/promo', async (req) => {
     const { token } = req.params as { token: string };
+    const tempat = (req.query as any)?.tempat === 'tunggu' ? 'tunggu' : 'selesai';
     const c = await one(
       `SELECT c.branch_id FROM counters c WHERE c.display_token = $1
         UNION ALL SELECT c.branch_id FROM tablets t JOIN counters c ON c.id = t.counter_id WHERE t.token = $1 LIMIT 1`,
@@ -3091,11 +3099,11 @@ export async function routes(app: FastifyInstance) {
     if (!c) throw new HttpError(404, 'Tablet tidak dikenal');
     const rows = await q(
       `SELECT * FROM promo
-        WHERE aktif AND gambar_path IS NOT NULL AND (cardinality(cabang_ids) = 0 OR $1 = ANY(cabang_ids))
+        WHERE aktif AND gambar_path IS NOT NULL AND tempat = $2 AND (cardinality(cabang_ids) = 0 OR $1 = ANY(cabang_ids))
           AND (mulai IS NULL OR mulai <= (now() AT TIME ZONE 'Asia/Jakarta')::date)
           AND (selesai IS NULL OR selesai >= (now() AT TIME ZONE 'Asia/Jakarta')::date)
-        ORDER BY created_at DESC LIMIT 5`,
-      [c.branch_id],
+        ORDER BY created_at DESC LIMIT ${tempat === 'tunggu' ? 20 : 5}`,
+      [c.branch_id, tempat],
     );
     return rows.map(({ id, judul, teks, gambar_path, tautan, durasi }) => ({ id, judul, teks, gambarUrl: fileUrl(gambar_path), tautan, durasi }));
   });

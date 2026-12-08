@@ -757,3 +757,7 @@ CREATE INDEX IF NOT EXISTS antrian_panggilan_mulai_idx ON antrian_panggilan (bra
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS gudang boolean NOT NULL DEFAULT false;
 INSERT INTO branches (kode, nama, alamat, gudang) VALUES ('GUDANG', 'RAJA EMAS - GUDANG', '', true)
   ON CONFLICT (kode) DO NOTHING;
+
+-- v46: materi grafis di layar tunggu. promo.tempat = 'selesai' (setelah transaksi selesai, seperti v37) atau 'tunggu'
+-- (satu layar penuh di tablet pelanggan selama transaksi menunggu validasi Head Store, bergantian).
+ALTER TABLE promo ADD COLUMN IF NOT EXISTS tempat text NOT NULL DEFAULT 'selesai';
