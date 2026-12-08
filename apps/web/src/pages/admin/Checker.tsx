@@ -92,6 +92,16 @@ export default function Checker() {
         <div className="page-title">
           <h1>Checker emas</h1>
         </div>
+        {me?.staff.role === 'checker' && (
+          <div className="chk-tugas">
+            <span className="ms" aria-hidden>
+              storefront
+            </span>
+            <div className="grow">
+              Bertugas di <b>{me.branch.nama}</b>. Label, stok, dan surat mutasi dicatat atas nama cabang ini — pindah cabang lewat pilihan cabang di atas.
+            </div>
+          </div>
+        )}
         <div className="chips chk-tab" style={{ marginBottom: 16 }}>
           {(
             [

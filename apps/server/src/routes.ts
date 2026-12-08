@@ -628,9 +628,10 @@ export async function routes(app: FastifyInstance) {
     const username = String(b.username ?? '').trim().toLowerCase();
     if (!b.nama?.trim() || !/^[a-z0-9._-]{3,30}$/.test(username)) throw bad('Nama & username (3–30 huruf/angka) wajib');
     if (!/^\d{6}$/.test(String(b.pin ?? ''))) throw bad('PIN harus 6 digit');
-    // finance = finance pusat & superadmin = admin pusat (semua cabang, hanya admin pusat yang membuat); checker = pemeriksa emas cabang;
+    // finance = finance pusat & superadmin = admin pusat (semua cabang, hanya admin pusat yang membuat);
+    // checker = pemeriksa emas keliling, memilih cabang tempat bertugas (semua cabang, jadi hanya admin pusat yang membuat);
     // headstore = kepala toko cabang, memvalidasi transaksi jual sebelum dibayar finance
-    const role = ['admin', 'checker', 'headstore', ...(s.role === 'superadmin' ? ['finance', 'superadmin'] : [])].includes(b.role) ? b.role : 'cs';
+    const role = ['admin', 'headstore', ...(s.role === 'superadmin' ? ['checker', 'finance', 'superadmin'] : [])].includes(b.role) ? b.role : 'cs';
     const exists = await one('SELECT 1 FROM staff WHERE username = $1', [username]);
     if (exists) throw bad('Username sudah dipakai');
     await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [
@@ -674,9 +675,9 @@ export async function routes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const pin = String((req.body as any)?.pin ?? '');
     if (!/^\d{6}$/.test(pin)) throw bad('PIN harus 6 digit');
-    // Akun admin pusat hanya bisa diubah oleh admin pusat sendiri.
+    // Akun admin pusat dan checker (bisa bekerja di semua cabang) hanya bisa diubah oleh admin pusat.
     const r = await one(
-      "UPDATE staff SET pin_hash = $1 WHERE id = $2 AND branch_id = $3 AND (role <> 'superadmin' OR $4) RETURNING nama, username",
+      "UPDATE staff SET pin_hash = $1 WHERE id = $2 AND branch_id = $3 AND (role NOT IN ('superadmin', 'checker') OR $4) RETURNING nama, username",
       [hashPin(pin), id, s.branchId, s.role === 'superadmin'],
     );
     if (!r) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
@@ -2720,21 +2721,25 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ---------- Admin pusat: pilih cabang ----------
+  // ---------- Admin pusat & checker: pilih cabang ----------
+  // Checker emas are few and move between branches: each picks the branch it works at today, and the session
+  // then belongs to that branch (labels, stock, surat mutasi, history), like admin pusat.
+  const PILIH_CABANG = ['superadmin', 'checker'];
   app.get('/api/admin/branches', async (req) => {
     const s = staffOf(req);
-    if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
+    if (!PILIH_CABANG.includes(s.role)) throw new HttpError(403, 'Khusus admin pusat atau checker');
     return { current: s.branchId, branches: await q('SELECT id, kode, nama FROM branches ORDER BY nama') };
   });
 
   app.post('/api/admin/branch', async (req) => {
     const s = staffOf(req);
     const me = await one('SELECT id, nama, role, active FROM staff WHERE id = $1', [s.sid]);
-    if (!me?.active || me.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
-    const b = await one('SELECT id, nama FROM branches WHERE id = $1', [String((req.body as any)?.branchId ?? '')]);
+    if (!me?.active || !PILIH_CABANG.includes(me.role)) throw new HttpError(403, 'Khusus admin pusat atau checker');
+    const id = String((req.body as any)?.branchId ?? '');
+    const b = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT id, nama FROM branches WHERE id = $1', [id]) : null;
     if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
-    await audit(null, me.nama, 'admin.branch', { branchId: b.id, branch: b.nama });
-    return { token: issueStaffToken({ sid: me.id, branchId: b.id, nama: me.nama, role: 'superadmin' }), branch: b.nama };
+    await audit(null, me.nama, me.role === 'checker' ? 'checker.branch' : 'admin.branch', { branchId: b.id, branch: b.nama });
+    return { token: issueStaffToken({ sid: me.id, branchId: b.id, nama: me.nama, role: me.role }), branch: b.nama };
   });
 
   // ---------- Bahan latih pembaca layar timbangan air (admin pusat) ----------

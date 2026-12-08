@@ -2,22 +2,23 @@ import { useEffect, useState } from 'react';
 import { api, setToken } from '../api';
 
 /**
- * Nama cabang di app bar. Untuk admin pusat (superadmin) menjadi pilihan cabang: memilih cabang
- * menerbitkan sesi baru untuk cabang itu lalu memuat ulang halaman.
+ * Nama cabang di app bar. Untuk admin pusat (superadmin) dan checker keliling menjadi pilihan cabang: memilih
+ * cabang menerbitkan sesi baru untuk cabang itu lalu memuat ulang halaman.
  */
+const PILIH = ['superadmin', 'checker'];
 export default function BranchSwitch({ role, nama }: { role?: string; nama: string }) {
   const [list, setList] = useState<{ current: string; branches: { id: string; nama: string }[] } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (role === 'superadmin') api<typeof list>('/api/admin/branches').then(setList).catch(() => {});
+    if (PILIH.includes(role ?? '')) api<typeof list>('/api/admin/branches').then(setList).catch(() => {});
   }, [role]);
-  if (role !== 'superadmin' || !list) return <>{nama}</>;
+  if (!PILIH.includes(role ?? '') || !list) return <>{nama}</>;
   return (
     <select
       className="branch-switch"
       value={list.current}
       disabled={busy}
-      title="Admin pusat: pilih cabang"
+      title={role === 'checker' ? 'Cabang tempat Anda bertugas' : 'Admin pusat: pilih cabang'}
       onChange={async (e) => {
         setBusy(true);
         try {

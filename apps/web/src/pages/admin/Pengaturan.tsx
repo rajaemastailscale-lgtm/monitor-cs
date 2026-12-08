@@ -881,8 +881,8 @@ export default function Pengaturan() {
                 <select className="in" value={st.role} onChange={(e) => setSt({ ...st, role: e.target.value })}>
                   <option value="cs">Petugas CS</option>
                   <option value="admin">Admin cabang</option>
-                  <option value="checker">Checker emas</option>
                   <option value="headstore">Head Store</option>
+                  {me.staff.role === 'superadmin' && <option value="checker">Checker emas (keliling, pilih cabang)</option>}
                   {me.staff.role === 'superadmin' && <option value="finance">Finance (pusat atau grup)</option>}
                   {me.staff.role === 'superadmin' && <option value="superadmin">Admin pusat (semua cabang)</option>}
                 </select>

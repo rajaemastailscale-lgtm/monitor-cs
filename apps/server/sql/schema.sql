@@ -718,3 +718,22 @@ CREATE TABLE IF NOT EXISTS tablet_foto (
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tx_id, tahap)
 );
+
+-- v42: checker emas keliling. Beberapa akun checker bekerja di semua cabang dan memilih cabang tempat bertugas
+-- (POST /api/admin/branch). Akun checker lama satu per cabang (username checker.<kode>) dinonaktifkan sekali saja
+-- saat pembaruan ini pertama berjalan; akun yang dibuat atau diaktifkan lagi sesudahnya tidak disentuh.
+-- checker3–checker5 sempat dibuat sebagai CS; perannya diperbaiki menjadi checker pada saat yang sama.
+CREATE TABLE IF NOT EXISTS migrasi_sekali (kode text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
+DO $$
+DECLARE n int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM migrasi_sekali WHERE kode = 'v42-checker-keliling') THEN
+    UPDATE staff SET active = false WHERE role = 'checker' AND active AND username ~ '^checker\.[a-z0-9-]+$';
+    GET DIAGNOSTICS n = ROW_COUNT;
+    -- checker3–checker5 were created by mistake as CS (no role change in the app yet): they are roaming checkers too
+    UPDATE staff SET role = 'checker' WHERE username IN ('checker3', 'checker4', 'checker5') AND role = 'cs' AND crm_cs_id IS NULL;
+    INSERT INTO migrasi_sekali (kode) VALUES ('v42-checker-keliling');
+    INSERT INTO audit_log (tx_id, actor, action, data)
+      VALUES (NULL, 'sistem', 'staff.nonaktif', jsonb_build_object('alasan', 'checker keliling: akun checker per cabang', 'jumlah', n));
+  END IF;
+END $$;
