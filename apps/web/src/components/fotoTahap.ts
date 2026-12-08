@@ -1,5 +1,5 @@
-// Customer tablet: one front-camera photo at each step of the transaction, for documentation. Nothing is shown on
-// the screen; the camera is open only while a transaction is on the counter. Server: POST /api/display/:token/foto
+// Customer tablet: one front-camera photo per transaction, for documentation, taken when the transaction opens (the
+// customer is at the counter). Nothing is shown on the screen; the camera is turned off right after that photo. Server: POST /api/display/:token/foto
 // (stored privately, opened by admins from the history page).
 import { useEffect, useRef } from 'react';
 import type { Transaction } from '@rajaemas/shared';
@@ -49,9 +49,9 @@ export function useFotoTahap(token: string, tx: Transaction | null) {
   const txId = tx?.id ?? null;
   const tahap = tx ? tahapFoto(tx) : null;
 
-  // Camera on while a transaction is on the counter, off when it leaves.
+  // Camera on when a transaction arrives and has no photo yet; off after the photo or when it leaves.
   useEffect(() => {
-    if (!txId || !cameraSupported()) return;
+    if (!txId || !cameraSupported() || [...terkirim.current].some((k) => k.startsWith(`${txId}|`))) return;
     let batal = false;
     const v = document.createElement('video');
     v.muted = true;
@@ -78,11 +78,11 @@ export function useFotoTahap(token: string, tx: Transaction | null) {
     };
   }, [txId]);
 
-  // One photo per step.
+  // One photo per transaction: at the first step this tablet sees.
   useEffect(() => {
     if (!txId || !tahap) return;
     const kunci = `${txId}|${tahap}`;
-    if (terkirim.current.has(kunci)) return;
+    if ([...terkirim.current].some((k) => k.startsWith(`${txId}|`))) return;
     let batal = false;
     (async () => {
       // wait for the camera's first frames, then a moment for its exposure to settle
@@ -92,6 +92,9 @@ export function useFotoTahap(token: string, tx: Transaction | null) {
       const foto = captureJpeg(video.current, 1280, 0.75);
       if (!foto) return;
       terkirim.current.add(kunci);
+      // the only photo of this transaction: the camera goes off at once
+      stream.current?.getTracks().forEach((t) => t.stop());
+      stream.current = null;
       fetch(`/api/display/${encodeURIComponent(token)}/foto`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

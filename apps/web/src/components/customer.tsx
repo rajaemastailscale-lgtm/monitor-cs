@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { XRF_POINTS, kadar, kadarAcuan, karat, karatAcuan, persen, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
+import { XRF_POINTS, kadar, kadarAcuan, karat, karatAcuan, persen, rupiah, type Item, type Phase, type TimelineEntry } from '@rajaemas/shared';
 import { fmtTime, type FrameFeed } from '../api';
 import { SedangDiperiksa, UjiProgress } from './ui';
 
@@ -201,3 +201,27 @@ export function AirReveal({ item, phase, live, feed, running, since }: { item: I
 }
 
 export type AirLive = { densitas: number | null; kadar: number | null; karat: number | null; at: string };
+
+/** Cash payments are limited to this per transaction (anything above goes by bank transfer). */
+export const BATAS_TUNAI = 10_000_000;
+
+/** Shown to the customer before signing: the cash limit, louder when this transaction is above it and cash is chosen. */
+export function BatasTunai({ total, tunai }: { total: number; tunai: boolean }) {
+  const lewat = total > BATAS_TUNAI;
+  return (
+    <div className="batas-tunai" role="note">
+      <span className="ms" aria-hidden>
+        payments
+      </span>
+      <div>
+        Pembayaran tunai maksimal <b>{rupiah(BATAS_TUNAI)}</b> per transaksi. Di atas jumlah itu, pembayaran melalui transfer bank.
+        {lewat && tunai && (
+          <>
+            {' '}
+            <b>Total transaksi ini {rupiah(total)}: mohon pilih transfer.</b>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

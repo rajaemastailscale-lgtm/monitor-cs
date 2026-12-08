@@ -37,7 +37,7 @@ import { TABLET_KEY } from './Home';
 import { FotoCs } from '../../components/FotoProfil';
 import { SignaturePad } from '../../components/SignaturePad';
 import { CamPanel, CheckSlider, Qr, TimbangProses, TopBar, useToast } from '../../components/ui';
-import { AirReveal, Timeline, XrfReveal } from '../../components/customer';
+import { AirReveal, BatasTunai, Timeline, XrfReveal } from '../../components/customer';
 import { BeliApproval, BeliPayment, BeliProduk, BeliReceipt } from './TabletBeli';
 import { useFotoTahap } from '../../components/fotoTahap';
 
@@ -756,6 +756,7 @@ function Review({ tx, post, token }: { tx: Transaction; post: (p: string, b: unk
                 Uang tunai <b>{rupiah(total)}</b> diserahkan petugas di counter ini setelah divalidasi Head Store. Hitung bersama petugas saat menerimanya.
               </p>
             )}
+            <BatasTunai total={total} tunai={metode === 'tunai'} />
           </div>
         </div>
         {metode === 'transfer' && (

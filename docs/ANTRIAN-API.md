@@ -4,7 +4,7 @@ Panduan untuk tim yang membuat mesin antrian. Sistem counter Raja Emas memberi t
 
 | | |
 |---|---|
-| **Versi** | 1.2 |
+| **Versi** | 1.3 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/antrian/v1` |
 | **Format** | JSON UTF-8, waktu ISO 8601 UTC (akhiran `Z`; WIB = UTC+7) |
 | **Sumber cabang, counter, dan CS** | Monitoring CS. Antrian tidak menyimpan daftar sendiri (lihat [bagian 5.2](#52-get-counters)). |
@@ -47,6 +47,7 @@ Sistem counter hanya memberi tahu kapan counter kosong. Hal berikut diatur di me
 | **Panggil ulang** | Pelanggan belum datang ke counter |
 | **Lewati** | Pelanggan tidak datang. Panggil nomor berikutnya. |
 | **Jeda** | CS istirahat atau counter tutup. Selama jeda, `service.finished` tidak memanggil nomor. |
+| **Mulai layanan** | Pelanggan sudah duduk di counter. Kirim `POST /calls/{id}/start` ([bagian 6.1](#61-mulai-layanan)): formulir KTP di konsol CS baru terbuka setelah itu. |
 
 Jangan menambah tombol **Selesai** yang juga memanggil nomor berikutnya. CS sudah menekan **Tutup & pelanggan berikutnya** di sistem counter, jadi nomor akan terpanggil dua kali. Bila antrian sedang kosong saat `service.finished` datang, tandai counter siap dan panggil begitu ada tiket baru.
 
@@ -275,7 +276,7 @@ Saat mesin antrian memanggil nomor ke sebuah loket, kirim `POST /calls`. Nomor i
 curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/calls \
   -H "Authorization: Bearer $RAJAEMAS_ANTRIAN_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"branch":"OUTLET-LEMBANG-BANDUNG","counter":2,"ticket":"A012","service":"Jual emas"}'
+  -d '{"branch":"OUTLET-LEMBANG-BANDUNG","counter":2,"ticket":"A012","service":"Jual emas","service_type":"jual"}'
 ```
 
 | Field | Wajib | Isi |
@@ -285,6 +286,8 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/calls \
 | `branch` + `counter` | salah satu | Kode cabang dan nomor loket. `2` cocok dengan counter bernama "Counter 2" atau "Loket 2", bukan "Counter 12". Nama lengkap counter juga boleh. |
 | `crm_outlet_id` + `counter` | salah satu | Sama, tetapi cabang dari ID outlet CRM |
 | `service` | tidak | Nama layanan yang tampil di konsol, maksimal 60 karakter |
+| `service_type` | tidak | Layanan yang dipilih pelanggan di kiosk: `jual`, `beli`, atau `cek`. Jenis transaksi di konsol CS langsung terpilih sesuai ini. Kosong = ditebak dari `service` ("Jual emas" → `jual`, "Beli emas" → `beli`, "Cek emas" → `cek`). |
+| `started` | tidak | `true` bila pelanggan sudah di counter saat dipanggil (sama dengan `POST /calls/{id}/start`). Bawaan `false`. |
 | `called_at` | tidak | Waktu panggilan (ISO 8601), paling lama satu jam lalu. Kosong = sekarang. |
 
 Jawaban:
@@ -295,10 +298,12 @@ Jawaban:
     "id": "5b0c3a5e-6f43-4a51-9d0b-6d2a8f2f6a10",
     "ticket": "A012",
     "service": "Jual emas",
+    "service_type": "jual",
     "source": "api",
     "status": "called",
     "recalls": 0,
     "called_at": "2026-12-06T03:15:02.000Z",
+    "started_at": null,
     "transaction_id": null
   },
   "counter": { "id": "042d2f6c-2ba3-4e3c-9395-4fb39a75411d", "name": "Counter 2", "status": "available" },
@@ -320,6 +325,19 @@ Aturannya:
 | `served` | Transaksi dibuka; `transaction_id` terisi |
 | `superseded` | Diganti nomor lain di loket yang sama |
 | `cancelled` | Dibatalkan mesin antrian atau diabaikan CS |
+
+### 6.1 Mulai layanan
+
+Saat CS menekan **Mulai layanan** di panel antrian (pelanggan sudah duduk di counter), kirim:
+
+```bash
+curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/calls/5b0c3a5e-6f43-4a51-9d0b-6d2a8f2f6a10/start \
+  -H "Authorization: Bearer $RAJAEMAS_ANTRIAN_KEY"
+```
+
+Jawabannya `{ "call": { … } }` dengan `started_at` terisi. Mengirim dua kali tidak apa-apa. Panggilan yang sudah dilayani, diganti, atau dibatalkan dijawab `409 call_closed`.
+
+Selama nomor yang dipanggil belum dimulai, konsol CS menampilkan "Antrian A012 sedang dipanggil" sebagai pengganti formulir KTP, dan server menolak foto KTP serta transaksi baru di counter itu. Aturan ini baru berlaku di sebuah cabang setelah mesin antrian cabang itu pernah mengirim `start` (dalam 30 hari terakhir), jadi counter tetap berjalan seperti biasa sebelum fitur ini terpasang. Nomor yang diketik CS sendiri tidak pernah mengunci formulir.
 
 ---
 
@@ -351,6 +369,8 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 - [ ] CS membuka pelanggan baru tanpa menutup yang lama: tiket lama tertutup, dan tidak ada nomor yang terpanggil
 - [ ] Tombol panggil pertama, panggil ulang, lewati, dan jeda berfungsi
 - [ ] Nomor yang dipanggil ke loket 2 tampil di konsol CS Counter 2 (`POST /calls`), dan `service.started` berikutnya membawa `service.ticket`
+- [ ] Formulir KTP di konsol terkunci setelah panggilan, dan terbuka setelah **Mulai layanan** (`POST /calls/{id}/start`)
+- [ ] Tiket dengan `service_type: "beli"` membuat konsol CS memilih **Beli Emas**
 
 ---
 
@@ -375,6 +395,7 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.3 | 2026-12-08 | `POST /calls/{id}/start` (Mulai layanan) mengunci formulir KTP sampai pelanggan di counter; `service_type` dan `started` di `POST /calls` |
 | 1.2 | 2026-12-06 | `POST /calls` dan `DELETE /calls/{id}`: nomor yang dipanggil tampil di konsol CS; `service.ticket` |
 | 1.1 | 2026-12-04 | `call_next`; `service.finished` juga dikirim saat CS membuka pelanggan baru tanpa menutup yang lama; `branch.crm_outlet_id`; CS yang bertugas di `staff` |
 | 1.0 | 2026-12-03 | Rilis pertama |

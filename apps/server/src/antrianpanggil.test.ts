@@ -14,6 +14,11 @@ process.env.STORAGE_DIR = `${tmpdir()}/rajaemas-test-${randomUUID()}`;
 for (const k of ['WA_DIAL_URL', 'WA_DIAL_PASSWORD', 'WA_WEBHOOK_URL', 'AI_API_KEY', 'API_CO_ID_KEY', 'IDV_API_KEY', 'BANK_API_CO_ID_KEY', 'EZMETERAI_API_KEY', 'ANTRIAN_WEBHOOK_URL']) process.env[k] = '';
 process.env.ANTRIAN_API_KEY = KUNCI;
 
+// One pool for the whole file: closed once, after the last test.
+test.after(async () => {
+  if (TEST_DATABASE_URL) await (await import('./db.ts')).pool.end();
+});
+
 test('nomor antrian yang diketik dirapikan', async () => {
   const { rapikanTiket } = await import('./antrian.ts');
   for (const [dari, ke] of [
@@ -30,7 +35,7 @@ test('nomor antrian yang diketik dirapikan', async () => {
 });
 
 test('panggilan antrian ke counter: API, pindai, layani', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {
-  const { applySchema, one, q, pool } = await import('./db.ts');
+  const { applySchema, one, q } = await import('./db.ts');
   const { hashPin } = await import('./auth.ts');
   const { antrianRoutes, catatLayanan, layaniPanggilan, onPanggilan, panggilanCounter } = await import('./antrian.ts');
   const { routes } = await import('./routes.ts');
@@ -49,7 +54,6 @@ test('panggilan antrian ke counter: API, pindai, layani', { skip: TEST_DATABASE_
   const app = Fastify({ logger: false });
   t.after(async () => {
     await app.close();
-    await pool.end();
   });
   await app.register(websocket);
   await app.register(routes);
@@ -144,4 +148,84 @@ test('panggilan antrian ke counter: API, pindai, layani', { skip: TEST_DATABASE_
   assert.equal((await panggilanCounter(c2))?.ticket, 'A021');
   await q(`UPDATE antrian_panggilan SET called_at = now() - interval '16 minutes' WHERE counter_id = $1`, [c2]);
   assert.equal(await panggilanCounter(c2), null, 'kedaluwarsa setelah 15 menit');
+});
+
+test('jenis layanan tiket dibaca dari service_type atau nama layanan', async () => {
+  const { jenisLayanan } = await import('./antrian.ts');
+  assert.equal(jenisLayanan('beli', 'Jual emas'), 'beli', 'service_type menang');
+  assert.equal(jenisLayanan(null, 'Jual emas'), 'jual');
+  assert.equal(jenisLayanan('', 'Penjualan / Buyback'), 'jual');
+  assert.equal(jenisLayanan(undefined, 'Beli Logam Mulia'), 'beli');
+  assert.equal(jenisLayanan(undefined, 'Cek emas'), 'cek');
+  assert.equal(jenisLayanan(undefined, 'Tanya harga'), null);
+  assert.equal(jenisLayanan('tukar', null), null);
+});
+
+test('Mulai layanan di antrian membuka formulir KTP; jenis tiket ikut', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {
+  const { applySchema, one } = await import('./db.ts');
+  const { hashPin } = await import('./auth.ts');
+  const { antrianRoutes, panggilanCounter } = await import('./antrian.ts');
+  const { routes } = await import('./routes.ts');
+  const Fastify = (await import('fastify')).default;
+  const websocket = (await import('@fastify/websocket')).default;
+  await applySchema();
+
+  const suffix = randomUUID().slice(0, 8);
+  const kode = `AM-${suffix}`;
+  const branch = await one(`INSERT INTO branches (kode, nama, harga_murni) VALUES ($1, 'Cabang Mulai', 2000000) RETURNING id`, [kode]);
+  const c1 = (await one(`INSERT INTO counters (branch_id, nama, display_token, agent_token) VALUES ($1, 'Counter 1', $2, $3) RETURNING id`, [branch.id, randomUUID(), randomUUID()])).id;
+  await one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,'CS MULAI',$2,$3,'cs') RETURNING id`, [branch.id, `csm-${suffix}`, hashPin(PIN)]);
+  const app = Fastify({ logger: false });
+  t.after(async () => {
+    await app.close();
+  });
+  await app.register(websocket);
+  await app.register(routes);
+  await app.register(antrianRoutes, { prefix: '/api/antrian/v1' });
+  await app.ready();
+  const api = async (url: string, payload: object = {}) => {
+    const r = await app.inject({ method: 'POST', url: `/api/antrian/v1${url}`, headers: { authorization: `Bearer ${KUNCI}` }, payload });
+    return { status: r.statusCode, body: r.json() };
+  };
+  const token = (await app.inject({ method: 'POST', url: '/api/login', payload: { username: `csm-${suffix}`, pin: PIN } })).json().token;
+  const cs = (url: string, payload: object) => app.inject({ method: 'POST', url, headers: { authorization: `Bearer ${token}` }, payload });
+  const terkunci = async () => {
+    const ktp = (await cs(`/api/counters/${c1}/ktp`, {})).json().error ?? '';
+    const tx = (await cs(`/api/counters/${c1}/transactions`, { customer: { nama: 'X', nik: '', hp: '' }, jenis: 'jual' })).json().error ?? '';
+    return [/belum dimulai/.test(ktp), /belum dimulai/.test(tx)];
+  };
+
+  // Branch whose queue machine never sent a start: a call does not lock anything (rollout).
+  const a = (await api('/calls', { branch: kode, counter: 1, ticket: 'A001', service: 'Beli emas' })).body.call;
+  assert.deepEqual([a.service_type, a.started_at], ['beli', null]);
+  const p = await panggilanCounter(c1);
+  assert.deepEqual([p?.jenis, p?.menungguMulai], ['beli', false]);
+  assert.deepEqual(await terkunci(), [false, false]);
+
+  // Started: started_at filled, twice is fine, a closed call is 409.
+  const s1 = await api(`/calls/${a.id}/start`);
+  assert.equal(s1.status, 200);
+  assert.ok(s1.body.call.started_at);
+  assert.equal((await api(`/calls/${a.id}/start`)).body.call.started_at, s1.body.call.started_at);
+  assert.equal((await api(`/calls/${randomUUID()}/start`)).status, 404);
+
+  // From now on this branch uses "Mulai layanan": the next call locks the form until it is started.
+  const b = (await api('/calls', { counter_id: c1, ticket: 'A002', service_type: 'cek' })).body.call;
+  assert.equal(b.service_type, 'cek');
+  assert.equal((await panggilanCounter(c1))?.menungguMulai, true);
+  assert.deepEqual(await terkunci(), [true, true]);
+  assert.equal((await api('/calls', { counter_id: c1, ticket: 'A002', service_type: 'emas' })).status, 400);
+  // started=true on the same ticket is the start, not a recall
+  const b2 = (await api('/calls', { counter_id: c1, ticket: 'A002', started: true })).body.call;
+  assert.deepEqual([b2.id, b2.recalls, b2.service_type, !!b2.started_at], [b.id, 0, 'cek', true]);
+  assert.deepEqual(await terkunci(), [false, false]);
+
+  // A number typed by CS never locks; nor does a dismissed call.
+  const c = (await api('/calls', { counter_id: c1, ticket: 'A003' })).body.call;
+  assert.deepEqual(await terkunci(), [true, true]);
+  assert.equal((await cs(`/api/counters/${c1}/antrian/${c.id}/abaikan`, {})).statusCode, 200);
+  assert.deepEqual(await terkunci(), [false, false]);
+  await cs(`/api/counters/${c1}/antrian`, { ticket: 'B001' });
+  assert.deepEqual(await terkunci(), [false, false]);
+  assert.equal((await api(`/calls/${c.id}/start`)).body.error.code, 'call_closed');
 });

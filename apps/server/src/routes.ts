@@ -76,7 +76,7 @@ import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
 import { env } from './env.ts';
 import { newApiKey } from './crm.ts';
-import { batalPanggil, catatLayanan, layaniPanggilan, panggil, rapikanTiket } from './antrian.ts';
+import { batalPanggil, catatLayanan, layaniPanggilan, panggil, rapikanTiket, tiketBelumDimulai } from './antrian.ts';
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { reiEnabled, reiStatus, syncRei } from './reisource.ts';
@@ -1002,6 +1002,7 @@ export async function routes(app: FastifyInstance) {
     const s = staffOf(req);
     const { cid } = req.params as { cid: string };
     await counterForStaff(s, cid);
+    await tungguMulai(cid);
     const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string; mentah?: boolean };
     // jenis: identity document — 'ktp' (default), 'sim' or 'paspor' (the latter two without Dukcapil)
     const jenis = b.jenis === 'sim' || b.jenis === 'paspor' ? b.jenis : 'ktp';
@@ -1169,6 +1170,12 @@ export async function routes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  /** A called ticket not yet started at the queue machine: nothing of the customer is taken in before "Mulai layanan". */
+  async function tungguMulai(cid: string) {
+    const tiket = await tiketBelumDimulai(cid);
+    if (tiket) throw bad(`Antrian ${tiket} belum dimulai. Tekan Mulai layanan di aplikasi Antrian dulu, baru isi data pelanggan.`);
+  }
+
   // Queue number typed by CS (queue machine not connected): same as a call from the queue machine.
   app.post('/api/counters/:cid/antrian', async (req) => {
     const s = staffOf(req);
@@ -1235,6 +1242,7 @@ export async function routes(app: FastifyInstance) {
       const cur = await one('SELECT status FROM transactions WHERE id = $1', [c.active_tx_id]);
       if (cur?.status === 'aktif') throw bad('Masih ada transaksi aktif di counter ini');
     }
+    await tungguMulai(cid);
     const body = req.body as {
       customer: { nama: string; nik: string; hp: string; tglLahir?: string; alamat?: string; agama?: string; kota?: string; idJenis?: string; idNomor?: string; kewarganegaraan?: string };
       ktpRef: string;

@@ -604,6 +604,11 @@ label.f { margin: var(--s3) 0 var(--s1); }
 .antrian-ketik input { width: 170px; padding: 6px 10px; text-transform: uppercase; }
 .antrian-ketik input::placeholder { text-transform: none; }
 @media (max-width: 640px) { .antrian-ketik, .antrian-ketik input { width: 100%; flex: 1; } }
+.tunggu-mulai { max-width: 640px; }
+.tunggu-mulai .body { display: flex; gap: var(--s4); align-items: flex-start; }
+.tunggu-mulai .body > .ms { font-size: 44px; color: var(--md-primary); flex: none; }
+.tunggu-mulai h2 { margin: 0 0 6px; }
+.tunggu-mulai p { margin: 6px 0; }
 
 /* Console: price + customer-tablet link in one tidy strip */
 .infobar {
@@ -2409,3 +2414,7 @@ select.in.in-kecil { width: auto; min-width: 0; padding: 6px 34px 6px 12px; font
 .rating-ulasan b { display: block; font-size: 15px; }
 .rating-ulasan b .ms { font-size: 18px; vertical-align: -3px; color: var(--c-primary); }
 .rating-ulasan .muted { font-size: 13px; line-height: 18px; }
+
+/* Tablet: cash limit, shown before the customer signs */
+.batas-tunai { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 14px; border-radius: var(--r-md, 12px); background: var(--gold-soft); color: var(--c-text); font-size: 14px; line-height: 20px; }
+.batas-tunai .ms { color: var(--c-primary); font-size: 22px; flex: none; }

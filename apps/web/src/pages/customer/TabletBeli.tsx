@@ -2,7 +2,7 @@
 // recorded, picks how to pay and signs the purchase agreement, then signs the handover after paying.
 import { useState, type ReactNode } from 'react';
 import { DOC_TITLE, METODE_BAYAR_LABEL, gramasi, pernyataanPembelian, rupiah, terbilang, totalTx, type MetodeBayar, type Transaction, identitas } from '@rajaemas/shared';
-import { Timeline } from '../../components/customer';
+import { BatasTunai, Timeline } from '../../components/customer';
 import TidakJadi from '../../components/TidakJadi';
 
 type Post = (p: string, b: unknown) => Promise<unknown> | void;
@@ -137,6 +137,7 @@ export function BeliApproval({ tx, post, SignaturePad }: { tx: Transaction; post
                   ? 'Bayar tunai kepada petugas di counter ini.'
                   : 'Pilih tunai atau transfer bank.'}
             </div>
+            <BatasTunai total={totalTx(tx, 'final')} tunai={metode === 'tunai'} />
             <label className="f">Tanda tangan Anda</label>
             <SignaturePad onChange={setSig} />
             <label style={{ display: 'flex', gap: 8, margin: '12px 0', fontSize: 14 }}>

@@ -743,3 +743,10 @@ END $$;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_id text;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_nama text;
 ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_alamat text;
+
+-- v44: QA antrian. Mesin antrian memberi tahu saat CS menekan "Mulai layanan" (mulai_at) dan jenis layanan tiket
+-- (jual | beli | cek). Selama tiket yang dipanggil belum dimulai, formulir identitas di konsol CS terkunci; jenis
+-- transaksi baru mengikuti jenis tiket.
+ALTER TABLE antrian_panggilan ADD COLUMN IF NOT EXISTS mulai_at timestamptz;
+ALTER TABLE antrian_panggilan ADD COLUMN IF NOT EXISTS jenis text;
+CREATE INDEX IF NOT EXISTS antrian_panggilan_mulai_idx ON antrian_panggilan (branch_id, mulai_at) WHERE mulai_at IS NOT NULL;

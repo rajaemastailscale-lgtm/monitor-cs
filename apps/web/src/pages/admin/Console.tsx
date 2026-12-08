@@ -210,6 +210,8 @@ export default function Console() {
         </div>
         {!live.ready ? (
           <div className="muted">Memuat status counter…</div>
+        ) : !tx && belumDimulai(live.antrianCall) ? (
+          <TungguMulai call={live.antrianCall!} />
         ) : !tx ? (
           <NewTx counterId={counterId!} run={run} live={live} idvEnabled={me.idv} demo={!!me.staff.demo} />
         ) : tx.status === 'aktif' ? (
@@ -376,7 +378,13 @@ function AntrianBar({ call, counterId, counterName, txId, run }: { call: Antrian
               {menunggu.source === 'manual' && ' · diketik CS'}
             </div>
           </div>
-          <span className="muted antrian-hint">{txId ? 'Tutup transaksi ini dulu; nomor tercatat saat transaksi berikutnya dimulai.' : 'Nomor ini tercatat otomatis saat Anda memulai transaksi.'}</span>
+          <span className="muted antrian-hint">
+            {txId
+              ? 'Tutup transaksi ini dulu; nomor tercatat saat transaksi berikutnya dimulai.'
+              : menunggu.menungguMulai
+                ? 'Tekan Mulai layanan di aplikasi Antrian untuk membuka formulir pelanggan.'
+                : 'Nomor ini tercatat otomatis saat Anda memulai transaksi.'}
+          </span>
           <button className="btn ghost sm" onClick={() => run(() => api(`/api/counters/${counterId}/antrian/${menunggu.id}/abaikan`, { body: {} }), 'Panggilan diabaikan')}>
             Abaikan
           </button>
@@ -404,6 +412,31 @@ function AntrianBar({ call, counterId, counterName, txId, run }: { call: Antrian
           Catat
         </button>
       </form>
+    </div>
+  );
+}
+
+/** Called ticket not started yet at the queue machine (and still fresh): the identity form waits. */
+const belumDimulai = (call: AntrianCall | null) =>
+  !!call?.menungguMulai && call.status === 'dipanggil' && Date.now() - new Date(call.calledAt).getTime() < PANGGILAN_BERLAKU_MS;
+
+/** In place of the identity form until CS presses "Mulai layanan" in the queue app. */
+function TungguMulai({ call }: { call: AntrianCall }) {
+  return (
+    <div className="card tunggu-mulai">
+      <div className="body">
+        <span className="ms" aria-hidden>
+          lock_clock
+        </span>
+        <div>
+          <h2>Antrian {call.ticket} sedang dipanggil</h2>
+          <p>
+            Setelah pelanggan duduk di depan counter, tekan <b>Mulai layanan</b> di aplikasi Antrian. Formulir KTP dan data pelanggan terbuka otomatis
+            {call.jenis ? <> dengan jenis transaksi <b>{JENIS_TX_LABEL[call.jenis]}</b></> : null}.
+          </p>
+          <p className="muted">Pelanggan tidak datang? Lewati nomornya di aplikasi Antrian, atau tekan Abaikan di atas.</p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -501,6 +534,51 @@ function HargaBar({ me, onSaved, run }: { me: Me; onSaved: () => void; run: (fn:
 }
 
 type KtpSource = 'baki' | 'device' | 'file';
+/**
+ * Birth date typed as on the KTP (DD-MM-YYYY), digits only: the dashes come by themselves. The browser date picker
+ * follows the device language (MM/DD/YYYY on some) and needs scrolling decades back. value/onChange: YYYY-MM-DD,
+ * '' while incomplete or not a real date.
+ */
+/** YYYY-MM-DD that exists on the calendar, from 1900 up to today. */
+function tglSah(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return false;
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCMonth() === m - 1 && t.getUTCDate() === d && y >= 1900 && t.getTime() <= Date.now();
+}
+
+function TanggalLahir({ value, onChange }: { value: string; onChange: (iso: string) => void }) {
+  const [teks, setTeks] = useState(isoToDmy(value));
+  // filled from the KTP or a known customer
+  useEffect(() => {
+    if (value && value !== dmyToIso(teks)) setTeks(isoToDmy(value));
+  }, [value]);
+  const angka = teks.replace(/\D/g, '');
+  const salah = angka.length === 8 && !tglSah(dmyToIso(teks));
+  return (
+    <div className="grow">
+      <input
+        className="in"
+        inputMode="numeric"
+        placeholder="HH-BB-TTTT, mis. 17-08-1985"
+        aria-label="Tanggal lahir (hari-bulan-tahun)"
+        aria-invalid={salah || undefined}
+        value={teks}
+        maxLength={10}
+        onChange={(e) => {
+          const n = e.target.value.replace(/\D/g, '').slice(0, 8);
+          const t = [n.slice(0, 2), n.slice(2, 4), n.slice(4)].filter(Boolean).join('-');
+          setTeks(t);
+          const i = dmyToIso(t);
+          onChange(tglSah(i) ? i : '');
+        }}
+        style={{ width: '100%' }}
+      />
+      {salah && <div className="error" style={{ margin: '4px 0 0', fontSize: 12 }}>Tanggal tidak ada atau di masa depan. Tulis hari-bulan-tahun, mis. 17-08-1985.</div>}
+    </div>
+  );
+}
+
 const isoToDmy = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v.split('-').reverse().join('-') : '');
 const dmyToIso = (v: string | null) => (v && /^\d{2}-\d{2}-\d{4}$/.test(v) ? v.split('-').reverse().join('-') : '');
 
@@ -547,7 +625,12 @@ function NewTx({
   const [idJenis, setIdJenis] = useState<IdJenis>('ktp');
   const isKtp = idJenis === 'ktp';
   const docLabel = ID_JENIS_LABEL[idJenis];
-  const [jenis, setJenis] = useState<TxJenis>('jual');
+  // The type the customer chose for the ticket at the kiosk, if the queue machine sent it.
+  const tiket = live.antrianCall?.status === 'dipanggil' ? live.antrianCall : null;
+  const [jenis, setJenis] = useState<TxJenis>(tiket?.jenis ?? 'jual');
+  useEffect(() => {
+    if (tiket?.jenis) setJenis(tiket.jenis);
+  }, [tiket?.id, tiket?.jenis]);
   const [ktp, setKtp] = useState<{ ref: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -835,7 +918,15 @@ function NewTx({
             );
           }}
         >
-          <label className="f">Jenis transaksi</label>
+          <label className="f">
+            Jenis transaksi
+            {tiket?.jenis && (
+              <small className="muted">
+                {' '}
+                · {tiket.jenis === jenis ? `sesuai tiket antrian ${tiket.ticket}` : `tiket antrian ${tiket.ticket}: ${JENIS_TX_LABEL[tiket.jenis]}`}
+              </small>
+            )}
+          </label>
           <div className="chips">
             {JENIS_TX_PILIHAN.map((j) => (
               <button type="button" key={j} className={`chip ${jenis === j ? 'on' : ''}`} onClick={() => setJenis(j)}>
@@ -870,7 +961,7 @@ function NewTx({
           )}
           <label className="f">Tanggal lahir{idvEnabled || !isKtp ? ' (wajib)' : ''}</label>
           <div className="row" style={{ alignItems: 'center', gap: 10 }}>
-            <input className="in grow" type="date" value={c.tglLahir} onChange={(e) => setC({ ...c, tglLahir: e.target.value })} />
+            <TanggalLahir value={c.tglLahir} onChange={(tglLahir) => setC((prev) => ({ ...prev, tglLahir }))} />
             {umur(isoToDmy(c.tglLahir)) != null && <span className="pill">Usia {umur(isoToDmy(c.tglLahir))} tahun</span>}
           </div>
           <div className="row" style={{ gap: 10 }}>
@@ -1899,7 +1990,7 @@ function DoneTx({
   // Bank transfers are paid by Finance pusat; cash is handed over by CS. Admins keep the upload as a fallback.
   const fileRef = useRef<HTMLInputElement>(null);
   const [bukti, setBukti] = useState<string | null>(null);
-  const close = () => run(() => api(`/api/counters/${counterId}/close`, { body: {} }));
+  const close = () => run(() => api(`/api/counters/${counterId}/close`, { body: {} }), 'Berhasil, pelayanan selesai.');
   const total = totalTx(tx, 'final');
 
   if (tx.status === 'dicek') return <CekDone tx={tx} run={run} close={close} waGateway={waGateway} />;

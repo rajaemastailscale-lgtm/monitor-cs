@@ -168,19 +168,53 @@ export function startAntrian() {
 // "A012 ke Counter 2" (from the queue machine, or typed by CS) shows on the console of Counter 2 until CS starts the transaction (the call is then served
 // and its ticket goes with service.started/finished), another ticket is called there, or 15 minutes pass.
 
-const CALL_COLS = 'p.id, p.counter_id, p.ticket, p.service, p.source, p.status, p.tx_id, p.panggil_ke, p.called_at';
+const CALL_COLS = 'p.id, p.counter_id, p.ticket, p.service, p.jenis, p.source, p.status, p.tx_id, p.panggil_ke, p.called_at, p.mulai_at';
 const callOut = (p: any) =>
-  p && { id: p.id, ticket: p.ticket, service: p.service, source: p.source, status: p.status, txId: p.tx_id, recalls: p.panggil_ke - 1, calledAt: iso(p.called_at) };
+  p && {
+    id: p.id,
+    ticket: p.ticket,
+    service: p.service,
+    /** jual | beli | cek: the transaction type the customer chose for this ticket */
+    jenis: p.jenis ?? null,
+    source: p.source,
+    status: p.status,
+    txId: p.tx_id,
+    recalls: p.panggil_ke - 1,
+    calledAt: iso(p.called_at),
+    startedAt: iso(p.mulai_at),
+    // The customer is called but CS has not pressed "Mulai layanan" at the queue machine yet. Only in a branch whose
+    // queue machine sends that (any start in 30 days), so counters keep working while it does not.
+    menungguMulai: p.status === 'dipanggil' && p.source === 'api' && !p.mulai_at && !!p.cabang_mulai,
+  };
+
+/** Ticket type: service_type from the queue machine, else read from the service name ("Jual emas"). */
+export function jenisLayanan(type: unknown, nama: unknown): 'jual' | 'beli' | 'cek' | null {
+  const t = String(type ?? '').trim().toLowerCase();
+  if (t === 'jual' || t === 'beli' || t === 'cek') return t;
+  const s = String(nama ?? '').toLowerCase();
+  if (/cek|periksa|uji/.test(s)) return 'cek';
+  if (/buy\s*back|jual/.test(s)) return 'jual';
+  if (/beli/.test(s)) return 'beli';
+  return null;
+}
 
 /** What the console shows: a call still waiting, or the one whose customer is being served now. */
 export async function panggilanCounter(counterId: string) {
   const p = await one(
-    `SELECT ${CALL_COLS} FROM antrian_panggilan p JOIN counters c ON c.id = p.counter_id
+    `SELECT ${CALL_COLS},
+            EXISTS (SELECT 1 FROM antrian_panggilan m WHERE m.branch_id = p.branch_id AND m.mulai_at > now() - interval '30 days') AS cabang_mulai
+       FROM antrian_panggilan p JOIN counters c ON c.id = p.counter_id
       WHERE p.counter_id = $1 AND ((p.status = 'dipanggil' AND p.called_at > now() - $2::interval) OR (p.tx_id IS NOT NULL AND p.tx_id = c.active_tx_id))
       ORDER BY p.called_at DESC LIMIT 1`,
     [counterId, BERLAKU],
   );
   return callOut(p);
+}
+
+/** Ticket called to this counter whose service has not been started at the queue machine: the identity form waits. */
+export async function tiketBelumDimulai(counterId: string): Promise<string | null> {
+  const c = await panggilanCounter(counterId);
+  return c?.menungguMulai ? c.ticket : null;
 }
 
 let siar: ((counterId: string, call: ReturnType<typeof callOut>) => void) | null = null;
@@ -195,22 +229,38 @@ export function rapikanTiket(raw: unknown): string | null {
 }
 
 /** A call to a counter. The same ticket called again only moves called_at; an older waiting call is superseded. */
-export async function panggil(counterId: string, ticket: string, { source, service = null, at = null }: { source: 'api' | 'manual'; service?: string | null; at?: Date | null }) {
+export async function panggil(
+  counterId: string,
+  ticket: string,
+  { source, service = null, jenis = null, mulai = false, at = null }: { source: 'api' | 'manual'; service?: string | null; jenis?: string | null; mulai?: boolean; at?: Date | null },
+) {
   const c = await one('SELECT id, branch_id FROM counters WHERE id = $1', [counterId]);
   if (!c) throw new Error('counter tidak ada');
+  // Called again with started=true is the start, not a recall: the customer is not called once more.
   const ulang = await one(
-    `UPDATE antrian_panggilan p SET called_at = COALESCE($3, now()), panggil_ke = panggil_ke + 1, service = COALESCE($4, service)
+    `UPDATE antrian_panggilan p
+        SET called_at = CASE WHEN $7::boolean THEN called_at ELSE COALESCE($3, now()) END,
+            panggil_ke = CASE WHEN $7::boolean THEN panggil_ke ELSE panggil_ke + 1 END,
+            service = COALESCE($4, service), jenis = COALESCE($6, jenis), mulai_at = CASE WHEN $7::boolean THEN COALESCE(mulai_at, now()) ELSE mulai_at END
       WHERE counter_id = $1 AND ticket = $2 AND status = 'dipanggil' AND called_at > now() - $5::interval RETURNING ${CALL_COLS}`,
-    [counterId, ticket, at, service, BERLAKU],
+    [counterId, ticket, at, service, BERLAKU, jenis, mulai],
   );
   const p =
     ulang ??
     (await one(
       `WITH lama AS (UPDATE antrian_panggilan SET status = 'diganti' WHERE counter_id = $1 AND status = 'dipanggil')
-       INSERT INTO antrian_panggilan AS p (branch_id, counter_id, ticket, service, source, called_at) VALUES ($2,$1,$3,$4,$5,COALESCE($6, now())) RETURNING ${CALL_COLS}`,
-      [counterId, c.branch_id, ticket, service, source, at],
+       INSERT INTO antrian_panggilan AS p (branch_id, counter_id, ticket, service, jenis, source, called_at, mulai_at)
+       VALUES ($2,$1,$3,$4,$7,$5,COALESCE($6, now()),CASE WHEN $8::boolean THEN now() END) RETURNING ${CALL_COLS}`,
+      [counterId, c.branch_id, ticket, service, source, at, jenis, mulai],
     ));
   await umumkan(counterId);
+  return callOut(p);
+}
+
+/** CS pressed "Mulai layanan" at the queue machine: the customer is at the counter, the identity form opens. */
+export async function mulaiPanggilan(id: string) {
+  const p = await one(`UPDATE antrian_panggilan p SET mulai_at = COALESCE(mulai_at, now()) WHERE id = $1 AND status = 'dipanggil' RETURNING ${CALL_COLS}`, [id]);
+  if (p) await umumkan(p.counter_id);
   return callOut(p);
 }
 
@@ -325,9 +375,21 @@ export async function antrianRoutes(app: FastifyInstance) {
       if (isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 3600_000) throw new ApiError(400, 'bad_request', 'called_at harus waktu ISO 8601 dalam satu jam terakhir');
     }
     const service = b.service == null || b.service === '' ? null : String(b.service).slice(0, 60);
-    const call = await panggil(counterId, ticket, { source: 'api', service, at });
+    if (b.service_type != null && b.service_type !== '' && !['jual', 'beli', 'cek'].includes(String(b.service_type)))
+      throw new ApiError(400, 'bad_request', 'service_type harus jual, beli, atau cek');
+    if (b.started != null && typeof b.started !== 'boolean') throw new ApiError(400, 'bad_request', 'started harus true atau false');
+    const call = await panggil(counterId, ticket, { source: 'api', service, jenis: jenisLayanan(b.service_type, service), mulai: b.started === true, at });
     const c = await one(`${COUNTER} WHERE c.id = $1`, [counterId]);
     return { call: callApi(call), counter: { id: c.id, name: c.nama, status: c.active_tx_id ? 'serving' : 'available' }, branch: cabangOut(c) };
+  });
+
+  // CS pressed "Mulai layanan" at the queue machine: the customer is at the counter, the identity form opens.
+  app.post('/calls/:id/start', async (req) => {
+    const { id } = req.params as { id: string };
+    const p = UUID.test(id) ? await one('SELECT status FROM antrian_panggilan WHERE id = $1', [id]) : null;
+    if (!p) throw new ApiError(404, 'call_not_found', 'Panggilan tidak ada');
+    if (p.status !== 'dipanggil') throw new ApiError(409, 'call_closed', `Panggilan sudah ${STATUS_CALL[p.status] ?? p.status}`);
+    return { call: callApi(await mulaiPanggilan(id)) };
   });
 
   app.delete('/calls/:id', async (req) => {
@@ -389,5 +451,16 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const STATUS_CALL: Record<string, string> = { dipanggil: 'called', dilayani: 'served', diganti: 'superseded', batal: 'cancelled' };
 /** A call as the queue machine sees it (English names, like the events). */
 const callApi = (p: any) =>
-  p && { id: p.id, ticket: p.ticket, service: p.service, source: p.source, status: STATUS_CALL[p.status] ?? p.status, recalls: p.recalls, called_at: p.calledAt, transaction_id: p.txId };
+  p && {
+    id: p.id,
+    ticket: p.ticket,
+    service: p.service,
+    service_type: p.jenis,
+    source: p.source,
+    status: STATUS_CALL[p.status] ?? p.status,
+    recalls: p.recalls,
+    called_at: p.calledAt,
+    started_at: p.startedAt,
+    transaction_id: p.txId,
+  };
 const STATUS_KIRIM: Record<string, string> = { antre: 'pending', terkirim: 'delivered', gagal: 'failed', dilewati: 'superseded', tarik: 'pull_only', uji: 'test' };

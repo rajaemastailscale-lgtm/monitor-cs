@@ -60,12 +60,18 @@ export interface AntrianCall {
   id: string;
   ticket: string;
   service: string | null;
+  /** Transaction type of the ticket (chosen by the customer at the kiosk). */
+  jenis: 'jual' | 'beli' | 'cek' | null;
   source: 'api' | 'manual';
   /** dipanggil = waiting for CS; dilayani = its customer is the transaction now open. */
   status: 'dipanggil' | 'dilayani' | 'diganti' | 'batal';
   txId: string | null;
   recalls: number;
   calledAt: string;
+  /** CS pressed "Mulai layanan" at the queue machine. */
+  startedAt: string | null;
+  /** Called, not started yet at the queue machine: the identity form stays locked. */
+  menungguMulai: boolean;
 }
 
 export interface CounterLive {
