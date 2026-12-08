@@ -6,6 +6,38 @@ import type { Transaction } from '@rajaemas/shared';
 import { captureJpeg, cameraSupported } from './deviceCam';
 
 const tunggu = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const UKURAN = { width: { ideal: 1280 }, height: { ideal: 720 } };
+const DEPAN = /front|depan|user|facetime|selfie/i;
+const BELAKANG = /back|rear|belakang|environment/i;
+const hadapan = (s: MediaStream) => s.getVideoTracks()[0]?.getSettings().facingMode;
+const tutup = (s: MediaStream) => s.getTracks().forEach((t) => t.stop());
+
+/**
+ * Always the front (customer-facing) camera. "facingMode: user" alone is only a preference and some tablets still
+ * open the back camera, so: require it; else pick the camera whose name says front; else the preference.
+ */
+export async function bukaKameraDepan(): Promise<MediaStream> {
+  const md = navigator.mediaDevices;
+  try {
+    return await md.getUserMedia({ video: { facingMode: { exact: 'user' }, ...UKURAN }, audio: false });
+  } catch {
+    /* the browser cannot require it: look further */
+  }
+  const s = await md.getUserMedia({ video: { facingMode: 'user', ...UKURAN }, audio: false });
+  if (hadapan(s) === 'user') return s;
+  // camera names are known once access was granted
+  const kamera = (await md.enumerateDevices().catch(() => [] as MediaDeviceInfo[])).filter((d) => d.kind === 'videoinput');
+  const sekarang = s.getVideoTracks()[0]?.getSettings().deviceId;
+  const depan = kamera.find((d) => DEPAN.test(d.label)) ?? (BELAKANG.test(kamera.find((d) => d.deviceId === sekarang)?.label ?? '') ? kamera.find((d) => d.deviceId !== sekarang && !BELAKANG.test(d.label)) : undefined);
+  if (!depan || depan.deviceId === sekarang) return s;
+  try {
+    const lain = await md.getUserMedia({ video: { deviceId: { exact: depan.deviceId }, ...UKURAN }, audio: false });
+    tutup(s);
+    return lain;
+  } catch {
+    return s;
+  }
+}
 
 /** The step as photographed: the step itself while the transaction runs, then step + status (waiting, paid, …). */
 export const tahapFoto = (tx: Pick<Transaction, 'step' | 'status'>) => (tx.status === 'aktif' ? tx.step : `${tx.step}:${tx.status}`);
@@ -28,8 +60,7 @@ export function useFotoTahap(token: string, tx: Transaction | null) {
     // In the page (some browsers give no frames to a detached video) but invisible and untouchable.
     Object.assign(v.style, { position: 'fixed', left: '0', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none', zIndex: '-1' });
     document.body.appendChild(v);
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false })
+    bukaKameraDepan()
       .then((s) => {
         if (batal) return s.getTracks().forEach((t) => t.stop());
         stream.current = s;
