@@ -2418,3 +2418,8 @@ select.in.in-kecil { width: auto; min-width: 0; padding: 6px 34px 6px 12px; font
 /* Tablet: cash limit, shown before the customer signs */
 .batas-tunai { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding: 10px 14px; border-radius: var(--r-md, 12px); background: var(--gold-soft); color: var(--c-text); font-size: 14px; line-height: 20px; }
 .batas-tunai .ms { color: var(--c-primary); font-size: 22px; flex: none; }
+
+/* Console: KTP picture shown as soon as it is taken; the reading runs on top of it */
+.ktp-pratinjau { position: relative; margin-bottom: 8px; border-radius: 12px; overflow: hidden; background: #17110f; }
+.ktp-pratinjau img { display: block; width: 100%; max-height: 220px; object-fit: contain; }
+.ktp-membaca { position: absolute; left: 8px; bottom: 8px; padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 12px; font-weight: 600; animation: pulse 1.6s ease-in-out infinite; }

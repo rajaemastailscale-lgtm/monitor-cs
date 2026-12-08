@@ -45,7 +45,7 @@ import {
 import { api, fmtTime, getToken, setToken, useCounterLive, type AntrianCall, type UnassignedXrf } from '../../api';
 import { ELEMENT_NAMES } from '../../components/customer';
 import { CamPanel, CheckSlider, RunClock, ItemTable, Qr, RekeningBadge, ScaleBadge, StepBar, TopBar, scaleSourceText, useToast } from '../../components/ui';
-import { DeviceVideo, captureJpegTunggu, useVideoDevices } from '../../components/deviceCam';
+import { DeviceVideo, captureJpeg, captureJpegTunggu, useVideoDevices } from '../../components/deviceCam';
 import { BeliDone, BeliItems } from './Beli';
 import { TtdCs } from '../../components/TtdCs';
 import { FotoProfil } from '../../components/FotoProfil';
@@ -694,7 +694,10 @@ function NewTx({
     if (source === 'device' && devices[0] && !devices.some((d) => d.deviceId === deviceId)) setDeviceId(devices[0].deviceId);
   }, [devices, source]);
 
-  async function readKtp(body: { fromCamera?: boolean; image?: string; mentah?: boolean }) {
+  /** The picture just taken, shown at once while the server stores and reads it. */
+  const [pratinjau, setPratinjau] = useState<string | null>(null);
+  async function readKtp(body: { fromCamera?: boolean; image?: string; mentah?: boolean }, foto?: string | null) {
+    if (foto) setPratinjau(foto);
     setBusy(true);
     setNote('');
     setIdv(null);
@@ -717,6 +720,7 @@ function NewTx({
       }>(`/api/counters/${counterId}/ktp`, { body: { ...body, jenis: idJenis } });
       const detik = ((performance.now() - mulai) / 1000).toLocaleString('id-ID', { maximumFractionDigits: 1 });
       setKtp({ ref: r.ref, preview: r.preview });
+      setPratinjau(null);
       setC((prev) => ({
         ...prev,
         nik: isKtp ? (r.nik ?? prev.nik) : prev.nik,
@@ -735,6 +739,7 @@ function NewTx({
           : `${r.note ? r.note + '. ' : ''}Isi data manual.`,
       );
     } catch (e: any) {
+      setPratinjau(null);
       setNote(e.message);
     } finally {
       setBusy(false);
@@ -777,6 +782,7 @@ function NewTx({
     if (j === idJenis) return;
     setIdJenis(j);
     setKtp(null);
+    setPratinjau(null);
     setNote('');
     setIdv(null);
     setIdvError(null);
@@ -818,12 +824,17 @@ function NewTx({
             ))}
           </div>
 
-          {ktp && <img src={ktp.preview} alt={`Foto ${docLabel}`} style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 12, background: '#17110f', marginBottom: 8 }} />}
+          {(pratinjau || ktp) && (
+            <div className="ktp-pratinjau">
+              <img src={pratinjau ?? ktp!.preview} alt={`Foto ${docLabel}`} />
+              {busy && <span className="ktp-membaca">Membaca {docLabel}…</span>}
+            </div>
+          )}
 
           {source === 'baki' && (
             <>
               {!ktp && <CamPanel src={live.frames.baki} live={{ feed: live.feed, cam: 'baki' }} empty={live.agentOnline ? 'Menyalakan kamera baki…' : 'Kamera baki offline — pakai kamera perangkat atau unggah file'} />}
-              <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !live.frames.baki} onClick={() => readKtp({ fromCamera: true })}>
+              <button className="btn sm" style={{ marginTop: 10 }} disabled={busy || !live.frames.baki} onClick={() => readKtp({ fromCamera: true }, live.feed.latest.baki ?? live.frames.baki)}>
                 📷 {ktp ? 'Foto ulang dari kamera baki' : 'Ambil dari kamera baki'}
               </button>
             </>
@@ -861,8 +872,14 @@ function NewTx({
                     onClick={async () => {
                       // full camera resolution: the server keeps this original (foto mentah) next to the compressed copy
                       setNote('Mengambil gambar…');
-                      const img = await captureJpegTunggu(() => videoRef.current, Infinity, 0.85);
-                      if (img) readKtp({ image: img, mentah: true });
+                      // a small copy first, on screen at once; the full-size picture is made after it is painted
+                      const cepat = await captureJpegTunggu(() => videoRef.current, 960, 0.7);
+                      if (cepat) {
+                        setPratinjau(cepat);
+                        await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+                      }
+                      const img = cepat && captureJpeg(videoRef.current, Infinity, 0.85);
+                      if (img) readKtp({ image: img, mentah: true }, cepat);
                       else setNote('Kamera belum menampilkan gambar. Tunggu sampai gambar kamera muncul di atas, pilih kamera lain, atau unggah file.');
                     }}
                   >
@@ -885,7 +902,10 @@ function NewTx({
             hidden
             onChange={async (e) => {
               const f = e.target.files?.[0];
-              if (f) await readKtp({ image: await fileToDataUrl(f) });
+              if (f) {
+                const img = await fileToDataUrl(f);
+                await readKtp({ image: img }, img);
+              }
               e.target.value = '';
             }}
           />
