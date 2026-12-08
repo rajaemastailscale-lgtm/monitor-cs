@@ -590,6 +590,8 @@ interface UlasanRow {
   placeId: string | null;
   placeNama: string | null;
   placeAlamat: string | null;
+  /** false: the Google place found earlier does not name this branch's area */
+  cocok: boolean | null;
 }
 
 /**
@@ -608,7 +610,8 @@ function UlasanGoogleCard({ toast }: { toast: (m: string) => void }) {
     load();
   }, []);
   if (!d) return null;
-  const daftar = d.cabang.filter((c) => timpa || !c.url);
+  // a link that does not match its branch is searched again too
+  const daftar = d.cabang.filter((c) => timpa || !c.url || c.cocok === false);
   const mulai = async () => {
     setGagal({});
     const g: Record<string, string> = {};
@@ -631,10 +634,14 @@ function UlasanGoogleCard({ toast }: { toast: (m: string) => void }) {
   };
   const k = cari.trim().toLowerCase();
   const terisi = d.cabang.filter((c) => c.url).length;
+  const salah = d.cabang.filter((c) => c.cocok === false).length;
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <header>
-        Link ulasan Google semua cabang <small>{terisi} dari {d.cabang.length} cabang sudah punya QR ulasan</small>
+        Link ulasan Google semua cabang{' '}
+        <small>
+          {terisi} dari {d.cabang.length} cabang sudah punya QR ulasan{salah ? ` · ${salah} perlu dicek` : ''}
+        </small>
       </header>
       <div className="body">
         <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
@@ -678,6 +685,11 @@ function UlasanGoogleCard({ toast }: { toast: (m: string) => void }) {
                         <span className="bad" style={{ fontSize: 13 }}>{gagal[c.id]}</span>
                       ) : c.placeNama ? (
                         <>
+                          {c.cocok === false && (
+                            <div className="bad" style={{ fontSize: 13 }}>
+                              Bukan tempat cabang ini? Cari ulang atau isi link yang benar.
+                            </div>
+                          )}
                           {c.placeNama}
                           <div className="muted" style={{ fontSize: 12 }}>{c.placeAlamat}</div>
                         </>

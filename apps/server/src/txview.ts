@@ -4,6 +4,7 @@ import { q } from './db.ts';
 import { fileUrl } from './storage.ts';
 import { notaSlug, reportSlug } from './auth.ts';
 import { docUrl, meteraiRef } from './documents.ts';
+import { cocokCabang } from './places.ts';
 
 function phase(row: any, prefix: 'awal' | 'val', xrf: XrfPoint[]): PhaseData {
   return {
@@ -35,7 +36,7 @@ export async function loadTxMany(ids: string[]): Promise<Transaction[]> {
   // Remote database (Layerbase): run the independent queries in parallel.
   const [txRows, itemRows, xrfRows, logs, docRows, beliRows] = await Promise.all([
     q(
-      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, b.maps_url AS b_maps_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto,
+      `SELECT t.*, b.nama AS b_nama, b.alamat AS b_alamat, b.google_review_url AS b_review_url, b.google_place_nama AS b_place_nama, b.google_place_alamat AS b_place_alamat, b.maps_url AS b_maps_url, c.nama AS c_nama, s.nama AS s_nama, s.foto_path AS s_foto,
               (SELECT count(*)::int FROM tablet_foto f WHERE f.tx_id = t.id) AS n_foto_tablet
          FROM transactions t
          JOIN branches b ON b.id = t.branch_id
@@ -122,7 +123,8 @@ function buildTx(t: any, itemRows: any[], xrfRows: any[], logs: any[], docRows: 
     no: t.no,
     step: t.step,
     status: t.status,
-    branch: { id: t.branch_id, nama: t.b_nama, alamat: t.b_alamat, googleReviewUrl: t.b_review_url, mapsUrl: t.b_maps_url },
+    branch: { id: t.branch_id, nama: t.b_nama, alamat: t.b_alamat, // a review link of a Google place from another area is never shown to the customer (the branch's Maps link is)
+      googleReviewUrl: t.b_place_nama && !cocokCabang(t.b_nama, { nama: t.b_place_nama, alamat: t.b_place_alamat }) ? null : t.b_review_url, mapsUrl: t.b_maps_url },
     counter: { id: t.counter_id, nama: t.c_nama },
     staff: { id: t.staff_id, nama: t.s_nama, foto: fileUrl(t.s_foto) },
     customer: t.customer,

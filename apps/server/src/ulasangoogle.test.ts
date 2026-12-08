@@ -46,9 +46,13 @@ test('link ulasan Google dicari lewat Google Places', { skip: TEST_DATABASE_URL 
   const B = await cabang('BBB');
   const C = await cabang('CCC');
   const D = await cabang('DDD');
-  jawab[`AAA${x}`] = { status: 'OK', candidates: [{ place_id: `pA${x}`, name: 'Raja Emas Indonesia - AAA', formatted_address: 'Jl. A' }] };
+  const E = await cabang('EEE');
+  jawab[`AAA${x}`] = { status: 'OK', candidates: [{ place_id: `pA${x}`, name: `Raja Emas Indonesia - AAA${x}`, formatted_address: 'Jl. A' }] };
   jawab[`BBB${x}`] = { status: 'OK', candidates: [{ place_id: `pB${x}`, name: 'Toko Emas Lain', formatted_address: 'Jl. B' }] };
-  jawab[`CCC${x}`] = { status: 'OK', candidates: [{ place_id: `pA${x}`, name: 'Raja Emas Indonesia - AAA', formatted_address: 'Jl. A' }] };
+  // same Google place as A, its address happens to name CCC too
+  jawab[`CCC${x}`] = { status: 'OK', candidates: [{ place_id: `pA${x}`, name: `Raja Emas Indonesia - AAA${x}`, formatted_address: `Jl. A, CCC${x}` }] };
+  // a Raja Emas store of another area (e.g. Kalideres when looking for Cengkareng)
+  jawab[`EEE${x}`] = { status: 'OK', candidates: [{ place_id: `pE${x}`, name: `Raja Emas Indonesia - AAA${x}`, formatted_address: 'Jl. A' }] };
   const akun = async (u: string, role: string) => {
     await q(`INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)`, [A, u.toUpperCase(), u, hashPin(PIN), role]);
     return (await app.inject({ method: 'POST', url: '/api/login', payload: { username: u, pin: PIN } })).json().token as string;
@@ -64,13 +68,24 @@ test('link ulasan Google dicari lewat Google Places', { skip: TEST_DATABASE_URL 
   assert.equal(a.url, `https://search.google.com/local/writereview?placeid=pA${x}`);
   const rowA = await one('SELECT google_review_url, google_place_nama FROM branches WHERE id = $1', [A]);
   assert.equal(rowA.google_review_url, a.url);
-  assert.equal(rowA.google_place_nama, 'Raja Emas Indonesia - AAA');
+  assert.equal(rowA.google_place_nama, `Raja Emas Indonesia - AAA${x}`);
   assert.equal((await cari(pusat, A)).json().dilewati, true, 'yang sudah punya link dilewati');
   assert.match((await cari(pusat, B)).json().error, /bukan toko Raja Emas/);
   assert.match((await cari(pusat, C)).json().error, /sudah dipakai/, 'satu tempat Google untuk satu cabang');
   assert.match((await cari(pusat, D)).json().error, /tidak ditemukan/);
+  assert.match((await cari(pusat, E)).json().error, /bukan cabang/, 'Raja Emas wilayah lain tidak dipakai');
+  assert.equal((await one('SELECT google_review_url FROM branches WHERE id = $1', [E])).google_review_url, null);
+  // a link saved earlier for a place of another area: flagged, searched again, and never shown to the customer
+  await q(`UPDATE branches SET google_review_url = 'https://salah', google_place_id = $2, google_place_nama = $3, google_place_alamat = 'Jl. A' WHERE id = $1`, [
+    E,
+    `pX${x}`,
+    `Raja Emas Indonesia - AAA${x}`,
+  ]);
+  assert.notEqual((await cari(pusat, E)).json().dilewati, true, 'link yang salah dicari ulang');
   assert.equal((await one('SELECT google_review_url FROM branches WHERE id = $1', [B])).google_review_url, null);
   const daftar = (await app.inject({ url: '/api/admin/ulasan-google', headers: { authorization: `Bearer ${pusat}` } })).json();
   assert.equal(daftar.aktif, true);
-  assert.equal(daftar.cabang.find((c: any) => c.id === A).placeNama, 'Raja Emas Indonesia - AAA');
+  assert.equal(daftar.cabang.find((c: any) => c.id === A).placeNama, `Raja Emas Indonesia - AAA${x}`);
+  assert.equal(daftar.cabang.find((c: any) => c.id === A).cocok, true);
+  assert.equal(daftar.cabang.find((c: any) => c.id === E).cocok, false, 'link tempat wilayah lain ditandai');
 });

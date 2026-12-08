@@ -48,7 +48,7 @@ import {
   kurangSerial,
 } from '@rajaemas/shared';
 import { cleanAgama, cleanDob, readIdDoc, readKtp } from './ktp.ts';
-import { cariTempat, placesEnabled, reviewUrl } from './places.ts';
+import { cariTempat, cocokCabang, placesEnabled, reviewUrl } from './places.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q, urutCounter } from './db.ts';
@@ -536,13 +536,12 @@ export async function routes(app: FastifyInstance) {
   // ---------- Admin pusat: link ulasan Google tiap cabang, dicari lewat Google Places (pusatOf: below) ----------
   app.get('/api/admin/ulasan-google', async (req) => {
     await pusatOf(req);
-    return {
-      aktif: placesEnabled(),
-      cabang: await q(
-        `SELECT id, kode, nama, alamat, google_review_url AS url, google_place_id AS "placeId", google_place_nama AS "placeNama", google_place_alamat AS "placeAlamat"
-           FROM branches WHERE NOT gudang ORDER BY nama`,
-      ),
-    };
+    const cabang = await q<any>(
+      `SELECT id, kode, nama, alamat, google_review_url AS url, google_place_id AS "placeId", google_place_nama AS "placeNama", google_place_alamat AS "placeAlamat"
+         FROM branches WHERE NOT gudang ORDER BY nama`,
+    );
+    // a place saved earlier whose name/address does not name this branch's area: shown to admin pusat to fix
+    return { aktif: placesEnabled(), cabang: cabang.map((c) => ({ ...c, cocok: c.placeNama ? cocokCabang(c.nama, { nama: c.placeNama, alamat: c.placeAlamat }) : null })) };
   });
   // One branch per call (the page goes through the list), so no request runs for minutes.
   app.post('/api/admin/ulasan-google/:id/cari', async (req) => {
@@ -550,9 +549,12 @@ export async function routes(app: FastifyInstance) {
     if (!placesEnabled()) throw bad('GOOGLE_PLACES_API_KEY belum diisi di server');
     const { id } = req.params as { id: string };
     const timpa = (req.body as any)?.timpa === true;
-    const b = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT id, nama, alamat, google_review_url FROM branches WHERE id = $1', [id]) : null;
+    const b = /^[0-9a-f-]{36}$/.test(id)
+      ? await one('SELECT id, nama, alamat, google_review_url, google_place_nama, google_place_alamat FROM branches WHERE id = $1', [id])
+      : null;
     if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
-    if (b.google_review_url && !timpa) return { ok: true, dilewati: true };
+    const salahTempat = !!b.google_place_nama && !cocokCabang(b.nama, { nama: b.google_place_nama, alamat: b.google_place_alamat });
+    if (b.google_review_url && !timpa && !salahTempat) return { ok: true, dilewati: true };
     const t = await cariTempat(b.nama, b.alamat);
     if ('error' in t) return { ok: false, error: t.error };
     // the same Google place already belongs to another branch: not saved, for admin pusat to check
