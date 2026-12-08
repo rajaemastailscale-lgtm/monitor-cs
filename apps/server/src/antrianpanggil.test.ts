@@ -229,3 +229,58 @@ test('Mulai layanan di antrian membuka formulir KTP; jenis tiket ikut', { skip: 
   assert.deepEqual(await terkunci(), [false, false]);
   assert.equal((await api(`/calls/${c.id}/start`)).body.error.code, 'call_closed');
 });
+
+test('mesin antrian memeriksa username + PIN petugas', { skip: TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL belum diatur' }, async (t) => {
+  const { applySchema, one } = await import('./db.ts');
+  const { hashPin } = await import('./auth.ts');
+  const { antrianRoutes } = await import('./antrian.ts');
+  const Fastify = (await import('fastify')).default;
+  await applySchema();
+
+  const suffix = randomUUID().slice(0, 8);
+  const kode = `AV-${suffix}`;
+  const outlet = Math.floor(Math.random() * 1e9) + 1;
+  const cabang = async (k: string, o: number | null) => (await one(`INSERT INTO branches (kode, nama, harga_murni, crm_outlet_id) VALUES ($1, 'Cabang Verifikasi', 2000000, $2) RETURNING id`, [k, o])).id;
+  const b1 = await cabang(kode, outlet);
+  await cabang(`AW-${suffix}`, null);
+  const akun = (u: string, role: string, active = true) =>
+    one(`INSERT INTO staff (branch_id, nama, username, pin_hash, role, active) VALUES ($1,'PETUGAS UJI',$2,$3,$4,$5) RETURNING id`, [b1, u, hashPin(PIN), role, active]);
+  const cs = await akun(`csv-${suffix}`, 'cs');
+  await akun(`off-${suffix}`, 'cs', false);
+  await akun(`kunci-${suffix}`, 'cs');
+
+  const app = Fastify({ logger: false });
+  t.after(async () => {
+    await app.close();
+  });
+  await app.register(antrianRoutes, { prefix: '/api/antrian/v1' });
+  const verify = (payload: object, key = KUNCI) =>
+    app.inject({ method: 'POST', url: '/api/antrian/v1/staff/verify', headers: { authorization: `Bearer ${key}` }, payload });
+
+  assert.equal((await verify({ username: `csv-${suffix}`, pin: PIN }, 'salah')).statusCode, 401, 'tanpa kunci API');
+  const ok = await verify({ username: `CSV-${suffix} `, pin: PIN, branch: kode });
+  assert.equal(ok.statusCode, 200);
+  const j = ok.json();
+  assert.equal(j.valid, true);
+  assert.equal(j.staff.id, cs.id);
+  assert.equal(j.staff.role, 'cs');
+  assert.equal(j.branch.code, kode);
+  assert.equal(j.branch.crm_outlet_id, outlet);
+  assert.ok(!JSON.stringify(j).includes('pin'), 'PIN / hash tidak pernah dikirim');
+  assert.equal((await verify({ username: `csv-${suffix}`, pin: PIN, crm_outlet_id: outlet })).statusCode, 200);
+
+  const salah = await verify({ username: `csv-${suffix}`, pin: '000000' });
+  assert.equal(salah.statusCode, 401);
+  assert.equal(salah.json().error.code, 'invalid_credentials');
+  assert.equal((await verify({ username: `tidakada-${suffix}`, pin: PIN })).json().error.code, 'invalid_credentials', 'akun tak dikenal = jawaban yang sama');
+  assert.equal((await verify({ username: `off-${suffix}`, pin: PIN })).json().error.code, 'account_inactive');
+  assert.equal((await verify({ username: `csv-${suffix}`, pin: PIN, branch: `AW-${suffix}` })).json().error.code, 'wrong_branch');
+  assert.equal((await verify({ username: `csv-${suffix}`, pin: PIN, branch: 'TIDAK-ADA' })).json().error.code, 'branch_not_found');
+  assert.equal((await verify({ username: '', pin: '' })).statusCode, 400);
+
+  // 8 wrong PINs lock the account, even for the right PIN afterwards
+  for (let i = 0; i < 8; i++) await verify({ username: `kunci-${suffix}`, pin: '999999' });
+  const terkunci = await verify({ username: `kunci-${suffix}`, pin: PIN });
+  assert.equal(terkunci.statusCode, 429);
+  assert.equal(terkunci.json().error.code, 'too_many_attempts');
+});

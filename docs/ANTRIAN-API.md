@@ -4,7 +4,7 @@ Panduan untuk tim yang membuat mesin antrian. Sistem counter Raja Emas memberi t
 
 | | |
 |---|---|
-| **Versi** | 1.3 |
+| **Versi** | 1.4 |
 | **Alamat dasar** | `https://monitor-cs.rajaemas.cloud/api/antrian/v1` |
 | **Format** | JSON UTF-8, waktu ISO 8601 UTC (akhiran `Z`; WIB = UTC+7) |
 | **Sumber cabang, counter, dan CS** | Monitoring CS. Antrian tidak menyimpan daftar sendiri (lihat [bagian 5.2](#52-get-counters)). |
@@ -339,6 +339,50 @@ Jawabannya `{ "call": { … } }` dengan `started_at` terisi. Mengirim dua kali t
 
 Selama nomor yang dipanggil belum dimulai, konsol CS menampilkan "Antrian A012 sedang dipanggil" sebagai pengganti formulir KTP, dan server menolak foto KTP serta transaksi baru di counter itu. Aturan ini baru berlaku di sebuah cabang setelah mesin antrian cabang itu pernah mengirim `start` (dalam 30 hari terakhir), jadi counter tetap berjalan seperti biasa sebelum fitur ini terpasang. Nomor yang diketik CS sendiri tidak pernah mengunci formulir.
 
+### 6.2 Login petugas di mesin antrian
+
+Petugas bisa masuk ke panel antrian dengan akun Monitoring CS yang sama (username dan PIN). Mesin antrian mengirim username dan PIN yang diketik petugas, lalu Monitoring CS menjawab apakah keduanya benar.
+
+```bash
+curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/staff/verify \
+  -H "Authorization: Bearer $RAJAEMAS_ANTRIAN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"username":"cs.contoh","pin":"<PIN yang diketik petugas>","branch":"CENGKARENG"}'
+```
+
+| Field | Wajib | Isi |
+|---|---|---|
+| `username` | ya | Username Monitoring CS, atau email CRM petugas. Huruf besar/kecil dan spasi di ujung diabaikan. |
+| `pin` | ya | PIN yang diketik petugas |
+| `branch` atau `crm_outlet_id` | tidak | Cabang tempat mesin antrian berada. Bila dikirim, akun harus terdaftar di cabang itu. Checker keliling dan admin pusat boleh di cabang mana pun. |
+
+Jawaban bila benar:
+
+```json
+{
+  "valid": true,
+  "staff": { "id": "9f1c…", "crm_cs_id": 412, "username": "cs.contoh", "name": "NAMA PETUGAS", "role": "cs", "demo": false },
+  "branch": { "id": "3bf4…", "crm_outlet_id": 17, "code": "CENGKARENG", "name": "RAJA EMAS - CENGKARENG" }
+}
+```
+
+`role`: `cs`, `admin`, `headstore`, `checker`, `finance`, atau `superadmin`. `demo: true` berarti akun latihan.
+
+Bila salah, jawabannya kode kesalahan biasa ([bagian 8](#8-kode-kesalahan)):
+
+| HTTP | `code` | Arti |
+|---|---|---|
+| 401 | `invalid_credentials` | Username atau PIN salah. Username yang tidak ada dijawab sama, supaya daftar akun tidak bisa ditebak. |
+| 403 | `account_inactive` | Akun dinonaktifkan |
+| 403 | `wrong_branch` | Akun bukan petugas cabang yang dikirim |
+| 429 | `too_many_attempts` | 8 PIN salah dalam 15 menit mengunci akun itu selama 5 menit. Kuncinya berlaku juga untuk login di Monitoring CS. |
+
+Aturan di mesin antrian:
+
+- **PIN tidak boleh disimpan,** baik di database, log, maupun cache. Kirim sekali untuk diperiksa, lalu buang. Simpan sesi Anda sendiri dengan `staff.id` sebagai pengenal.
+- **Tidak ada endpoint untuk mengambil PIN.** Server hanya menyimpan hash-nya; PIN asli tidak bisa dibaca siapa pun.
+- Panggil endpoint ini dari server mesin antrian, bukan dari browser, supaya kunci API tidak terlihat.
+
 ---
 
 ## 7. Mencoba sambungan
@@ -371,6 +415,7 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 - [ ] Nomor yang dipanggil ke loket 2 tampil di konsol CS Counter 2 (`POST /calls`), dan `service.started` berikutnya membawa `service.ticket`
 - [ ] Formulir KTP di konsol terkunci setelah panggilan, dan terbuka setelah **Mulai layanan** (`POST /calls/{id}/start`)
 - [ ] Tiket dengan `service_type: "beli"` membuat konsol CS memilih **Beli Emas**
+- [ ] Login petugas di panel antrian memakai `POST /staff/verify`; PIN salah ditolak, dan PIN tidak tersimpan di mesin antrian
 
 ---
 
@@ -384,8 +429,11 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 |---|---|---|
 | 400 | `bad_request` | Parameter salah |
 | 401 | `unauthorized` | Kunci salah atau tidak dikirim |
+| 401 | `invalid_credentials` | Username atau PIN petugas salah (`POST /staff/verify`) |
+| 403 | `account_inactive`, `wrong_branch` | Akun petugas nonaktif atau bukan dari cabang itu (`POST /staff/verify`) |
 | 404 | `branch_not_found`, `counter_not_found`, `call_not_found` | Kode cabang, counter, atau panggilan tidak ada |
 | 409 | `call_closed` | Panggilan sudah dilayani, diganti, atau dibatalkan |
+| 429 | `too_many_attempts` | Terlalu banyak PIN salah; akun terkunci 5 menit |
 | 500 | `server_error` | Gangguan server. Coba lagi beberapa detik kemudian. |
 | 503 | `not_configured` | Kunci API belum dipasang di server Raja Emas |
 
@@ -395,6 +443,7 @@ curl -s -X POST https://monitor-cs.rajaemas.cloud/api/antrian/v1/test \
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
+| 1.4 | 2026-12-08 | `POST /staff/verify`: petugas login di mesin antrian dengan username dan PIN Monitoring CS |
 | 1.3 | 2026-12-08 | `POST /calls/{id}/start` (Mulai layanan) mengunci formulir KTP sampai pelanggan di counter; `service_type` dan `started` di `POST /calls` |
 | 1.2 | 2026-12-06 | `POST /calls` dan `DELETE /calls/{id}`: nomor yang dipanggil tampil di konsol CS; `service.ticket` |
 | 1.1 | 2026-12-04 | `call_next`; `service.finished` juga dikirim saat CS membuka pelanggan baru tanpa menutup yang lama; `branch.crm_outlet_id`; CS yang bertugas di `staff` |

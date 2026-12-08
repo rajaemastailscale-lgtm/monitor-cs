@@ -11,7 +11,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import { JENIS_TX_LABEL } from '@rajaemas/shared';
-import { one, q, urutCounter } from './db.ts';
+import { checkPin, loginFailed, loginLockedMin, loginOk } from './auth.ts';
+import { audit, one, q, urutCounter } from './db.ts';
 import { env } from './env.ts';
 
 export type EventLayanan = 'service.started' | 'service.finished';
@@ -425,6 +426,49 @@ export async function antrianRoutes(app: FastifyInstance) {
     if (rows.length !== 1) throw new ApiError(404, 'counter_not_found', rows.length ? `Nama counter "${n}" ganda di cabang ${br.kode}; pakai counter_id` : `Counter "${n}" tidak ada di cabang ${br.kode}; lihat GET /counters?branch=${br.kode}`);
     return rows[0].id;
   }
+
+  // Sign-in on the queue machine with a Monitoring CS account: is this username + PIN right? The PIN is only
+  // checked here and never stored or returned (the server keeps only its hash). Same lockout as the staff login.
+  app.post('/staff/verify', async (req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const login = String(b.username ?? '').trim().toLowerCase();
+    const pin = String(b.pin ?? '');
+    if (!login || !pin) throw new ApiError(400, 'bad_request', 'username dan pin wajib');
+    if (login.length > 120 || pin.length > 64) throw new ApiError(400, 'bad_request', 'username atau pin terlalu panjang');
+    const kunci = loginLockedMin(login);
+    if (kunci) throw new ApiError(429, 'too_many_attempts', `Terlalu banyak PIN salah — coba lagi dalam ${kunci} menit`);
+    // Optional: the branch the queue machine stands in; the account must belong to it.
+    const br =
+      b.branch != null && b.branch !== ''
+        ? await one('SELECT id, kode FROM branches WHERE lower(kode) = lower($1)', [String(b.branch)])
+        : b.crm_outlet_id != null && b.crm_outlet_id !== ''
+          ? /^\d{1,10}$/.test(String(b.crm_outlet_id))
+            ? await one('SELECT id, kode FROM branches WHERE crm_outlet_id = $1', [Number(b.crm_outlet_id)])
+            : null
+          : undefined;
+    if (br === null) throw new ApiError(404, 'branch_not_found', `Cabang "${b.branch ?? b.crm_outlet_id}" tidak ada`);
+    const s = await one(
+      `SELECT s.id, s.username, s.nama, s.role, s.active, s.demo, s.pin_hash, s.crm_cs_id, s.branch_id, b.kode AS branch_kode, b.nama AS branch_nama, b.crm_outlet_id
+         FROM staff s JOIN branches b ON b.id = s.branch_id
+        WHERE s.username = $1 OR (s.email IS NOT NULL AND lower(s.email) = $1) ORDER BY s.username = $1 DESC LIMIT 1`,
+      [login],
+    );
+    if (!s || !s.pin_hash || !checkPin(pin, s.pin_hash)) {
+      loginFailed(login);
+      throw new ApiError(401, 'invalid_credentials', 'Username atau PIN salah');
+    }
+    loginOk(login);
+    if (!s.active) throw new ApiError(403, 'account_inactive', 'Akun nonaktif — hubungi admin');
+    // Roving checkers and admin pusat work in every branch.
+    if (br && br.id !== s.branch_id && !['checker', 'superadmin'].includes(s.role))
+      throw new ApiError(403, 'wrong_branch', `Akun ${s.username} bukan petugas cabang ${br.kode}`);
+    await audit(null, s.nama, 'antrian.staff_verify', { username: s.username, branch: br?.kode ?? null });
+    return {
+      valid: true,
+      staff: { id: s.id, crm_cs_id: s.crm_cs_id ?? null, username: s.username, name: s.nama, role: s.role, demo: !!s.demo },
+      branch: cabangOut(s),
+    };
+  });
 
   // For the queue team: a sample event for one counter, through the webhook and in /events.
   app.post('/test', async (req) => {

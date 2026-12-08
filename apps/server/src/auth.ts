@@ -64,3 +64,30 @@ export function parseNotaSlug(slug: string): string | null {
   const id = slug.slice(0, i);
   return verify('nota:' + id, slug.slice(i + 1)) ? id : null;
 }
+
+// ---------- Login brute-force guard ----------
+// A 6-digit PIN has a million values: without a limit it can be guessed. Per account (the server sits
+// behind the Dokploy proxy, so the client IP is not reliable): LOGIN_MAX wrong PINs within LOGIN_WINDOW_MS
+// lock that username for LOGIN_LOCK_MS, from any device and through any door (staff login, edge login, the
+// Antrian API's PIN check). Unknown usernames count the same, so the answer never tells which accounts
+// exist. In memory: a restart clears it.
+const LOGIN_MAX = 8;
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_LOCK_MS = 5 * 60_000;
+const loginFails = new Map<string, { n: number; first: number; lockedUntil: number }>();
+
+/** Minutes this login is still locked for; 0 = not locked. */
+export function loginLockedMin(login: string): number {
+  const f = loginFails.get(login);
+  return f && f.lockedUntil > Date.now() ? Math.ceil((f.lockedUntil - Date.now()) / 60_000) : 0;
+}
+export function loginFailed(login: string) {
+  const now = Date.now();
+  let f = loginFails.get(login);
+  if (!f || now - f.first > LOGIN_WINDOW_MS) f = { n: 0, first: now, lockedUntil: 0 };
+  f.n++;
+  if (f.n >= LOGIN_MAX) (f.lockedUntil = now + LOGIN_LOCK_MS), (f.n = 0), (f.first = now);
+  loginFails.set(login, f);
+  if (loginFails.size > 10_000) for (const [k, v] of loginFails) if (now - v.first > LOGIN_WINDOW_MS && v.lockedUntil < now) loginFails.delete(k);
+}
+export const loginOk = (login: string) => void loginFails.delete(login);

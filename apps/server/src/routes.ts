@@ -54,6 +54,9 @@ import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q, urutCounter } from './db.ts';
 import {
   checkPin,
+  loginFailed,
+  loginLockedMin,
+  loginOk,
   hashPin,
   randomToken,
   issueStaffToken,
@@ -126,30 +129,10 @@ function reconnectEdges(staffId: string | null | undefined, why: string) {
   for (const ws of edgeSockets.get(staffId) ?? []) ws.close(4005, why);
 }
 
-// ---------- Login brute-force guard ----------
-// A 6-digit PIN has a million values: without a limit it can be guessed. Per account (the server sits
-// behind the Dokploy proxy, so the client IP is not reliable): LOGIN_MAX wrong PINs within LOGIN_WINDOW_MS
-// lock that username for LOGIN_LOCK_MS, from any device. Unknown usernames count the same, so the
-// answer never tells which accounts exist. In memory: a restart clears it.
-const LOGIN_MAX = 8;
-const LOGIN_WINDOW_MS = 15 * 60_000;
-const LOGIN_LOCK_MS = 5 * 60_000;
-const loginFails = new Map<string, { n: number; first: number; lockedUntil: number }>();
+// Login brute-force guard: shared with the Antrian API's /staff/verify (auth.ts).
 function loginCheck(login: string) {
-  const f = loginFails.get(login);
-  if (f && f.lockedUntil > Date.now()) {
-    const min = Math.ceil((f.lockedUntil - Date.now()) / 60_000);
-    throw new HttpError(429, `Terlalu banyak PIN salah — coba lagi dalam ${min} menit`);
-  }
-}
-function loginFailed(login: string) {
-  const now = Date.now();
-  let f = loginFails.get(login);
-  if (!f || now - f.first > LOGIN_WINDOW_MS) f = { n: 0, first: now, lockedUntil: 0 };
-  f.n++;
-  if (f.n >= LOGIN_MAX) (f.lockedUntil = now + LOGIN_LOCK_MS), (f.n = 0), (f.first = now);
-  loginFails.set(login, f);
-  if (loginFails.size > 10_000) for (const [k, v] of loginFails) if (now - v.first > LOGIN_WINDOW_MS && v.lockedUntil < now) loginFails.delete(k);
+  const min = loginLockedMin(login);
+  if (min) throw new HttpError(429, `Terlalu banyak PIN salah — coba lagi dalam ${min} menit`);
 }
 
 function staffOf(req: FastifyRequest): StaffSession {
@@ -433,7 +416,7 @@ export async function routes(app: FastifyInstance) {
       loginFailed(login);
       throw new HttpError(401, 'Username atau PIN/password salah');
     }
-    loginFails.delete(login);
+    loginOk(login);
     if (!s.active) throw new HttpError(401, 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin');
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }), role: s.role };
   });
@@ -3512,7 +3495,7 @@ export async function routes(app: FastifyInstance) {
       loginFailed(login);
       throw new HttpError(401, 'Username atau PIN/password salah');
     }
-    loginFails.delete(login);
+    loginOk(login);
     if (!s.active) throw new HttpError(401, 'Akun nonaktif — hubungi admin');
     const token = 'edl_' + randomToken(24);
     const host = String(b.host ?? '').slice(0, 80) || null;
