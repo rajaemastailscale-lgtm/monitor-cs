@@ -91,6 +91,8 @@ export async function suratKepemilikanPdf(
   kv(c.pihak.id_label ?? 'NIK', c.pihak.id_nomor ?? c.pihak.nik);
   kv('Kewarganegaraan', c.pihak.kewarganegaraan);
   kv('Tanggal lahir', c.pihak.tgl_lahir);
+  kv('Usia', c.pihak.umur != null ? `${c.pihak.umur} tahun` : null);
+  kv('Agama', c.pihak.agama);
   kv('Alamat', c.pihak.alamat);
   kv('No. HP', c.pihak.hp);
   const own = c.kepemilikan;

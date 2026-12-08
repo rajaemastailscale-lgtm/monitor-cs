@@ -1,0 +1,226 @@
+// Customer tablet, Figma "Sistem Antrian Cabang" (Des 2026): numbered step bar under the header,
+// the "Rincian pemeriksaan" table and the "Tahapan pemeriksaan" card with its camera panel.
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  XRF_POINTS,
+  beratBersih,
+  gram,
+  hargaItem,
+  itemSelesai,
+  kadarAcuan,
+  nilaiPhase,
+  persen,
+  phaseStarted,
+  rupiah,
+  wajibAir,
+  type Item,
+  type Phase,
+  type Transaction,
+} from '@rajaemas/shared';
+import type { useCounterLive } from '../../api';
+import { CamPanel, TimbangProses } from '../../components/ui';
+import { AirReveal, XrfReveal } from '../../components/customer';
+
+/** Labels of the numbered step bar per kind of transaction. */
+export const LANGKAH = {
+  jual: ['Pemeriksaan', 'Penawaran', 'Surat kepemilikan', 'Validasi', 'Surat persetujuan', 'Pembayaran', 'Selesai'],
+  cek: ['Pemeriksaan', 'Hasil pemeriksaan'],
+  beli: ['Pilih produk', 'Persetujuan', 'Pembayaran', 'Serah terima', 'Selesai'],
+} as const;
+
+/** Where the transaction is in the step bar (null: no bar, e.g. the welcome step). */
+export function posisiLangkah(tx: Transaction, menandatangani: boolean): number | null {
+  if (tx.status === 'batal' || tx.step === 'welcome') return null;
+  if (tx.jenis === 'cek') return tx.status === 'dicek' ? 1 : 0;
+  if (tx.jenis === 'beli') {
+    const i = ['produk', 'persetujuan', 'pembayaran', 'tanda_terima', 'selesai'].indexOf(tx.step);
+    return i < 0 ? null : tx.status === 'lunas' ? 4 : i;
+  }
+  if (tx.status === 'lunas' || tx.step === 'selesai') return 6;
+  if (tx.step === 'headstore' || tx.step === 'pembayaran' || tx.status === 'menunggu_validasi' || tx.status === 'menunggu_pembayaran') return 5;
+  if (tx.step === 'tinjau') return 4;
+  if (tx.step === 'validasi') return 3;
+  if (tx.step === 'persetujuan') return menandatangani || tx.approvedAt ? 2 : 1;
+  return 0;
+}
+
+export function StepBar({ labels, idx }: { labels: readonly string[]; idx: number }) {
+  return (
+    <ol className="tb-langkah" aria-label={`Langkah ${idx + 1} dari ${labels.length}: ${labels[idx]}`}>
+      {labels.map((l, i) => (
+        <li key={l} className={i < idx ? 'done' : i === idx ? 'now' : ''}>
+          <span className="tl-no">{i < idx ? <span className="ms" aria-hidden>check</span> : i + 1}</span>
+          <span className="tl-label">{l}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Checkbox with the Figma look (purple square, label beside it). */
+export function Centang({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="tb-centang">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** Label/value rows (Data Anda, Detail transaksi). */
+export function Baris({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="tb-baris">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function statusItem(it: Item, phase: Phase, aktifId?: string | null) {
+  const p = it[phase];
+  if (itemSelesai(p, phase, it.jenis)) return <span className="tb-st ok"><span className="ms" aria-hidden>check_circle</span>Selesai</span>;
+  if (it.id === aktifId || phaseStarted(p)) return <span className="tb-st run"><span className="ms" aria-hidden>progress_activity</span>Diperiksa</span>;
+  return <span className="tb-st wait"><span className="ms" aria-hidden>hourglass_top</span>Menunggu</span>;
+}
+
+/** "Rincian pemeriksaan": one row per item, total underneath (no prices for Cek Emas). */
+export function RincianTabel({ tx, phase, aktifId }: { tx: Transaction; phase: Phase; aktifId?: string | null }) {
+  const cek = tx.jenis === 'cek';
+  if (!tx.items.length) return <p className="muted">Belum ada barang. Petugas sedang menyiapkan emas Anda.</p>;
+  let berat = 0;
+  let total = 0;
+  const rows = tx.items.map((it) => {
+    const p = phase === 'validasi' && phaseStarted(it.validasi) ? it.validasi : it.awal;
+    const k = kadarAcuan(p);
+    const h = k != null ? hargaItem(tx, it, p) : null;
+    const nilai = nilaiPhase(tx, it, p);
+    const bersih = p.berat != null ? beratBersih(p) : null;
+    berat += bersih ?? 0;
+    total += nilai ?? 0;
+    return (
+      <tr key={it.id} className={it.id === aktifId ? 'sel' : ''}>
+        <td>{it.no}</td>
+        <td>{it.jenis}</td>
+        <td className="tb-barang">
+          {it.nama}
+          {!!it.parts?.length && <small>termasuk {it.parts.map((pt) => pt.nama).join(', ')}</small>}
+        </td>
+        <td>{statusItem(it, phase, aktifId)}</td>
+        <td className="num">{p.berat != null ? gram(p.berat) : '–'}</td>
+        <td className="num">{p.berat != null ? gram(p.nonEmas ?? 0) : '–'}</td>
+        <td className="num"><b>{bersih != null ? gram(bersih) : '–'}</b></td>
+        <td className="num"><b>{k != null ? persen(k) : '–'}</b></td>
+        <td>{h?.kelas ? <span className="karat">{h.kelas}</span> : '–'}</td>
+        {!cek && <td className="num">{rupiah(h?.perGram)}</td>}
+        {!cek && <td className="num"><b>{nilai != null ? rupiah(nilai) : '–'}</b></td>}
+      </tr>
+    );
+  });
+  return (
+    <div className="tb-rincian">
+      <table className="items">
+        <thead>
+          <tr>
+            <th>No</th>
+            <th>Jenis</th>
+            <th>Barang</th>
+            <th>Status</th>
+            <th className="num">Berat</th>
+            <th className="num">Non-emas</th>
+            <th className="num">Berat bersih</th>
+            <th className="num">Kadar</th>
+            <th>Kelas</th>
+            {!cek && <th className="num">Harga/gr</th>}
+            {!cek && <th className="num">Estimasi</th>}
+          </tr>
+        </thead>
+        <tbody>{rows}</tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={6} className="num">Total</td>
+            <td className="num"><b>{gram(berat)}</b></td>
+            <td colSpan={cek ? 2 : 3} />
+            {!cek && <td className="num"><b>{rupiah(total)}</b></td>}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+type Live = ReturnType<typeof useCounterLive>;
+type Tahap = 'foto' | 'timbang' | 'air' | 'xrf';
+
+/** "Tahapan pemeriksaan" (photo, scale, XRF, water scale) of the item being checked + the panel of one stage. */
+export function TahapanPemeriksaan({ tx, live, phase, item }: { tx: Transaction; live: Live; phase: Phase; item: Item }) {
+  const p = item[phase];
+  const proc = live.xrfProcessing;
+  const airJalan = live.airRun?.itemId === item.id && live.airRun.phase === phase;
+  const wajib = wajibAir(item.jenis);
+  const xrfSelesai = p.xrf.length >= XRF_POINTS[phase];
+  // same order as before the redesign: the water scale always shows, after the XRF test
+  const tahap: { key: Tahap; label: string; selesai: boolean; jalan: boolean; opsional?: boolean }[] = [
+    { key: 'foto', label: 'Foto emas', selesai: !!p.foto, jalan: false },
+    { key: 'timbang', label: 'Timbangan digital', selesai: p.berat != null && !live.weighing, jalan: live.weighing },
+    { key: 'xrf', label: 'Uji kadar XRF', selesai: xrfSelesai && !(proc?.itemId === item.id), jalan: !!proc && proc.itemId === item.id },
+    { key: 'air', label: 'Timbangan air', selesai: !!p.airs?.length && !airJalan, jalan: airJalan, opsional: !wajib },
+  ];
+  // the stage running now, else the first one not finished (an optional water test does not hold it), else the last one
+  const otomatis = (tahap.find((t) => t.jalan) ?? tahap.find((t) => !t.selesai && !t.opsional) ?? tahap.find((t) => t.selesai && t.key === 'air') ?? tahap[2]).key;
+  const [pilih, setPilih] = useState<Tahap | null>(null);
+  useEffect(() => setPilih(null), [otomatis, item.id]); // a new stage starts: follow it again
+  const aktif = pilih ?? otomatis;
+  const label = tahap.find((t) => t.key === aktif)?.label ?? '';
+  return (
+    <div className="tb-periksa">
+      <section className="card tb-tahapan">
+        <h2>
+          Tahapan pemeriksaan
+          {tx.items.length > 1 && <small>Barang {item.no} dari {tx.items.length}</small>}
+        </h2>
+        <ul>
+          {tahap.map((t, i) => (
+            <li key={t.key}>
+              <button type="button" className={`${t.key === aktif ? 'on' : ''} ${t.selesai ? 'done' : ''}`} onClick={() => setPilih(t.key)}>
+                <span className="tt-no">{i + 1}</span>
+                <span className="tt-label">{t.label}</span>
+                <span className={`tt-st ${t.selesai ? 'ok' : ''}`}>{t.selesai ? 'Selesai' : t.jalan || t.key === otomatis ? 'Berjalan' : t.opsional ? 'Bila diperlukan' : 'Belum dimulai'}</span>
+                <span className="ms tt-cam" aria-hidden>photo_camera</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="card tb-kamera">
+        <div className="tb-kamera-isi">
+          <span className="tb-langsung">
+            <i />
+            Langsung · {label}
+          </span>
+          {aktif === 'foto' && <CamPanel src={p.foto ?? live.frames.baki} live={p.foto ? undefined : { feed: live.feed, cam: 'baki' }} empty="Menunggu foto emas" />}
+          {aktif === 'timbang' &&
+            (live.weighing ? (
+              <TimbangProses />
+            ) : p.berat != null ? (
+              <CamPanel src={p.beratFoto ?? undefined} empty="Kamera timbangan">
+                <div className="badge">
+                  <b>{gram(p.berat)}</b>
+                </div>
+              </CamPanel>
+            ) : (
+              <CamPanel empty="Kamera timbangan" />
+            ))}
+          {aktif === 'air' && (
+            <AirReveal cek={tx.jenis === 'cek'} item={item} phase={phase} live={live.airLive} feed={live.frames.air ? live.feed : undefined} running={airJalan} since={live.airRun?.startedAt} />
+          )}
+          {aktif === 'xrf' && <XrfReveal cek={tx.jenis === 'cek'} item={item} phase={phase} processing={!!proc && proc.itemId === item.id} since={proc?.itemId === item.id ? proc.startedAt : undefined} />}
+        </div>
+      </section>
+    </div>
+  );
+}

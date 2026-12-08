@@ -23,7 +23,7 @@ const no = `UJI/SKK/${suf}`;
 const content: any = {
   kind: 'kepemilikan', title: 'Surat Keterangan Kepemilikan Emas', no, tx_no: `UJI/${suf}`,
   gerai: { nama: 'GERAI UJI', alamat: 'Jl. Uji 1' }, petugas: 'CS UJI',
-  pihak: { nama: 'PELANGGAN UJI', nik: '3201010101010001', id_label: 'NIK', id_nomor: '3201010101010001', kewarganegaraan: null, tgl_lahir: null, umur: null, alamat: 'JL. UJI NO. 1, KOTA UJI', hp: '081200000000' },
+  pihak: { nama: 'PELANGGAN UJI', nik: '3201010101010001', id_label: 'NIK', id_nomor: '3201010101010001', kewarganegaraan: null, tgl_lahir: null, umur: null, agama: null, alamat: 'JL. UJI NO. 1, KOTA UJI', hp: '081200000000' },
   kepemilikan: own, pernyataan: pernyataanKepemilikan(own),
   items: [{ no: 1, jenis: 'Perhiasan', nama: 'Cincin', kondisi: 'Baik', sub_item: [], berat_kotor: 2, non_emas: 0, berat_bersih: 2, kadar: 75, kadar_dari: 'XRF' }],
 };

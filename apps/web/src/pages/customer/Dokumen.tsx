@@ -27,7 +27,7 @@ interface Doc {
     jenis_transaksi?: string;
     gerai: { nama: string; alamat: string };
     petugas: string;
-    pihak: { nama: string; nik: string; id_label?: string; id_nomor?: string; kewarganegaraan?: string | null; tgl_lahir: string | null; umur?: number | null; alamat?: string | null; hp: string | null };
+    pihak: { nama: string; nik: string; id_label?: string; id_nomor?: string; kewarganegaraan?: string | null; tgl_lahir: string | null; umur?: number | null; agama?: string | null; alamat?: string | null; hp: string | null };
     kepemilikan?: { status: string; pemilik?: string; hubungan?: string; asal: string };
     items: {
       no: number;
@@ -170,8 +170,14 @@ export default function Dokumen() {
           )}
           {c.pihak.umur != null && (
             <>
-              <dt>Umur</dt>
+              <dt>Usia</dt>
               <dd>{c.pihak.umur} tahun</dd>
+            </>
+          )}
+          {c.pihak.agama && (
+            <>
+              <dt>Agama</dt>
+              <dd>{c.pihak.agama}</dd>
             </>
           )}
           {c.pihak.alamat && (
