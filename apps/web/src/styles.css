@@ -2677,3 +2677,8 @@ body.has-appnav .topbar.topbar .who b, .display .topbar.topbar .who b { color: v
   .sb-layanan > div { flex-wrap: nowrap; }
   .sb-layanan > div > span { width: 120px; }
 }
+/* logo + tulisan merek tidak pernah menyusut atau terpotong; elemen lain yang mengalah */
+.brand, .topbar .brand, .topbar.topbar .brand, .sb-header { flex: none !important; min-width: max-content; overflow: visible; }
+.brand img.brand-mark, .sb-logo { flex: none; object-fit: contain !important; max-width: none; }
+.brand-teks, .sb-brand { flex: none; white-space: nowrap; overflow: visible; text-overflow: clip; }
+@media (max-width: 360px) { .brand-teks, .sb-brand { font-size: 13px; } .brand { gap: 8px; } }
