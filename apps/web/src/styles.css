@@ -2011,10 +2011,7 @@ table.items th.num { text-align: right; }
   .nota-item td { padding: 3px 5px; }
 }
 
-.nota-note-bawah { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-top: 6px; }
-.nota-meterai { border: 1.5px dashed var(--muted); border-radius: 6px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; font-size: 11px; max-width: 260px; }
-.nota-meterai.ok { border-color: #15803D; color: #15803D; }
-.nota-meterai b { letter-spacing: .12em; }
+.nota-note-bawah { display: flex; justify-content: flex-end; align-items: flex-end; gap: 12px; margin-top: 6px; }
 .nota-dokumen { font-size: 11px; margin-top: 8px; color: var(--muted); }
 .nota-rei, .nota-rei-beli { position: relative; }
 .nota-void { background: #fbebeb; color: #8a1f1f; border: 1px solid #e0b4b4; border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; font-size: 13px; }

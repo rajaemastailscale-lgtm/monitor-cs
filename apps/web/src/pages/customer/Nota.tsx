@@ -38,30 +38,6 @@ function TidakBerlaku({ tx }: { tx: Transaction }) {
   );
 }
 
-/** E-meterai: stamped on the signed ownership / purchase letter of this transaction; shown on the nota with a link. */
-function MeteraiNota({ tx }: { tx: Transaction }) {
-  const d = tx.documents.find((x) => x.meterai && (x.kind === 'kepemilikan' || x.kind === 'pembelian'));
-  const m = d?.meterai;
-  if (!d || !m) return null;
-  return (
-    <div className={`nota-meterai ${m.status === 'selesai' ? 'ok' : ''}`}>
-      <b>E-METERAI</b>
-      {m.status === 'selesai' ? (
-        <>
-          <span>
-            ✓ Dibubuhkan pada{' '}
-            <a href={d.url} target="_blank" rel="noreferrer">
-              {d.no}
-            </a>
-          </span>
-        </>
-      ) : (
-        <span>{m.status === 'gagal' ? 'Sedang diulang' : 'Sedang dibubuhkan'} pada {d.no}</span>
-      )}
-    </div>
-  );
-}
-
 /** One signature box at the foot of the nota: title, signature (or empty), name under the line. */
 function KotakTtd({ judul, ttd, nama, peran, kosong = 'belum ditandatangani' }: { judul: string; ttd?: string | null; nama?: string | null; peran: string; kosong?: string }) {
   return (
@@ -240,7 +216,6 @@ function NotaJual({ tx }: { tx: NotaTx }) {
             </li>
           </ol>
           <div className="nota-note-bawah">
-            <MeteraiNota tx={tx} />
             <div className="nota-note-ttd">
               {tx.signatureUrl && <img src={tx.signatureUrl} alt="Tanda tangan penjual" />}
               <div>{tx.customer.nama}</div>
