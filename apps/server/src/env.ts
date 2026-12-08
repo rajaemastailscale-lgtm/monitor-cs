@@ -59,6 +59,8 @@ export const env = {
   ezMeteraiClientId: process.env.EZMETERAI_CLIENT_ID || '',
   ezMeteraiKey: process.env.EZMETERAI_API_KEY || '',
   ezMeteraiWebhookToken: process.env.EZMETERAI_WEBHOOK_TOKEN || '',
+  // Google Places (Find Place): fills each branch's Google review link (Pengaturan, admin pusat).
+  googlePlacesKey: (process.env.GOOGLE_PLACES_API_KEY || '').trim(),
   // Queue machine (another team): service status per counter. Without ANTRIAN_API_KEY nothing is recorded or sent.
   antrianKey: (process.env.ANTRIAN_API_KEY || '').trim(),
   antrianUrl: (process.env.ANTRIAN_WEBHOOK_URL || '').trim(),

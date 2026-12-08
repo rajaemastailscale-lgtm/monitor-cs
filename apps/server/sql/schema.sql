@@ -737,3 +737,9 @@ BEGIN
       VALUES (NULL, 'sistem', 'staff.nonaktif', jsonb_build_object('alasan', 'checker keliling: akun checker per cabang', 'jumlah', n));
   END IF;
 END $$;
+
+-- v43: link ulasan Google tiap cabang dicari otomatis lewat Google Places (places.ts). Nama & alamat tempat yang
+-- ditemukan disimpan supaya admin pusat bisa memeriksa kecocokannya.
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_id text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_nama text;
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_alamat text;

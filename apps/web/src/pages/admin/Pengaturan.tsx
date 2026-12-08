@@ -506,6 +506,147 @@ type PromoForm = Omit<PromoRow, 'id' | 'gambarUrl' | 'teks' | 'tautan' | 'mulai'
   gambar?: string;
 };
 
+interface UlasanRow {
+  id: string;
+  kode: string;
+  nama: string;
+  alamat: string | null;
+  url: string | null;
+  placeId: string | null;
+  placeNama: string | null;
+  placeAlamat: string | null;
+}
+
+/**
+ * Admin pusat: the Google review link (and QR) of every branch, found on Google Places by the branch's name and
+ * address. Goes through the branches one by one; a found place is shown so its match can be checked.
+ */
+function UlasanGoogleCard({ toast }: { toast: (m: string) => void }) {
+  const [d, setD] = useState<{ aktif: boolean; cabang: UlasanRow[] } | null>(null);
+  const [jalan, setJalan] = useState<{ i: number; n: number } | null>(null);
+  const [gagal, setGagal] = useState<Record<string, string>>({});
+  const [timpa, setTimpa] = useState(false);
+  const [lihat, setLihat] = useState<UlasanRow | null>(null);
+  const [cari, setCari] = useState('');
+  const load = () => api<{ aktif: boolean; cabang: UlasanRow[] }>('/api/admin/ulasan-google').then(setD, (e) => toast(e.message));
+  useEffect(() => {
+    load();
+  }, []);
+  if (!d) return null;
+  const daftar = d.cabang.filter((c) => timpa || !c.url);
+  const mulai = async () => {
+    setGagal({});
+    const g: Record<string, string> = {};
+    let ok = 0;
+    for (let i = 0; i < daftar.length; i++) {
+      setJalan({ i: i + 1, n: daftar.length });
+      try {
+        const r = await api<{ ok: boolean; error?: string; dilewati?: boolean }>(`/api/admin/ulasan-google/${daftar[i].id}/cari`, { body: { timpa } });
+        if (r.ok && !r.dilewati) ok++;
+        if (!r.ok) g[daftar[i].id] = r.error ?? 'gagal';
+      } catch (e: any) {
+        g[daftar[i].id] = e.message;
+        if (/GOOGLE_PLACES_API_KEY|admin pusat/.test(e.message)) break;
+      }
+    }
+    setGagal(g);
+    setJalan(null);
+    toast(`${ok} link ulasan diisi${Object.keys(g).length ? `, ${Object.keys(g).length} perlu dicek` : ''}`);
+    load();
+  };
+  const k = cari.trim().toLowerCase();
+  const terisi = d.cabang.filter((c) => c.url).length;
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <header>
+        Link ulasan Google semua cabang <small>{terisi} dari {d.cabang.length} cabang sudah punya QR ulasan</small>
+      </header>
+      <div className="body">
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Dicari di Google Maps berdasarkan nama dan alamat cabang; hanya tempat bernama “Raja Emas …” yang dipakai. Link ini menjadi QR ulasan di
+          tablet pelanggan (kartu rating CS dan halaman terima kasih). Periksa nama tempat yang ditemukan; bila salah, isi link yang benar dari akun
+          admin cabang itu.
+        </p>
+        {!d.aktif ? (
+          <div className="error">GOOGLE_PLACES_API_KEY belum diisi di server (Environment Dokploy).</div>
+        ) : (
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn gold" disabled={!!jalan || !daftar.length} onClick={mulai}>
+              {jalan ? `Mencari ${jalan.i} / ${jalan.n}…` : `Cari link ulasan (${daftar.length} cabang)`}
+            </button>
+            <label className="muted" style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input type="checkbox" checked={timpa} disabled={!!jalan} onChange={(e) => setTimpa(e.target.checked)} /> cari ulang juga cabang yang sudah punya link
+            </label>
+          </div>
+        )}
+        <input className="in" style={{ marginTop: 12, maxWidth: 320 }} placeholder="Cari cabang" value={cari} onChange={(e) => setCari(e.target.value)} />
+        <div style={{ overflow: 'auto', maxHeight: 420, marginTop: 8 }}>
+          <table className="items">
+            <thead>
+              <tr>
+                <th>Cabang</th>
+                <th>Tempat di Google Maps</th>
+                <th>QR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.cabang
+                .filter((c) => !k || `${c.kode} ${c.nama} ${c.placeNama ?? ''}`.toLowerCase().includes(k))
+                .map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <b>{c.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}</b>
+                      <div className="muted" style={{ fontSize: 12 }}>{c.alamat || '–'}</div>
+                    </td>
+                    <td>
+                      {gagal[c.id] ? (
+                        <span className="bad" style={{ fontSize: 13 }}>{gagal[c.id]}</span>
+                      ) : c.placeNama ? (
+                        <>
+                          {c.placeNama}
+                          <div className="muted" style={{ fontSize: 12 }}>{c.placeAlamat}</div>
+                        </>
+                      ) : c.url ? (
+                        <span className="muted" style={{ fontSize: 13 }}>diisi manual</span>
+                      ) : (
+                        <span className="muted" style={{ fontSize: 13 }}>belum ada</span>
+                      )}
+                    </td>
+                    <td>
+                      {c.url && (
+                        <button className="btn ghost sm" onClick={() => setLihat(c)}>
+                          Lihat QR
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+        {lihat?.url && (
+          <div className="lacak-latar" onClick={() => setLihat(null)}>
+            <div className="card" style={{ maxWidth: 360, width: '100%', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+              <header>{lihat.nama.replace(/^RAJA EMAS\s*-\s*/i, '')}</header>
+              <div className="body">
+                <Qr value={lihat.url} size={220} />
+                <p style={{ fontSize: 13, overflowWrap: 'anywhere' }}>
+                  <a href={lihat.url} target="_blank" rel="noreferrer">
+                    {lihat.url}
+                  </a>
+                </p>
+                <button className="btn" onClick={() => setLihat(null)}>
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Admin pusat: promos the customer tablet shows after a finished transaction, before the thank-you + Google Maps page. */
 function PromoCard({ toast }: { toast: (m: string) => void }) {
   const [d, setD] = useState<{ promo: PromoRow[]; cabang: FinGrupData['cabang'] } | null>(null);
@@ -1265,6 +1406,7 @@ export default function Pengaturan() {
 
         {me.staff.role === 'superadmin' && <FinanceGrupCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <PromoCard toast={showToast} />}
+        {me.staff.role === 'superadmin' && <UlasanGoogleCard toast={showToast} />}
         {me.staff.role === 'superadmin' && <ReiCard toast={showToast} />}
 
         <div className="card" style={{ marginTop: 16 }}>

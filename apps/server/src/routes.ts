@@ -48,6 +48,7 @@ import {
   kurangSerial,
 } from '@rajaemas/shared';
 import { cleanAgama, cleanDob, readIdDoc, readKtp } from './ktp.ts';
+import { cariTempat, placesEnabled, reviewUrl } from './places.ts';
 import { IdvError, idvEnabled, verifyIdentity } from './idv.ts';
 import { dialStatus, dialStatusSah, sendWhatsApp, waEnabled } from './wa.ts';
 import { audit, one, pool, q, urutCounter } from './db.ts';
@@ -544,9 +545,45 @@ export async function routes(app: FastifyInstance) {
     if (!isAdmin(s.role)) throw new HttpError(403, 'Khusus admin');
     const url = String((req.body as any)?.url ?? '').trim();
     if (url && !/^https:\/\/\S+$/.test(url)) throw bad('Link harus diawali https://');
-    await q('UPDATE branches SET google_review_url = $1 WHERE id = $2', [url || null, s.branchId]);
+    await q('UPDATE branches SET google_review_url = $1, google_place_id = NULL, google_place_nama = NULL, google_place_alamat = NULL WHERE id = $2', [url || null, s.branchId]);
     await audit(null, s.nama, 'branch.google_review_url', { url });
     return { ok: true };
+  });
+
+  // ---------- Admin pusat: link ulasan Google tiap cabang, dicari lewat Google Places (pusatOf: below) ----------
+  app.get('/api/admin/ulasan-google', async (req) => {
+    await pusatOf(req);
+    return {
+      aktif: placesEnabled(),
+      cabang: await q(
+        `SELECT id, kode, nama, alamat, google_review_url AS url, google_place_id AS "placeId", google_place_nama AS "placeNama", google_place_alamat AS "placeAlamat"
+           FROM branches ORDER BY nama`,
+      ),
+    };
+  });
+  // One branch per call (the page goes through the list), so no request runs for minutes.
+  app.post('/api/admin/ulasan-google/:id/cari', async (req) => {
+    const s = await pusatOf(req);
+    if (!placesEnabled()) throw bad('GOOGLE_PLACES_API_KEY belum diisi di server');
+    const { id } = req.params as { id: string };
+    const timpa = (req.body as any)?.timpa === true;
+    const b = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT id, nama, alamat, google_review_url FROM branches WHERE id = $1', [id]) : null;
+    if (!b) throw new HttpError(404, 'Cabang tidak ditemukan');
+    if (b.google_review_url && !timpa) return { ok: true, dilewati: true };
+    const t = await cariTempat(b.nama, b.alamat);
+    if ('error' in t) return { ok: false, error: t.error };
+    // the same Google place already belongs to another branch: not saved, for admin pusat to check
+    const kembar = await one('SELECT nama FROM branches WHERE google_place_id = $1 AND id <> $2', [t.placeId, b.id]);
+    if (kembar) return { ok: false, error: `tempat yang sama sudah dipakai ${kembar.nama} (${t.nama})` };
+    await q('UPDATE branches SET google_review_url = $2, google_place_id = $3, google_place_nama = $4, google_place_alamat = $5 WHERE id = $1', [
+      b.id,
+      reviewUrl(t.placeId),
+      t.placeId,
+      t.nama,
+      t.alamat,
+    ]);
+    await audit(null, s.nama, 'branch.google_review_url', { branchId: b.id, placeId: t.placeId, place: t.nama, otomatis: true });
+    return { ok: true, ...t, url: reviewUrl(t.placeId) };
   });
 
   // ---------- Admin: counters & staff of the admin's branch ----------
