@@ -171,7 +171,9 @@ export function TahapanPemeriksaan({ tx, live, phase, item }: { tx: Transaction;
     { key: 'air', label: 'Timbangan air', selesai: !!p.airs?.length && !airJalan, jalan: airJalan, opsional: !wajib },
   ];
   // the stage running now, else the first one not finished (an optional water test does not hold it), else the last one
-  const otomatis = (tahap.find((t) => t.jalan) ?? tahap.find((t) => !t.selesai && !t.opsional) ?? tahap.find((t) => t.selesai && t.key === 'air') ?? tahap[2]).key;
+  // a water-scale result CS just saved shows right away
+  const airBaru = !airJalan && !!p.airs?.some((a) => Date.now() - new Date(a.at).getTime() < 120_000);
+  const otomatis = (tahap.find((t) => t.jalan) ?? (airBaru ? tahap[3] : undefined) ?? tahap.find((t) => !t.selesai && !t.opsional) ?? tahap.find((t) => t.selesai && t.key === 'air') ?? tahap[2]).key;
   const [pilih, setPilih] = useState<Tahap | null>(null);
   useEffect(() => setPilih(null), [otomatis, item.id]); // a new stage starts: follow it again
   const aktif = pilih ?? otomatis;

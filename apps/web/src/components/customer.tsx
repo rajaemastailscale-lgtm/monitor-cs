@@ -176,6 +176,35 @@ export function AirReveal({ item, phase, live, feed, running, since }: { item: I
         catatan="Emas ditimbang di udara dan di dalam air untuk mengukur kepadatannya. Hasil tampil setelah petugas menyimpannya."
       />
     );
+  // CS saved a result: the customer sees it (kadar, karat and the photo of the device display, if any)
+  if (shown && !fresh) {
+    const no = airs.indexOf(shown) + 1;
+    const kt = shown.karat ?? karat(shown.kadar);
+    return (
+      <div className="xrf-reveal air-reveal">
+        <div className="panel air-display air-hasil has-overlay">
+          {shown.foto ? <img src={shown.foto} alt="Layar timbangan air saat hasil disimpan" /> : <div className="empty">Pengukuran selesai</div>}
+          <div className="overlay">
+            <div className="badge">
+              <small>✓ TIMBANGAN AIR{airs.length > 1 ? ` · PENGUKURAN ${no}` : ''}</small>
+              <b>{persen(shown.kadar)}</b>
+              {kt != null && <small>{kt.toLocaleString('id-ID', { maximumFractionDigits: 2 })}K{shown.densitas != null ? ` · ${shown.densitas.toLocaleString('id-ID', { maximumFractionDigits: 2 })} g/cm³` : ''}</small>}
+            </div>
+          </div>
+        </div>
+        {airs.length > 1 && (
+          <ul className="air-hasil-daftar">
+            {airs.map((a, i) => (
+              <li key={a.id} className={a.id === shown.id ? 'on' : ''}>
+                <span>Pengukuran {i + 1}</span>
+                <b>{persen(a.kadar)}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="xrf-reveal air-reveal">
       <div className="panel air-display has-overlay">

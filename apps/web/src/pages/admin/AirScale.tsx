@@ -1,12 +1,12 @@
 // Timbangan air in the CS console. CS presses Mulai (the customer tablet then shows only an animation); from then on
 // the AI reads the water scale's display from its camera (edge camera "air") whenever it changes, and fills in the
-// kadar (Au %) and karat. CS checks them against the picture and saves; typing overrides the AI. The picture and
-// the numbers stay in this console: the customer sees the result only through the kadar chosen for the price.
+// kadar (Au %) and karat. CS checks them against the picture and saves; typing overrides the AI. The camera stays
+// visible the whole time, the last AI reading stays after saving, and a saved result also shows on the customer tablet.
 // Each recorded result can be chosen as the kadar for the price (AcuanPicker).
 import { useEffect, useRef, useState } from 'react';
 import { kadar, kadarAcuan, karat, karatAcuan, labelAcuan, perluPilihKadar, persen, type AirReading, type Item, type Phase, type ScaleRoi } from '@rajaemas/shared';
 import { api, fmtTime, type CounterLive } from '../../api';
-import { LiveImg, RunClock, SedangDiperiksa } from '../../components/ui';
+import { LiveImg, RunClock } from '../../components/ui';
 import { tandaiDicatat, useBacaOtomatis } from './airAuto';
 
 type Run = (fn: () => Promise<unknown>, ok?: string) => void;
@@ -45,6 +45,8 @@ export function AirScalePanel({
   // what the AI read: its picture is the proof of the numbers (until CS types over them)
   const [baca, setBaca] = useState<{ itemKey: string; r: Baca } | null>(null);
   const [diketik, setDiketik] = useState(false);
+  // the AI reading that was just saved: it stays on screen (marked saved) until the AI reads the display again
+  const [tersimpan, setTersimpan] = useState<string | null>(null);
   const itemKey = `${item.id}:${phase}`;
   const keyRef = useRef(itemKey);
   keyRef.current = itemKey;
@@ -55,6 +57,7 @@ export function AirScalePanel({
     setKaratIn('');
     setBaca(null);
     setDiketik(false);
+    setTersimpan(null);
   };
   // what is typed or read for one item is never saved on another one
   useEffect(kosongkan, [itemKey]);
@@ -86,6 +89,7 @@ export function AirScalePanel({
     }
     if (keyRef.current !== itemKey || gen.current !== g) return true;
     setBaca({ itemKey, r });
+    setTersimpan(null);
     if (r.kadar == null) return false; // weight only, or unreadable: read again when the display changes
     setKadarIn(teks(r.kadar));
     setKaratIn(r.karat != null ? teks(r.karat) : String(karat(r.kadar)));
@@ -121,7 +125,13 @@ export function AirScalePanel({
           throw e;
         }
         if (dariAi) tandaiDicatat(counterId);
-        kosongkan();
+        // empty the form for the next measurement, but keep the AI picture and reading that were saved
+        gen.current++;
+        setKadarIn('');
+        setKaratIn('');
+        setDiketik(false);
+        setTersimpan(dariAi ? baca!.r.id : null);
+        if (!dariAi) setBaca(null);
       } finally {
         setSimpan(false);
       }
@@ -145,17 +155,16 @@ export function AirScalePanel({
 
   return (
     <div className="air-panel" ref={kartu}>
-      {kamera && (
-        <div className="panel air-display has-overlay">
-          <LiveImg feed={live.feed} cam="air" alt="Kamera timbangan air" />
-          {running && (
-            <div className="overlay">
-              <SedangDiperiksa />
-            </div>
-          )}
-        </div>
-      )}
-      <div className={`xrf-run ${running ? 'on' : ''}`} style={{ marginTop: kamera ? 10 : 0, marginBottom: 10 }}>
+      {/* the camera stays visible during the test: CS compares the display with what the AI reads */}
+      <div className="panel air-display air-cs">
+        {kamera ? <LiveImg feed={live.feed} cam="air" alt="Kamera timbangan air" /> : <div className="empty">Kamera timbangan air belum mengirim gambar</div>}
+        {running && (
+          <span className="air-cs-uji">
+            <span className="dot" /> Sedang diuji
+          </span>
+        )}
+      </div>
+      <div className={`xrf-run ${running ? 'on' : ''}`} style={{ marginTop: 10, marginBottom: 10 }}>
         {running ? (
           <>
             <span className="xrf-run-state">
@@ -201,7 +210,15 @@ export function AirScalePanel({
                 <>
                   AI membaca: <b>{persen(r.kadar)}</b>
                   {r.karat != null && <> · <b>{teks(r.karat)}K</b></>}
-                  {r.kadarDariKarat && ' (% tidak terbaca, dihitung dari karat)'}. Cocokkan dengan gambar sebelum menyimpan.
+                  {r.kadarDariKarat && ' (% tidak terbaca, dihitung dari karat)'}
+                  {tersimpan && tersimpan === r.id ? (
+                    <>
+                      {' '}
+                      · <span className="pill ok">tersimpan</span> dan tampil di tablet pelanggan.
+                    </>
+                  ) : (
+                    '. Cocokkan dengan gambar sebelum menyimpan.'
+                  )}
                 </>
               ) : r.berat != null ? (
                 `Layar menunjukkan berat ${teks(r.berat)} g: menunggu hasil kadar di layar alat.`
@@ -242,6 +259,7 @@ export function AirScalePanel({
           <span className="pill ok"><span className="ms" aria-hidden style={{ fontSize: 14 }}>lock</span> #{i + 1}</span> <b>{persen(a.kadar)}</b>
           {a.kadar != null && <span className="karat">{teks(karatAir(a)!)}K</span>}
           {chosen?.sumber === 'air' && chosen.id === a.id && <span className="pill live">dipakai untuk {cek ? 'hasil' : 'harga'}</span>}
+          {a.foto && <img className="air-saved-foto" src={a.foto} alt={`Layar timbangan air saat hasil #${i + 1} disimpan`} />}
           <div className="muted" style={{ fontSize: 12, width: '100%' }}>
             {a.sumber === 'manual' ? 'diisi CS' : a.sumber === 'kamera' ? 'dibaca AI dari kamera' : 'RS232'} · {fmtTime(a.at)}
           </div>

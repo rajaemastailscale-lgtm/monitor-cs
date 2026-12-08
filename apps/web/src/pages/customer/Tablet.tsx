@@ -217,10 +217,9 @@ export default function Tablet() {
           <Approval tx={tx} post={post} signing={signing} setSigning={setSigning} />
         ) : tx.step === 'tinjau' ? (
           <Review tx={tx} post={post} token={token} />
-        ) : tx.step === 'headstore' || tx.status === 'menunggu_validasi' ? (
+        ) : tx.step === 'headstore' || tx.status === 'menunggu_validasi' || tx.step === 'pembayaran' ? (
+          // Head Store validation and payment (CS signs the receipt, prepares the money): graphics run full screen
           <LayarTunggu tx={tx} post={post} token={token} />
-        ) : tx.step === 'pembayaran' ? (
-          <Dana tx={tx} post={post} />
         ) : (
           <PromoLaluSelesai tx={tx} token={token} post={post} />
         )}
@@ -788,7 +787,7 @@ function LayarTunggu({ tx, post, token }: { tx: Transaction; post: (p: string, b
           hourglass_top
         </span>
         <div>
-          <b>Transaksi Anda sedang divalidasi Head Store</b>
+          <b>{tx.status === 'menunggu_validasi' || tx.step === 'headstore' ? 'Transaksi Anda sedang divalidasi Head Store' : tx.bank ? 'Dana sedang dikirim ke rekening Anda' : 'Petugas menyiapkan uang tunai Anda'}</b>
           <div>{rupiah(totalTx(tx, 'final'))} · sentuh layar untuk melihat detail</div>
         </div>
         {materi.length > 1 && (
