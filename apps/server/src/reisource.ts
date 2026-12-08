@@ -146,13 +146,13 @@ async function simpan(c: PoolClient, rei: ReiBranch[], ch: ReiChanges) {
     if (!ada.has(reiId)) continue;
     const r = await c.query(
       `UPDATE branches SET rei_branch_id = $2, rei_manual = true
-        WHERE kode = $1 AND rei_branch_id IS NULL AND NOT rei_manual AND NOT EXISTS (SELECT 1 FROM branches WHERE rei_branch_id = $2)`,
+        WHERE kode = $1 AND rei_branch_id IS NULL AND NOT rei_manual AND NOT gudang AND NOT EXISTS (SELECT 1 FROM branches WHERE rei_branch_id = $2)`,
       [kode, reiId],
     );
     if (r.rowCount) ch.linked.push(`${kode} ← ${rei.find((x) => x.id === reiId)!.title}`);
   }
 
-  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, rei_branch_id, rei_manual FROM branches')).rows;
+  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, rei_branch_id, rei_manual FROM branches WHERE NOT gudang')).rows;
   const linked = new Set(rows.filter((b) => b.rei_branch_id != null).map((b) => b.rei_branch_id));
   const free = rows.filter((b) => b.rei_branch_id == null && !b.rei_manual);
   const pairs = pasangkan(rei.filter((r) => !linked.has(r.id)), free);

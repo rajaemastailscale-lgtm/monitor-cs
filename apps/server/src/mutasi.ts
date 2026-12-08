@@ -86,7 +86,7 @@ export async function mutasiRoutes(app: FastifyInstance, o: { assignKodeBarang: 
 
   app.get('/api/mutasi/cabang', async (req) => {
     const s = gudangOf(req);
-    return q(`SELECT id, kode, nama, kota FROM branches WHERE id <> $1 ORDER BY nama`, [s.branchId]);
+    return q(`SELECT id, kode, nama, kota, gudang FROM branches WHERE id <> $1 ORDER BY gudang DESC, nama`, [s.branchId]);
   });
 
   // Surat mutasi of this branch (sent or received); admin pusat: all, or one branch with ?branch=.

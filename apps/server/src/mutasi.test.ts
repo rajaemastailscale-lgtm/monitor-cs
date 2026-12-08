@@ -160,6 +160,22 @@ test('mutasi & pelacakan per barang', { skip: TEST_DATABASE_URL ? false : 'TEST_
   assert.equal(daftar[1].n, 2);
   assert.equal(daftar[1].n_diterima, 1);
 
+  // ---- Gudang: a destination, not a shop; a roving checker goes there to receive ----
+  const gudang = (await one(`SELECT id FROM branches WHERE gudang`)).id as string;
+  const tujuan = (await call(ckA, 'GET', '/api/mutasi/cabang')).body as any[];
+  assert.equal(tujuan[0].id, gudang, 'Gudang paling atas di tujuan mutasi');
+  assert.equal(tujuan[0].gudang, true);
+  const mg = await call(ckA, 'POST', '/api/mutasi', { ke: gudang, itemIds: [i3] });
+  assert.equal(mg.status, 200);
+  const ckG0 = await akun(B, `ckg-${x}`, 'checker');
+  const pilihan = (await call(ckG0, 'GET', '/api/admin/branches')).body.branches as any[];
+  assert.equal(pilihan[0].id, gudang, 'checker bisa bertugas di Gudang');
+  const ckG = (await call(ckG0, 'POST', '/api/admin/branch', { branchId: gudang })).body.token as string;
+  assert.equal((await call(ckG, 'GET', '/api/mutasi?arah=masuk')).body[0].id, mg.body.id);
+  assert.equal((await call(ckG, 'POST', `/api/mutasi/${mg.body.id}/terima`, { items: [{ id: i3, diterima: true }] })).body.status, 'diterima');
+  assert.deepEqual(((await call(ckG, 'GET', '/api/mutasi/stok')).body as any[]).map((r) => r.id), [i3], 'stok di Gudang');
+  assert.ok(!((await call(pusat, 'GET', '/api/admin/promo')).body.cabang as any[]).some((c) => c.id === gudang), 'Gudang bukan cabang toko');
+
   // ---- Pusat signs the nota after the Head Store ----
   const fin = await akun(A, `fin-${x}`, 'finance');
   assert.equal((await call(fin, 'POST', `/api/finance/tx/${aktif}/ttd-pusat`, { ttd: PNG })).status, 400, 'belum divalidasi');

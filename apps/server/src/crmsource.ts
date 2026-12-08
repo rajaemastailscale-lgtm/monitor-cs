@@ -237,11 +237,11 @@ const branchKode = (o: CrmOutlet) =>
 
 /** Every CRM shop gets a branch: keep the link, else pair with an existing branch, else create one. */
 async function syncBranches(c: PoolClient, outlets: CrmOutlet[], ch: SyncChanges['branches']) {
-  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id, rei_branch_id FROM branches')).rows;
+  const rows = (await c.query('SELECT id, kode, nama, alamat, telepon, kota, crm_outlet_id, rei_branch_id, gudang FROM branches')).rows;
   const linked = new Set(rows.filter((b) => b.crm_outlet_id != null).map((b) => b.crm_outlet_id));
   const fresh = outlets.filter((o) => !linked.has(o.id) && !lewatiOutlet(o));
   if (fresh.length) {
-    const free = rows.filter((b) => b.crm_outlet_id == null);
+    const free = rows.filter((b) => b.crm_outlet_id == null && !b.gudang); // the warehouse is no CRM shop
     const pairs = matchOutlets(
       fresh.map((o) => ({ id: o.id, name: namaOutlet(o.name), city: o.city?.name, address: o.address })),
       free.map((b) => ({ id: b.id, nama: b.nama, alamat: b.alamat })),

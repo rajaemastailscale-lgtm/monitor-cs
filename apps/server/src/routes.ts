@@ -540,7 +540,7 @@ export async function routes(app: FastifyInstance) {
       aktif: placesEnabled(),
       cabang: await q(
         `SELECT id, kode, nama, alamat, google_review_url AS url, google_place_id AS "placeId", google_place_nama AS "placeNama", google_place_alamat AS "placeAlamat"
-           FROM branches ORDER BY nama`,
+           FROM branches WHERE NOT gudang ORDER BY nama`,
       ),
     };
   });
@@ -689,7 +689,7 @@ export async function routes(app: FastifyInstance) {
     if (s.role !== 'superadmin') throw new HttpError(403, 'Khusus admin pusat');
     const branches = await q(
       `SELECT b.id, b.kode, b.nama FROM branches b
-        WHERE NOT EXISTS (SELECT 1 FROM staff x WHERE x.branch_id = b.id AND x.role = 'headstore')
+        WHERE NOT b.gudang AND NOT EXISTS (SELECT 1 FROM staff x WHERE x.branch_id = b.id AND x.role = 'headstore')
         ORDER BY b.kode`,
     );
     const dibuat: { kode: string; cabang: string; username: string; pin: string }[] = [];
@@ -747,7 +747,7 @@ export async function routes(app: FastifyInstance) {
     const [grup, cabang, finance] = await Promise.all([
       q(`SELECT g.id, g.nama, COALESCE(array_agg(c.branch_id ORDER BY c.branch_id) FILTER (WHERE c.branch_id IS NOT NULL), '{}') AS cabang
            FROM finance_grup g LEFT JOIN finance_grup_cabang c ON c.grup_id = g.id GROUP BY g.id ORDER BY g.nama`),
-      q(`SELECT id, kode, nama, kota FROM branches ORDER BY nama`),
+      q(`SELECT id, kode, nama, kota FROM branches WHERE NOT gudang ORDER BY nama`),
       q(`SELECT id, nama, username, active, finance_grup_id AS grup FROM staff WHERE role = 'finance' ORDER BY nama`),
     ]);
     return { grup, cabang, finance };
@@ -831,7 +831,7 @@ export async function routes(app: FastifyInstance) {
   });
   app.get('/api/admin/promo', async (req) => {
     await pusatOf(req);
-    const [promo, cabang] = await Promise.all([q('SELECT * FROM promo ORDER BY aktif DESC, created_at DESC'), q('SELECT id, kode, nama, kota FROM branches ORDER BY nama')]);
+    const [promo, cabang] = await Promise.all([q('SELECT * FROM promo ORDER BY aktif DESC, created_at DESC'), q('SELECT id, kode, nama, kota FROM branches WHERE NOT gudang ORDER BY nama')]);
     return { promo: promo.map(promoRow), cabang };
   });
   const simpanPromo = async (id: string | null, b: any, oleh: string) => {
@@ -2775,7 +2775,8 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/admin/branches', async (req) => {
     const s = staffOf(req);
     if (!PILIH_CABANG.includes(s.role)) throw new HttpError(403, 'Khusus admin pusat atau checker');
-    return { current: s.branchId, branches: await q('SELECT id, kode, nama FROM branches ORDER BY nama') };
+    // Gudang first: checkers go there to receive surat mutasi.
+    return { current: s.branchId, branches: await q('SELECT id, kode, nama, gudang FROM branches ORDER BY gudang DESC, nama') };
   });
 
   app.post('/api/admin/branch', async (req) => {
@@ -2935,7 +2936,7 @@ export async function routes(app: FastifyInstance) {
   app.get('/api/tablet/branches', async (req) => {
     const s = staffOf(req);
     const me = await staffRow(s);
-    const branches = await q('SELECT id, kode, nama FROM branches ORDER BY nama');
+    const branches = await q('SELECT id, kode, nama FROM branches WHERE NOT gudang ORDER BY nama');
     return { staff: { nama: me.nama }, home: me.branch_id, branches };
   });
 

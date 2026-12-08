@@ -730,9 +730,76 @@ export function CheckerMutasi({ toast, onLacak, awal }: { toast: (m: string) => 
   );
 }
 
+interface Tujuan {
+  id: string;
+  kode: string;
+  nama: string;
+  kota: string | null;
+  gudang: boolean;
+}
+
+/** Destination of a surat mutasi: type to search (name, code, city); Gudang always on top. */
+function PilihTujuan({ daftar, value, onChange }: { daftar: Tujuan[]; value: string; onChange: (id: string) => void }) {
+  const [teks, setTeks] = useState('');
+  const [buka, setBuka] = useState(false);
+  const [aktif, setAktif] = useState(0);
+  const dipilih = daftar.find((c) => c.id === value);
+  const k = teks.trim().toLowerCase();
+  const hasil = daftar.filter((c) => !k || `${c.nama} ${c.kode} ${c.kota ?? ''} ${c.gudang ? 'gudang' : ''}`.toLowerCase().includes(k)).slice(0, 60);
+  const pilih = (c: Tujuan) => {
+    onChange(c.id);
+    setTeks('');
+    setBuka(false);
+  };
+  const label = (c: Tujuan) => c.nama.replace(/^RAJA EMAS\s*-\s*/i, '');
+  return (
+    <div className="pilih-tujuan">
+      <input
+        className="in"
+        role="combobox"
+        aria-expanded={buka}
+        aria-label="Tujuan mutasi"
+        placeholder={dipilih ? `Tujuan: ${label(dipilih)}` : 'Cari tujuan: Gudang, nama, kode, atau kota cabang…'}
+        value={buka ? teks : dipilih ? `Tujuan: ${label(dipilih)}` : teks}
+        onFocus={() => (setBuka(true), setAktif(0))}
+        onBlur={() => setTimeout(() => setBuka(false), 150)}
+        onChange={(e) => (setTeks(e.target.value), setBuka(true), setAktif(0))}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') (e.preventDefault(), setAktif((a) => Math.min(a + 1, hasil.length - 1)));
+          else if (e.key === 'ArrowUp') (e.preventDefault(), setAktif((a) => Math.max(a - 1, 0)));
+          else if (e.key === 'Enter' && hasil[aktif]) (e.preventDefault(), pilih(hasil[aktif]));
+          else if (e.key === 'Escape') setBuka(false);
+        }}
+      />
+      {buka && (
+        <ul className="pilih-tujuan-daftar" role="listbox">
+          {hasil.length ? (
+            hasil.map((c, i) => (
+              <li
+                key={c.id}
+                role="option"
+                aria-selected={c.id === value}
+                className={`${i === aktif ? 'aktif' : ''} ${c.gudang ? 'gudang' : ''}`}
+                onMouseDown={(e) => (e.preventDefault(), pilih(c))}
+                onMouseEnter={() => setAktif(i)}
+              >
+                {c.gudang && <span className="material-symbols-rounded">warehouse</span>}
+                <b>{label(c)}</b>
+                <small className="muted">{c.gudang ? 'Gudang' : [c.kode, c.kota].filter(Boolean).join(' · ')}</small>
+              </li>
+            ))
+          ) : (
+            <li className="muted kosong">Tidak ada cabang yang cocok</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function BuatMutasi({ toast, selesai }: { toast: (m: string) => void; selesai: (id?: string) => void }) {
   const [stok, setStok] = useState<Stok[] | null>(null);
-  const [cabang, setCabang] = useState<{ id: string; nama: string }[]>([]);
+  const [cabang, setCabang] = useState<Tujuan[]>([]);
   const [ke, setKe] = useState('');
   const [pilih, setPilih] = useState<Set<string>>(new Set());
   const [catatan, setCatatan] = useState('');
@@ -760,18 +827,11 @@ function BuatMutasi({ toast, selesai }: { toast: (m: string) => void; selesai: (
   return (
     <div className="card">
       <header>
-        Buat surat mutasi <small>barang di stok cabang ini dikirim ke cabang lain atau pusat</small>
+        Buat surat mutasi <small>barang di stok cabang ini dikirim ke gudang atau cabang lain</small>
       </header>
       <div className="body">
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <select className="in" style={{ maxWidth: 320 }} value={ke} onChange={(e) => setKe(e.target.value)}>
-            <option value="">Pilih cabang tujuan…</option>
-            {cabang.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nama}
-              </option>
-            ))}
-          </select>
+          <PilihTujuan daftar={cabang} value={ke} onChange={setKe} />
           <input className="in" style={{ maxWidth: 260 }} placeholder="Cari kode / transaksi / nama" value={cari} onChange={(e) => setCari(e.target.value)} />
           <span className="muted">
             {dipilih.length} barang · {gram(dipilih.reduce((a, r) => a + (r.berat ?? 0), 0))}

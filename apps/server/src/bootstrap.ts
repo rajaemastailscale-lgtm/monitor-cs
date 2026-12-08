@@ -5,7 +5,7 @@ import { one, q } from './db.ts';
 import { hashPin, randomToken } from './auth.ts';
 
 export async function bootstrap(log: (msg: string) => void) {
-  let branch = await one<{ id: string }>('SELECT id FROM branches ORDER BY kode LIMIT 1');
+  let branch = await one<{ id: string }>('SELECT id FROM branches WHERE NOT gudang ORDER BY kode LIMIT 1');
   if (!branch) {
     branch = await one<{ id: string }>(
       `INSERT INTO branches (kode, nama, alamat, harga_murni, harga_updated_at)

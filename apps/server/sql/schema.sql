@@ -750,3 +750,10 @@ ALTER TABLE branches ADD COLUMN IF NOT EXISTS google_place_alamat text;
 ALTER TABLE antrian_panggilan ADD COLUMN IF NOT EXISTS mulai_at timestamptz;
 ALTER TABLE antrian_panggilan ADD COLUMN IF NOT EXISTS jenis text;
 CREATE INDEX IF NOT EXISTS antrian_panggilan_mulai_idx ON antrian_panggilan (branch_id, mulai_at) WHERE mulai_at IS NOT NULL;
+
+-- v45: Gudang sebagai tujuan surat mutasi. Satu baris di branches bertanda gudang = true (bukan toko: tanpa counter,
+-- tidak ikut sinkron CRM/REI, tablet, promo, akun Head Store, atau grup Finance). Checker keliling dan admin pusat
+-- memilihnya sebagai tempat tugas untuk menerima barang; barang yang diterima menjadi stok di Gudang.
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS gudang boolean NOT NULL DEFAULT false;
+INSERT INTO branches (kode, nama, alamat, gudang) VALUES ('GUDANG', 'RAJA EMAS - GUDANG', '', true)
+  ON CONFLICT (kode) DO NOTHING;

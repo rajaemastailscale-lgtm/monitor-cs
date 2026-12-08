@@ -558,7 +558,7 @@ export async function crmRoutes(app: FastifyInstance) {
       `SELECT b.id, b.crm_outlet_id, b.rei_branch_id, b.kode, b.nama, b.alamat, b.kota, b.telepon, b.jam_buka, b.catatan_buka, b.maps_url,
               b.harga_murni, b.harga_updated_at,
               (SELECT count(*)::int FROM counters c WHERE c.branch_id = b.id) AS counter_count
-         FROM branches b WHERE ($1::uuid IS NULL OR b.id = $1) ORDER BY b.kode`,
+         FROM branches b WHERE ($1::uuid IS NULL OR b.id = $1) AND NOT b.gudang ORDER BY b.kode`,
       [k.branch_id],
     );
     count(reply, rows.length);
