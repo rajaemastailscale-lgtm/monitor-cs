@@ -1004,6 +1004,7 @@ function RatingCard({ tx, post, compact }: { tx: Transaction; post: (p: string, 
           <span style={{ opacity: 0.25 }}>{'★'.repeat(5 - tx.rating)}</span>
         </div>
         <div className="muted">Terima kasih atas penilaian Anda.</div>
+        <UlasanGoogle tx={tx} />
       </div>
     );
   return (
@@ -1032,6 +1033,27 @@ function RatingCard({ tx, post, compact }: { tx: Transaction; post: (p: string, 
             </button>
           </>
         )}
+        <UlasanGoogle tx={tx} />
+      </div>
+    </div>
+  );
+}
+
+/** QR to the branch's Google review page (or its Maps page), next to the CS rating. */
+function UlasanGoogle({ tx }: { tx: Transaction }) {
+  const url = tx.branch.googleReviewUrl || tx.branch.mapsUrl;
+  if (!url) return null;
+  return (
+    <div className="rating-ulasan">
+      <Qr value={url} size={88} />
+      <div>
+        <b>
+          <span className="ms" aria-hidden>
+            map
+          </span>{' '}
+          Ulas kami di Google Maps
+        </b>
+        <div className="muted">{tx.branch.googleReviewUrl ? 'Pindai dengan kamera HP untuk memberi ulasan.' : 'Pindai untuk membuka toko kami di Google Maps, lalu beri ulasan.'}</div>
       </div>
     </div>
   );
