@@ -16,6 +16,8 @@ interface Row {
   total: number;
   bank: Transaction['bank'];
   pembayaran: { metode: 'tunai' | 'transfer' } | null;
+  /** Cash sale whose counter CS already closed before recording the payout: Finance settles it. */
+  tunai_ditinggal?: boolean;
   paid_at: string | null;
   paid_by: string | null;
   paid_by_nama: string | null;
@@ -361,7 +363,14 @@ function Detail({ row, onDone, onError }: { row: Row; onDone: (msg: string) => v
               </div>
             </div>
           ) : (
-            <div>Penjual memilih tunai — dibayar CS di counter {row.counter}.</div>
+            <div>
+              Penjual memilih tunai — dibayar CS di counter {row.counter}.
+              {row.tunai_ditinggal && row.status === 'menunggu_pembayaran' && (
+                <div className="error" style={{ marginTop: 6 }}>
+                  CS sudah menutup layanan sebelum penyerahan uang tunai dicatat. Pastikan uang sudah diterima penjual, lalu tandai sudah dibayar.
+                </div>
+              )}
+            </div>
           )}
         </div>
         <dl className="kv" style={{ fontSize: 14 }}>

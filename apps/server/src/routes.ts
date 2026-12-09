@@ -1736,12 +1736,14 @@ export async function routes(app: FastifyInstance) {
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.jenis, t.total, t.bank, t.pembayaran, t.paid_at, t.received_at, t.created_at, t.demo, t.paid_by, t.paid_by_nama,
               t.hs_validated_at, t.hs_validated_nama, t.paid_proof_path, t.pusat_ttd_at, t.pusat_ttd_nama, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, b.id AS branch_id, b.nama AS branch, c.nama AS counter,
-              s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at
+              s.nama AS staff, (SELECT d.signed_at FROM documents d WHERE d.tx_id = t.id AND d.kind = 'persetujuan') AS signed_at,
+              (t.pembayaran->>'metode' = 'tunai' AND c.active_tx_id IS DISTINCT FROM t.id) AS tunai_ditinggal
          FROM transactions t JOIN branches b ON b.id = t.branch_id JOIN counters c ON c.id = t.counter_id JOIN staff s ON s.id = t.staff_id
         WHERE t.jenis <> 'beli' AND t.status = ANY($1::text[])
           -- "Perlu dibayar" is Finance's to-do list: cash is handed over by CS at the counter, so it is left out
-          -- there (still listed under "Semua" and, once paid, "Selesai")
-          AND NOT ($6 AND t.status = 'menunggu_pembayaran' AND t.pembayaran->>'metode' = 'tunai')
+          -- there while the counter still serves it (still listed under "Semua" and, once paid, "Selesai").
+          -- CS closed the service without recording the cash payout: Finance's to settle.
+          AND NOT ($6 AND t.status = 'menunggu_pembayaran' AND t.pembayaran->>'metode' = 'tunai' AND c.active_tx_id IS NOT DISTINCT FROM t.id)
           AND ($2::uuid IS NULL OR t.branch_id = $2) AND ($4 OR NOT t.demo)
           AND ($3::text IS NULL OR t.no ILIKE '%' || $3 || '%' OR t.customer->>'nama' ILIKE '%' || $3 || '%')
           AND ($5::uuid IS NULL OR t.paid_by = $5) AND ($7::uuid[] IS NULL OR t.branch_id = ANY($7))
@@ -1762,9 +1764,9 @@ export async function routes(app: FastifyInstance) {
       [f.demo === '1', f.branch || null, cabang, grup?.id ?? null, fs.role === 'superadmin'],
     );
     const sum = await q(
-      `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions
+      `SELECT status, count(*)::int AS n, COALESCE(sum(total),0)::bigint AS total FROM transactions t
         WHERE jenis <> 'beli' AND status IN ('menunggu_pembayaran','dibayar','lunas') AND ($1 OR NOT demo)
-          AND NOT (status = 'menunggu_pembayaran' AND pembayaran->>'metode' = 'tunai')
+          AND NOT (status = 'menunggu_pembayaran' AND pembayaran->>'metode' = 'tunai' AND EXISTS (SELECT 1 FROM counters c WHERE c.active_tx_id = t.id))
           AND ($2::uuid IS NULL OR branch_id = $2) AND ($3::uuid[] IS NULL OR branch_id = ANY($3)) GROUP BY status`,
       [f.demo === '1', f.branch || null, cabang],
     );
