@@ -73,7 +73,7 @@ import { loadTx, loadTxMany, notaUrlOf, hasilUrlOf } from './txview.ts';
 import { LOKASI_SQL, POSISI_SQL, mutasiRoutes } from './mutasi.ts';
 import { saveFile, readStored, fileUrl, kompres } from './storage.ts';
 import { checkReading, saveReading, type TruexReading } from './xrfdevice.ts';
-import { deviceAirReading, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun, setAirRun, endAirRun, XRF_SESI_SQL } from './realtime.ts';
+import { deviceAirReading, deviceAirFoto, broadcast, latestFrame, publishTx, sendScaleRoi, sendAirRoi, publishUnassigned, unassignedXrf, room, joinAgent, joinClient, joinDeviceCam, sendToAgent, setPreview, setXrfRun, touchXrfRun, publishXrfRun, setAirRun, endAirRun, XRF_SESI_SQL } from './realtime.ts';
 import { BankValError, bankValEnabled, checkAccount, listBanks, type BankCheck } from './bankval.ts';
 import { readXrfPdf } from './xrfpdf.ts';
 import { frameForReading, prepareFrame, startWeighing, stopWeighing } from './scale.ts';
@@ -209,7 +209,21 @@ async function simpanMentah(
   return r.id as string;
 }
 
-const idvRef = (id: string) => id + '|' + sign('idv:' + id);
+/**
+ * Full-resolution KTP photo, stored after the reading has started (or finished): when the transaction was
+ * already started with that KTP meanwhile, the photo is linked to it here.
+ */
+async function simpanMentahKtp(s: StaffSession, img: { buf: Buffer; ext: string }, counterId: string, ktpPath: string) {
+  const id = await simpanMentah(s, img, { counterId, jenis: 'identitas', ktpPath });
+  await q(
+    `UPDATE foto_mentah f SET tx_id = t.id FROM transactions t
+      WHERE f.id = $1 AND f.tx_id IS NULL AND t.ktp_path = $2`,
+    [id, ktpPath],
+  );
+  return id;
+}
+
+const idvRef =(id: string) => id + '|' + sign('idv:' + id);
 function parseIdvRef(ref: string): string | null {
   const i = ref.lastIndexOf('|');
   if (i < 0) return null;
@@ -1007,9 +1021,10 @@ export async function routes(app: FastifyInstance) {
     const { cid } = req.params as { cid: string };
     await counterForStaff(s, cid);
     await tungguMulai(cid);
-    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string; mentah?: boolean };
+    const b = (req.body ?? {}) as { image?: string; fromCamera?: boolean; jenis?: string; mentah?: boolean; pratinjau?: boolean };
     // jenis: identity document — 'ktp' (default), 'sim' or 'paspor' (the latter two without Dukcapil)
     const jenis = b.jenis === 'sim' || b.jenis === 'paspor' ? b.jenis : 'ktp';
+    const mulai = performance.now();
     let img: { buf: Buffer; ext: string; mime: string };
     if (b.fromCamera) {
       const frame = latestFrame(cid, 'baki');
@@ -1018,19 +1033,44 @@ export async function routes(app: FastifyInstance) {
     } else {
       img = decodeUpload(b.image ?? '', false);
     }
+    const bytesMasuk = img.buf.length;
     let asli: { buf: Buffer; ext: string } | null = null;
     if (b.mentah && !b.fromCamera) {
-      // Full-resolution device photo: kept at full resolution (foto mentah); reading and the transaction use the usual compressed copy.
+      // Full-resolution device photo in the same request (older clients; the web console now sends it
+      // afterwards to /ktp-mentah): kept as foto mentah; reading and the transaction use the compressed copy.
       asli = img;
       const k = await kompres('ktp', img.buf, img.ext);
       img = { buf: k.buf, ext: k.ext, mime: k.ext === 'png' ? 'image/png' : 'image/jpeg' };
     }
-    const path = await saveFile('ktp', img.buf, img.ext);
-    if (asli) await simpanMentah(s, asli, { counterId: cid, jenis: 'identitas', ktpPath: path });
-    const preview = `data:${img.mime};base64,${img.buf.toString('base64')}`;
-    if (jenis !== 'ktp') return { ref: ktpRef(path), preview, jenis, ...(await readIdDoc(jenis, img.buf, img.mime)) };
-    const read = await readKtp(img.buf, img.mime as 'image/jpeg' | 'image/png');
+    // Storing and reading run side by side: the reading does not wait for the upload to storage.
+    const t0 = performance.now();
+    let msSimpan = 0;
+    const simpan = saveFile('ktp', img.buf, img.ext).then((p) => ((msSimpan = performance.now() - t0), p));
+    const baca = jenis === 'ktp' ? readKtp(img.buf, img.mime as 'image/jpeg' | 'image/png') : readIdDoc(jenis, img.buf, img.mime);
+    const [path, read] = await Promise.all([simpan, baca]);
+    if (asli) {
+      const a = asli;
+      void simpanMentahKtp(s, a, cid, path).catch((e) => req.log.warn({ err: e }, 'foto mentah KTP gagal disimpan'));
+    }
+    req.log.info(
+      { ktpMs: { total: Math.round(performance.now() - mulai), simpan: Math.round(msSimpan) }, bytesMasuk, jenis, sumber: read.source },
+      'baca identitas',
+    );
+    // The client that uploaded the photo already shows it: no need to send it back (pratinjau: false).
+    const preview = b.pratinjau === false && !b.fromCamera ? undefined : `data:${img.mime};base64,${img.buf.toString('base64')}`;
     return { ref: ktpRef(path), preview, jenis, ...read };
+  });
+
+  // Full-resolution device photo of the KTP (foto mentah), sent after the reading copy so CS does not wait for it.
+  app.post('/api/counters/:cid/ktp-mentah', { bodyLimit: 20 * 1024 * 1024 }, async (req) => {
+    const s = staffOf(req);
+    const { cid } = req.params as { cid: string };
+    await counterForStaff(s, cid);
+    const b = (req.body ?? {}) as { ktpRef?: string; image?: string };
+    const ktpPath = parseKtpRef(b.ktpRef ?? '');
+    if (!ktpPath) throw bad('Foto KTP tidak dikenal');
+    const id = await simpanMentahKtp(s, decodeUpload(b.image ?? '', false), cid, ktpPath);
+    return { ok: true, id };
   });
 
   // Verify NIK + name + date of birth (+ KTP photo) against official population data.
@@ -1055,9 +1095,12 @@ export async function routes(app: FastifyInstance) {
     if (known && known.nama === nama && known.tgl_lahir === dob && known.idv_check_id) {
       return { result: 'verified', referenceNumber: known.idv_reference, cached: true, ref: idvRef(known.idv_check_id), checkedAt: known.verified_at };
     }
+    const t0 = performance.now();
     const buf = await readStored(ktpPath);
+    const msAmbil = performance.now() - t0;
     try {
       const r = await verifyIdentity({ nik, name: nama, dob, image: buf, mime: ktpPath.endsWith('.png') ? 'image/png' : 'image/jpeg' });
+      req.log.info({ idvMs: { total: Math.round(performance.now() - t0), ambilFoto: Math.round(msAmbil) }, result: r.result }, 'verifikasi Dukcapil');
       const row = await one(
         `INSERT INTO idv_checks (nik, name, dob, result, reference_number, message, reject_code, reject_reason, raw, staff_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, created_at`,
@@ -1083,6 +1126,7 @@ export async function routes(app: FastifyInstance) {
         checkedAt: row.created_at,
       };
     } catch (e) {
+      req.log.warn({ idvMs: { total: Math.round(performance.now() - t0) }, err: (e as Error).message }, 'verifikasi Dukcapil gagal');
       if (e instanceof IdvError) return reply.status(e.providerDown ? 503 : e.status >= 400 && e.status < 500 ? 400 : 502).send({ error: e.message, providerDown: e.providerDown });
       throw e;
     }
@@ -2310,6 +2354,7 @@ export async function routes(app: FastifyInstance) {
       return n;
     };
     let src: any;
+    let fotoAlat: Buffer | null = null;
     const baca = b.from === 'kamera' && b.bacaId ? airReadById(it.counter_id, b.bacaId) : null;
     // The picture these numbers were read from is gone: whatever the camera shows now is no proof of them.
     if (b.from === 'kamera' && b.bacaId && !baca) throw new HttpError(410, 'Gambar bukti bacaan ini sudah tidak tersimpan (lebih dari 10 menit). Angkanya dikosongkan: baca ulang layar atau ukur ulang');
@@ -2319,6 +2364,7 @@ export async function routes(app: FastifyInstance) {
       if (Date.now() - new Date(d.at).getTime() > 10 * 60_000) throw bad('Hasil timbangan air sudah lebih dari 10 menit — ukur ulang');
       if (list.some((x) => x.sumber === 'rs232' && x.deviceAt === d.at)) throw bad('Hasil alat ini sudah dicatat — ukur ulang untuk pengukuran berikutnya');
       src = { ...d, sumber: 'rs232', deviceAt: d.at };
+      fotoAlat = deviceAirFoto(it.counter_id);
     } else {
       // manual: typed by CS; kamera: numbers CS took from the water-scale display read by the camera
       src = {
@@ -2336,8 +2382,9 @@ export async function routes(app: FastifyInstance) {
     const kadarAlat = src.kadar ?? null;
     const kadarVal = kadarAlat ?? kadarDariDensitas(densitas);
     if (kadarVal == null) throw bad('Isi berat di udara & di air, densitas, atau kadar Au %');
-    // Proof photo: the picture the AI read, else the water-scale camera (edge camera "air") at this moment
-    const airFrame = baca?.frame ?? latestFrame(it.counter_id, 'air', 15_000);
+    // Proof photo from the edge's water-scale camera: the picture taken when the scale sent this result, the picture
+    // the AI read, else the camera at this moment
+    const airFrame = fotoAlat ?? baca?.frame ?? latestFrame(it.counter_id, 'air', 15_000);
     const foto = airFrame ? await saveFile('air', airFrame) : null;
     const air: AirReading & { deviceAt?: string } = {
       id: crypto.randomUUID(),
