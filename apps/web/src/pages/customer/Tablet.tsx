@@ -29,7 +29,7 @@ import {
   phaseStarted, } from '@rajaemas/shared';
 import TidakJadi from '../../components/TidakJadi';
 import { api, useCounterLive } from '../../api';
-import { LOGO_MARK_URL } from '../../config';
+import { LOGO_URL } from '../../config';
 import { TABLET_KEY } from './Home';
 import { FotoCs } from '../../components/FotoProfil';
 import { SignaturePad } from '../../components/SignaturePad';
@@ -105,8 +105,8 @@ export default function Tablet() {
       <div className="display standby">
         <header className="sb-header">
           <img
-            className="sb-logo"
-            src={LOGO_MARK_URL}
+            className="sb-logo-lengkap"
+            src={LOGO_URL}
             alt="Raja Emas Indonesia"
             draggable={false}
             onPointerDown={holdStart}
@@ -116,7 +116,6 @@ export default function Tablet() {
             onContextMenu={(e) => e.preventDefault()}
             style={{ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as React.CSSProperties}
           />
-          <span className="sb-brand">RAJA EMAS INDONESIA</span>
         </header>
         <main className="sb-main">
           <section className="sb-teks">

@@ -54,6 +54,8 @@ interface Data {
   now: string;
   baru: { id: string; no: string; total: number; branch: string }[];
   ringkasan: Partial<Record<TxStatus, { n: number; total: number }>>;
+  /** Demo transactions waiting for a payout, hidden while "tampilkan transaksi demo" is off. */
+  demoPerlu?: number;
   rekap: Rekap[];
   rows: Row[];
 }
@@ -245,6 +247,14 @@ export default function Finance() {
             <input type="checkbox" checked={demo} onChange={(e) => setDemo(e.target.checked)} /> tampilkan transaksi demo
           </label>
         </div>
+        {!demo && !!data?.demoPerlu && (
+          <div className="muted" style={{ fontSize: 13, margin: '-4px 0 12px' }}>
+            Ada {data.demoPerlu} transaksi demo (akun CS demo) yang menunggu pembayaran dan tidak dihitung di atas.{' '}
+            <a href="#" onClick={(e) => (e.preventDefault(), setDemo(true))}>
+              Tampilkan transaksi demo
+            </a>
+          </div>
+        )}
 
         <div className="row" style={{ alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
           <div className="card fin-table-wrap" style={{ flex: 2, minWidth: 520 }}>

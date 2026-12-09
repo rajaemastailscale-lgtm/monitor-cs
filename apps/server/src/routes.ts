@@ -1515,7 +1515,7 @@ export async function routes(app: FastifyInstance) {
     const status = f.status === 'tidak_berlaku' ? null : f.status && /^[a-z_]{2,30}$/.test(f.status) ? f.status : null;
     const rows = await q(
       `SELECT t.id, t.no, t.status, t.step, t.customer->>'nama' AS nama, t.customer->>'hp' AS hp, t.total, t.created_at, t.rating,
-              t.jenis, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
+              t.jenis, t.demo, t.google_review, s.nama AS staff, t.batal_kode, t.batal_alasan, t.batal_catatan, t.batal_oleh,
               t.invalid_at, t.invalid_alasan, b.nama AS branch, t.hs_validated_nama, t.paid_by_nama, t.paid_at,
               (SELECT count(*)::int FROM foto_mentah f WHERE f.tx_id = t.id) AS foto_mentah,
               (SELECT count(*)::int FROM tablet_foto f WHERE f.tx_id = t.id) AS foto_tablet,
@@ -1770,6 +1770,18 @@ export async function routes(app: FastifyInstance) {
           AND ($2::uuid IS NULL OR branch_id = $2) AND ($3::uuid[] IS NULL OR branch_id = ANY($3)) GROUP BY status`,
       [f.demo === '1', f.branch || null, cabang],
     );
+    // Demo transactions waiting for a payout while the page hides them: the page says so, so they are not taken for lost.
+    const demoPerlu =
+      f.demo === '1'
+        ? 0
+        : (
+            await one(
+              `SELECT count(*)::int AS n FROM transactions t
+                WHERE t.demo AND t.jenis <> 'beli' AND t.status = 'menunggu_pembayaran' AND ($1::uuid[] IS NULL OR t.branch_id = ANY($1))
+                  AND NOT (t.pembayaran->>'metode' = 'tunai' AND EXISTS (SELECT 1 FROM counters c WHERE c.active_tx_id = t.id))`,
+              [cabang],
+            )
+          ).n;
     // Transfers that became payable since the page last looked (?sejak=ISO): the page notifies Finance of them.
     const sejak = f.sejak && !Number.isNaN(Date.parse(f.sejak)) ? new Date(f.sejak) : null;
     const baru = sejak
@@ -1787,6 +1799,7 @@ export async function routes(app: FastifyInstance) {
       dipegangGrup,
       now: new Date().toISOString(),
       baru: baru.map((r) => ({ ...r, total: Number(r.total) })),
+      demoPerlu,
       ringkasan: Object.fromEntries(sum.map((r) => [r.status, { n: r.n, total: Number(r.total) }])),
       rekap: rekap.map((r) => ({ ...r, total: Number(r.total) })),
       rows: rows.map(({ paid_proof_path, ...r }) => ({ ...r, total: Number(r.total), paidProofUrl: fileUrl(paid_proof_path), notaUrl: notaUrlOf(r.id, r.status) })),

@@ -89,6 +89,18 @@ test('grup finance & promo tablet', { skip: TEST_DATABASE_URL ? false : 'TEST_DA
   assert.equal(perlu.rows.find((r: any) => r.id === tunai.id)?.tunai_ditinggal, true, 'CS menutup layanan: tampil untuk finance');
   assert.equal((await call(finPusat, 'POST', `/api/finance/tx/${tunai.id}/paid`, {})).status, 200);
   assert.ok(!(await lihat(finPusat)).includes(tunai.id));
+
+  // Demo transaction waiting for a payout: hidden from the list, but counted so the page can say so.
+  const demoTx = await one(
+    `INSERT INTO transactions (no, branch_id, counter_id, staff_id, customer, harga_murni, jenis, step, status, total, pembayaran, hs_validated_at, demo)
+     SELECT $1, t.branch_id, t.counter_id, t.staff_id, '{"nama":"UJI DEMO"}', 2000000, 'jual', 'pembayaran', 'menunggu_pembayaran', 700000, '{"metode":"transfer"}', now(), true
+       FROM transactions t WHERE t.id = $2 RETURNING id`,
+    [`FG/DEMO/${x}`, b.tx],
+  );
+  const tanpaDemo = (await call(finPusat, 'GET', '/api/finance/tx?status=menunggu_pembayaran')).body;
+  assert.ok(!tanpaDemo.rows.some((r: any) => r.id === demoTx.id) && tanpaDemo.demoPerlu >= 1);
+  const denganDemo = (await call(finPusat, 'GET', '/api/finance/tx?status=menunggu_pembayaran&demo=1')).body;
+  assert.ok(denganDemo.rows.some((r: any) => r.id === demoTx.id) && denganDemo.demoPerlu === 0);
   assert.equal((await call(finPusat, 'POST', `/api/finance/tx/${a.tx}/paid`, {})).status, 404);
   assert.ok(!((await call(finPusat, 'GET', '/api/finance/branches')).body as any[]).some((r) => r.id === a.id));
   assert.ok((await call(finPusat, 'GET', '/api/finance/tx')).body.dipegangGrup >= 1);
