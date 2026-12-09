@@ -83,6 +83,7 @@ import { batalPanggil, catatLayanan, layaniPanggilan, panggil, rapikanTiket, tik
 import { branchTable, hargaApiEnabled, hargaStatus } from './harga.ts';
 import { crmSourceEnabled, crmStaffStatus, syncCrmStaff } from './crmsource.ts';
 import { reiEnabled, reiStatus, syncRei } from './reisource.ts';
+import { karyawanEnabled, karyawanStatus, syncKaryawan } from './karyawansource.ts';
 import { STATUS_LATIH, cleanLabel, cocokkanLatih, daftarLatih, labelDariJawaban, simpanLatih, unduhLatih } from './airlatih.ts';
 import { airReadById, keepAirRead, readAirFrame } from './airvision.ts';
 import { antreMeterai, kuotaMeterai, meteraiEnabled, ulangiMeterai, webhookMeterai, webhookSah } from './meterai.ts';
@@ -431,7 +432,15 @@ export async function routes(app: FastifyInstance) {
       throw new HttpError(401, 'Username atau PIN/password salah');
     }
     loginOk(login);
-    if (!s.active) throw new HttpError(401, 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin');
+    if (!s.active)
+      throw new HttpError(
+        401,
+        s.nip
+          ? 'Akun nonaktif (tidak tercatat lagi sebagai Head Store / Vice Head di data karyawan REI) — hubungi admin'
+          : s.nonaktif_sinkron
+            ? 'Akun Head Store cabang ini tidak dipakai lagi — Head Store login dengan akun pribadi (username = NIP)'
+            : 'Akun nonaktif (tidak terdaftar lagi di CRM untuk outlet ini) — hubungi admin',
+      );
     return { token: issueStaffToken({ sid: s.id, branchId: s.branch_id, nama: s.nama, role: s.role }), role: s.role };
   });
 
@@ -708,7 +717,17 @@ export async function routes(app: FastifyInstance) {
         WHERE NOT b.gudang AND NOT EXISTS (SELECT 1 FROM staff x WHERE x.branch_id = b.id AND x.role = 'headstore')
         ORDER BY b.kode`,
     );
-    const dibuat: { kode: string; cabang: string; username: string; pin: string }[] = [];
+    const dibuat: { kode: string; cabang: string; nama: string; username: string; pin: string }[] = [];
+    // Personal accounts from the REI employee data (karyawansource.ts) arrive without a PIN: give them one too.
+    const tanpaPin = await q(
+      `SELECT s.id, s.nama, s.username, b.kode, b.nama AS cabang FROM staff s JOIN branches b ON b.id = s.branch_id
+        WHERE s.role = 'headstore' AND s.nip IS NOT NULL AND s.active AND s.pin_hash = '' ORDER BY b.kode, s.nama`,
+    );
+    for (const p of tanpaPin) {
+      const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+      await q("UPDATE staff SET pin_hash = $2 WHERE id = $1 AND pin_hash = ''", [p.id, hashPin(pin)]);
+      dibuat.push({ kode: p.kode, cabang: p.cabang, nama: p.nama, username: p.username, pin });
+    }
     for (const b of branches) {
       const base = `headstore.${String(b.kode).toLowerCase().replace(/[^a-z0-9._-]/g, '-')}`.slice(0, 30);
       let username = base;
@@ -716,7 +735,7 @@ export async function routes(app: FastifyInstance) {
       const pin = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
       const nama = `HEAD STORE ${String(b.nama).replace(/^RAJA EMAS\s*-\s*/i, '')}`.toUpperCase().slice(0, 80);
       await q('INSERT INTO staff (branch_id, nama, username, pin_hash, role) VALUES ($1,$2,$3,$4,$5)', [b.id, nama, username, hashPin(pin), 'headstore']);
-      dibuat.push({ kode: b.kode, cabang: b.nama, username, pin });
+      dibuat.push({ kode: b.kode, cabang: b.nama, nama, username, pin });
     }
     await audit(null, s.nama, 'staff.headstore_bulk', { jumlah: dibuat.length, usernames: dibuat.map((d) => d.username) });
     return { dibuat };
@@ -748,10 +767,12 @@ export async function routes(app: FastifyInstance) {
     const active = (req.body as any)?.active;
     if (typeof active !== 'boolean') throw bad('active harus true atau false');
     if (id === s.sid) throw bad('Akun sendiri tidak bisa dinonaktifkan');
-    const p = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT username, crm_cs_id FROM staff WHERE id = $1 AND branch_id = $2', [id, s.branchId]) : null;
+    const p = /^[0-9a-f-]{36}$/.test(id) ? await one('SELECT username, crm_cs_id, nip FROM staff WHERE id = $1 AND branch_id = $2', [id, s.branchId]) : null;
     if (!p) throw new HttpError(404, 'Petugas tidak ditemukan di cabang ini');
     if (p.crm_cs_id != null) throw bad('CS ini mengikuti CRM — nonaktifkan atau aktifkan di CRM');
-    await q('UPDATE staff SET active = $2 WHERE id = $1', [id, active]);
+    if (p.nip) throw bad('Akun ini mengikuti data karyawan REI (Head Store / Vice Head) — ubah jabatannya di data karyawan');
+    // An admin choice: the employee sync no longer switches this shared account back on or off by itself.
+    await q('UPDATE staff SET active = $2, nonaktif_sinkron = false WHERE id = $1', [id, active]);
     await audit(null, s.nama, active ? 'staff.aktif' : 'staff.nonaktif', { id, username: p.username });
     return { ok: true };
   });
@@ -1012,6 +1033,32 @@ export async function routes(app: FastifyInstance) {
   });
 
   app.post('/api/admin/rei-branches/sync', async (req) => syncRei((await pusatOf(req)).nama));
+
+  // ---------- Admin pusat: Head Store & Vice Head accounts from the REI employee data (karyawansource.ts) ----------
+  app.get('/api/admin/karyawan-headstore', async (req) => {
+    await pusatOf(req);
+    return karyawanStatus();
+  });
+
+  // Which branch an employee-data branch name means; branchId null = not a shop. The sync keeps this choice.
+  app.put('/api/admin/karyawan-headstore/cabang', async (req) => {
+    const s = await pusatOf(req);
+    if (!karyawanEnabled()) throw bad('Integrasi data karyawan belum diatur (KARYAWAN_API_KEY)');
+    const b = (req.body ?? {}) as { nama?: string; branchId?: string | null };
+    const nama = String(b.nama ?? '').trim();
+    if (!(await one('SELECT 1 FROM karyawan_cabang WHERE nama = $1', [nama]))) throw new HttpError(404, 'Nama cabang tidak dikenal');
+    const branchId = b.branchId ? String(b.branchId) : null;
+    const br = branchId && /^[0-9a-f-]{36}$/.test(branchId) ? await one('SELECT kode FROM branches WHERE id = $1 AND NOT gudang', [branchId]) : null;
+    if (branchId && !br) throw bad('Cabang tidak dikenal');
+    await q('UPDATE karyawan_cabang SET branch_id = $2, manual = true WHERE nama = $1', [nama, branchId]);
+    await audit(null, s.nama, 'karyawan.cabang', { nama, kode: br?.kode ?? null });
+    return syncKaryawan(s.nama);
+  });
+
+  app.post('/api/admin/karyawan-headstore/sync', async (req) => {
+    const s = await pusatOf(req);
+    return syncKaryawan(s.nama, (req.body as any)?.paksa === true);
+  });
 
   // ---------- Transactions ----------
   // KTP photo: from the tray camera (fromCamera) or an uploaded image. NIK & name are
